@@ -1,0 +1,13 @@
+# molesignal-node-agent built into every MoleSignal release.
+#
+# The release workflow checks out `repository` at `ref` (a full commit SHA on the agent's
+# main branch whose CI passed), builds it with the agent's own deploy/docker/Dockerfile
+# and publishes it under the MoleSignal release version. Bump `ref` in the pull request
+# that should ship a new agent; see .github/release/README.md.
+
+repository = "molesignal/molesignal-node-agent"
+ref = "215b7d55586e492c2523cde91bb671fb7e743d50"
+
+# Control protocol version the pinned agent speaks in Enroll and Hello
+# (docs/control-protocol.md in the agent repository). Quoted in the release notes.
+control_protocol = "1.0"

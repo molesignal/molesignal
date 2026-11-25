@@ -117,6 +117,7 @@ A pre-commit hook is installed via `make install-hooks` and checks only the stag
 
 PRs target `main`. Publish four-part product versions with `vX.Y.Z.N` tags from `main`.
 The release workflow builds binaries and Docker images before publishing GitHub Releases.
+One tag releases the Server (with the Web UI embedded), the Probe Agent and the Node Agent together; see [`.github/release/README.md`](.github/release/README.md).
 Images carry immutable version/build tags and a shared `latest` tag.
 Update checks compare published GitHub Release versions without filtering prereleases.
 
