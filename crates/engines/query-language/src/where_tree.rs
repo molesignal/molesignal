@@ -102,7 +102,19 @@ impl WhereTree {
     /// 满足整棵树的行数的上界，`bound` 给出每个原子的上界：`AND` 取各支上界里最小的，不计没有
     /// 上界的支；`OR` 是各支上界之和，有一支没有上界它就没有。
     pub fn bound(&self, bound: &dyn Fn(usize) -> Option<u64>) -> Option<u64> {
-        self.root.as_ref()?.bound(bound)
+        self.fold(bound, &u64::min, &u64::saturating_add)
+    }
+
+    /// 由 `leaf` 给每个原子的值合出整棵树的：`AND` 用 `all` 合并有值的各支，不计没有值的支；
+    /// `OR` 用 `any` 合并各支，有一支没有值它就没有。空树没有值。满足各原子的行的超集按交集、
+    /// 并集这样合起来，就是满足整棵树的行的超集；行数上界也是这样合的，见 [`Self::bound`]。
+    pub fn fold<T>(
+        &self,
+        leaf: &dyn Fn(usize) -> Option<T>,
+        all: &dyn Fn(T, T) -> T,
+        any: &dyn Fn(T, T) -> T,
+    ) -> Option<T> {
+        self.root.as_ref()?.fold(leaf, all, any)
     }
 }
 
@@ -115,14 +127,23 @@ impl Node {
         }
     }
 
-    fn bound(&self, bound: &dyn Fn(usize) -> Option<u64>) -> Option<u64> {
+    fn fold<T>(
+        &self,
+        leaf: &dyn Fn(usize) -> Option<T>,
+        all: &dyn Fn(T, T) -> T,
+        any: &dyn Fn(T, T) -> T,
+    ) -> Option<T> {
         match self {
-            Self::Atom(atom) => bound(*atom),
-            Self::All(children) => children.iter().filter_map(|child| child.bound(bound)).min(),
+            Self::Atom(atom) => leaf(*atom),
+            Self::All(children) => children
+                .iter()
+                .filter_map(|child| child.fold(leaf, all, any))
+                .reduce(all),
             Self::Any(children) => children
                 .iter()
-                .map(|child| child.bound(bound))
-                .try_fold(0_u64, |sum, child| Some(sum.saturating_add(child?))),
+                .map(|child| child.fold(leaf, all, any))
+                .reduce(|left, right| Some(any(left?, right?)))
+                .flatten(),
         }
     }
 }
@@ -251,6 +272,33 @@ mod tests {
 
         let either = WhereTree::parse("SELECT * FROM logs WHERE a = 'x' OR message LIKE '%m%'");
         assert_eq!(either.bound(&|atom| (atom == 0).then_some(4)), None);
+    }
+
+    /// 按行合：`AND` 取有行的各支的交集，`OR` 取各支的并集。
+    #[test]
+    fn a_fold_merges_the_values_of_the_atoms_along_the_tree() {
+        let tree = WhereTree::parse("SELECT * FROM logs WHERE a = 'x' AND (b = 'y' OR c = 'z')");
+        let rows = |atom: usize| match atom {
+            0 => Some(vec![1, 2, 3]),
+            1 => Some(vec![2]),
+            2 => Some(vec![3, 4]),
+            _ => None,
+        };
+        let all = |left: Vec<u32>, right: Vec<u32>| {
+            left.into_iter().filter(|row| right.contains(row)).collect()
+        };
+        let any = |mut left: Vec<u32>, right: Vec<u32>| {
+            left.extend(right);
+            left
+        };
+
+        assert_eq!(tree.fold(&rows, &all, &any), Some(vec![2, 3]));
+        assert_eq!(
+            tree.fold(&|atom| (atom < 2).then(|| rows(atom).unwrap()), &all, &any),
+            Some(vec![1, 2, 3]),
+            "an OR with a branch of no rows has none, and the AND does without it"
+        );
+        assert_eq!(WhereTree::default().fold(&rows, &all, &any), None);
     }
 
     #[test]

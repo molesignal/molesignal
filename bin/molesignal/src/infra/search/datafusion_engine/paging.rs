@@ -38,7 +38,8 @@ pub(super) struct Page<'a> {
     pub(super) atoms: &'a [IndexedAtom],
     /// 前面几步已证明不成立的原子，Tantivy 的证明也记在这里。
     pub(super) refutations: &'a mut Refutations,
-    pub(super) exact_terms: &'a [(String, Vec<String>)],
+    /// Tantivy 能判断的全部原子：其中的整值原子找出每个文件要读的页，见 [`selections`]。
+    pub(super) indexed: &'a [IndexedAtom],
     pub(super) filter_terms: &'a FilterTerms,
 }
 
@@ -135,7 +136,7 @@ pub(super) async fn read(
             engine,
             &files[looked..],
             &table,
-            page.exact_terms,
+            page.indexed,
             page.filter_terms,
             page.refutations,
         )

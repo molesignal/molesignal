@@ -37,7 +37,7 @@ mod index_source;
 mod match_sql;
 mod match_text;
 
-pub use atoms::{IndexedAtom, counts_rows, indexed_atoms, key_value_conjuncts, mask};
+pub use atoms::{IndexedAtom, counts_rows, indexed_atoms, mask, whole_value_mask};
 pub use match_sql::{match_text_fields, rewrite_match_calls};
 
 /// 单个裁剪谓词：字段满足 `terms` 之一。子串谓词来自 `MATCH`、`MATCH_TEXT` 与 `LIKE` /

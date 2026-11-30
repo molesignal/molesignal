@@ -720,8 +720,9 @@ fn trace_rows(result: &domain::query::QueryResult) -> Vec<(String, i64)> {
 }
 
 /// 大文件里按整值等值找出的少数几行只读它们自己：80 000 行的文件每列有四页，两个命中的行
-/// 只在其中两页里，扫描行数就是命中的行数，结果与读整个文件相同（条件包在函数里时不能从索引
-/// 定位行）。命中多到可能落在每一页里时照常读整个文件。
+/// 只在其中两页里，扫描行数就是命中的行数，结果与读整个文件相同；同一条件写成 `OR` 的两支
+/// 也一样，两支命中的行合起来就是要读的行。条件包在函数里时不能从索引定位行，命中落在每一页
+/// 里时也照常读整个文件。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_exact_lookup_in_a_large_file_reads_only_the_matching_rows() {
     const COMMON: &str = "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4";
@@ -752,6 +753,15 @@ async fn an_exact_lookup_in_a_large_file_reads_only_the_matching_rows() {
         .await
         .expect("query");
 
+    let either = engine
+        .execute(traces_request(
+            &stream,
+            &lookup(format!("trace_id = '{TRACE_A}' OR trace_id = '{TRACE_A}'")),
+            whole_range(),
+        ))
+        .await
+        .expect("query");
+
     let scanned = engine
         .execute(traces_request(
             &stream,
@@ -767,8 +777,10 @@ async fn an_exact_lookup_in_a_large_file_reads_only_the_matching_rows() {
     ];
 
     assert_eq!(trace_rows(&selected), expected);
+    assert_eq!(trace_rows(&either), expected);
     assert_eq!(trace_rows(&scanned), expected);
     assert_eq!(selected.scanned_rows, 2);
+    assert_eq!(either.scanned_rows, 2);
     assert_eq!(scanned.scanned_rows, 80_000);
 
     let common = engine
@@ -783,7 +795,54 @@ async fn an_exact_lookup_in_a_large_file_reads_only_the_matching_rows() {
     assert_eq!(common.rows.len(), 100);
     assert_eq!(
         common.scanned_rows, 80_000,
-        "100 matches are too many to pick"
+        "a match in every page leaves no page to skip"
+    );
+}
+
+/// 命中聚在少数几页里时，命中再多也只读这几页：第二页的 10 000 行都是 `CLUSTER`，太多，列不出
+/// 行，却只在这一页里，就只读这一页。`OR` 的另一支 `TRACE_A` 在第一、四页，两支都没有命中的
+/// 第三页不读；`AND` 的两支没有同时有命中的页，一页也不读。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn clustered_matches_read_only_their_pages() {
+    const CLUSTER: &str = "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5";
+
+    let trace_ids = (0..80_000)
+        .map(|row| match row {
+            3 | 60_001 => TRACE_A.to_owned(),
+            20_000..30_000 => CLUSTER.to_owned(),
+            row => format!("{row:032}"),
+        })
+        .collect::<Vec<_>>();
+
+    let trace_ids = trace_ids.iter().map(String::as_str).collect::<Vec<_>>();
+    let (_tmp, engine, stream) = traces_engine_of(&[(1_000_000, trace_ids)]).await;
+
+    let count = |condition: String| {
+        let request = traces_request(
+            &stream,
+            &format!("SELECT COUNT(*) AS n, MIN(trace_id) AS m FROM traces WHERE {condition}"),
+            whole_range(),
+        );
+
+        let engine = &engine;
+
+        async move {
+            let result = engine.execute(request).await.expect("query");
+            (result.rows[0][0].as_i64().unwrap(), result.scanned_rows)
+        }
+    };
+
+    assert_eq!(
+        count(format!("trace_id = '{CLUSTER}'")).await,
+        (10_000, 20_000)
+    );
+    assert_eq!(
+        count(format!("trace_id = '{CLUSTER}' OR trace_id = '{TRACE_A}'")).await,
+        (10_002, 60_000)
+    );
+    assert_eq!(
+        count(format!("trace_id = '{CLUSTER}' AND trace_id = '{TRACE_A}'")).await,
+        (0, 0)
     );
 }
 

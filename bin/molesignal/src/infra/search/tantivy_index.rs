@@ -39,12 +39,13 @@ mod bars;
 mod contains;
 mod grams;
 mod numbers;
-mod rows;
+mod pages;
 mod text;
 mod values;
 
 pub use bars::{BarQuery, BarTally};
 pub use numbers::NumberColumns;
+pub use pages::{Matches, PageBits};
 pub use text::{TEXT_TOKENIZER, is_cjk};
 
 /// Indexing memory of an archive, all of it given to the one thread that indexes it. A segment is
@@ -1055,15 +1056,14 @@ mod tests {
         stream
     }
 
-    fn sets(pairs: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
-        pairs
-            .iter()
-            .map(|(field, values)| {
-                (
-                    (*field).to_owned(),
-                    values.iter().map(|value| (*value).to_owned()).collect(),
-                )
-            })
+    fn values(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| (*value).to_owned()).collect()
+    }
+
+    /// The pages `bits` holds.
+    fn pages_of(bits: &PageBits) -> Vec<usize> {
+        (0..bits.len())
+            .filter(|page| bits.contains(*page))
             .collect()
     }
 
@@ -1094,11 +1094,18 @@ mod tests {
         assert!(row.is_fast() && !row.is_stored());
     }
 
+    /// 300 行、每页 50 行：`error` 在前两页，`warn` 占满最后一页。找出的是有命中的页，命中不多
+    /// 时还有它们的行；每页都有命中、没有值或字段不是整值索引时不给出。
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn matching_rows_gives_the_file_rows_of_the_matches() {
+    async fn matching_pages_gives_the_pages_and_rows_of_the_matches() {
         let rows = (0..300)
             .map(|row| {
-                let level = if row % 7 == 0 { "error" } else { "info" };
+                let level = match row {
+                    row if row < 100 && row % 7 == 0 => "error",
+                    250.. => "warn",
+                    _ => "info",
+                };
+
                 (None, vec![("level", level), ("message", "disk full")])
             })
             .collect::<Vec<_>>();
@@ -1106,38 +1113,40 @@ mod tests {
         let handle = open_archive(&stream_with_exact_level(), &rows).await;
 
         let found = tokio::task::spawn_blocking(move || {
-            (
+            let pages = |field: &str, levels: &[&str], page_rows: usize, max_rows: usize| {
                 handle
-                    .matching_rows(&sets(&[("level", &["error"])]), 100)
-                    .unwrap(),
-                handle
-                    .matching_rows(&sets(&[("level", &["absent"])]), 100)
-                    .unwrap(),
-                handle
-                    .matching_rows(&sets(&[("level", &["info"])]), 100)
-                    .unwrap(),
-                handle.matching_rows(&[], 100).unwrap(),
-                handle
-                    .matching_rows(&sets(&[("message", &["disk"])]), 100)
-                    .unwrap(),
-                handle
-                    .matching_rows(&sets(&[("level", &["absent", "error"])]), 100)
-                    .unwrap(),
-            )
+                    .matching_pages(field, &values(levels), 300, page_rows, max_rows)
+                    .unwrap()
+                    .map(|matches| (pages_of(&matches.pages), matches.rows))
+            };
+
+            [
+                pages("level", &["error"], 50, 100),
+                pages("level", &["error"], 50, 10),
+                pages("level", &["absent"], 50, 100),
+                pages("level", &["info"], 50, 100),
+                pages("level", &["absent", "warn"], 50, 100),
+                pages("level", &["info"], 100, 100),
+                pages("level", &[], 50, 100),
+                pages("message", &["disk"], 50, 100),
+            ]
         })
         .await
         .unwrap();
 
-        let errors = (0..300).step_by(7).collect::<Vec<u64>>();
+        let errors = (0..100).step_by(7).collect::<Vec<u64>>();
 
-        assert_eq!(found.0, Some(errors.clone()));
-        assert_eq!(found.1, Some(Vec::new()));
-        assert_eq!((found.2, found.3, found.4), (None, None, None));
+        assert_eq!(found[0], Some((vec![0, 1], Some(errors))));
+        assert_eq!(found[1], Some((vec![0, 1], None)), "too many rows to list");
+        assert_eq!(found[2], Some((Vec::new(), Some(Vec::new()))));
+        assert_eq!(found[3], Some((vec![0, 1, 2, 3, 4], None)));
         assert_eq!(
-            found.5,
-            Some(errors),
+            found[4].as_ref().map(|(pages, _)| pages.clone()),
+            Some(vec![5]),
             "an IN list matches any of its values"
         );
+        assert_eq!(found[5], None, "every page of 100 rows holds an info row");
+        assert_eq!((&found[6], &found[7]), (&None, &None));
     }
 
     /// 每个整值数它在多少行里出现，只读词典：空串不计；字段不是整值索引、某段的值太多时不给出。
@@ -1189,8 +1198,9 @@ mod tests {
             (
                 handle.count_values("level", 100).unwrap(),
                 handle
-                    .matching_rows(&sets(&[("level", &["error"])]), 100)
-                    .unwrap(),
+                    .matching_pages("level", &values(&["error"]), 2, 1, 100)
+                    .unwrap()
+                    .and_then(|matches| matches.rows),
                 handle.count_exact(&[], &[]).unwrap(),
             )
         })
@@ -1334,8 +1344,9 @@ mod tests {
                 handle.count_term("level", "error").unwrap(),
                 handle.count_bars(&bars).unwrap(),
                 handle
-                    .matching_rows(&sets(&[("level", &["error"])]), 900)
-                    .unwrap(),
+                    .matching_pages("level", &values(&["error"]), 900, 1, 900)
+                    .unwrap()
+                    .and_then(|matches| matches.rows),
             )
         })
         .await

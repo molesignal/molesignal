@@ -7,8 +7,7 @@ use std::collections::HashSet;
 
 use domain::stream::{FieldType, StreamDefinition, StreamIndexType};
 use query_language::{
-    KEY_VALUE_SUFFIX, Refuted, WhereTree, atom_bit, equality_atom, key_value_field,
-    key_value_terms, like_atom,
+    Refuted, WhereTree, atom_bit, equality_atom, key_value_field, key_value_terms, like_atom,
 };
 use tantivy::tokenizer::MAX_TOKEN_LEN;
 
@@ -32,6 +31,17 @@ impl IndexedAtom {
         self.predicates
             .iter()
             .any(|predicate| predicate.matching == TermMatch::Value)
+    }
+
+    /// 整值原子（整值字段上的 `=`、`IN`，键值索引的词）的字段（在归档里的名字）与满足它的行必有
+    /// 其一的词：归档能找出满足它的行在文件里的位置。
+    pub fn whole_value(&self) -> Option<(&str, &[String])> {
+        match self.predicates.as_slice() {
+            [predicate] if predicate.matching == TermMatch::Value => {
+                Some((predicate.field.as_str(), predicate.terms.as_slice()))
+            }
+            _ => None,
+        }
     }
 }
 
@@ -107,27 +117,18 @@ pub fn indexed_atoms(tree: &WhereTree, definition: &StreamDefinition) -> Vec<Ind
         .collect()
 }
 
-/// 顶层合取链上的键值原子：字段（键值索引在归档里的名字）与满足它的行必有其一的词。每一行都
-/// 满足它们，命中的行就是要读的行的超集。
-pub fn key_value_conjuncts(tree: &WhereTree, atoms: &[IndexedAtom]) -> Vec<(String, Vec<String>)> {
-    let conjuncts = tree.conjuncts();
-
-    atoms
-        .iter()
-        .filter(|indexed| conjuncts.contains(&indexed.atom))
-        .filter_map(|indexed| match indexed.predicates.as_slice() {
-            [predicate] if predicate.field.ends_with(KEY_VALUE_SUFFIX) => {
-                Some((predicate.field.clone(), predicate.terms.clone()))
-            }
-            _ => None,
-        })
-        .collect()
-}
-
 /// `atoms` 的位。
 pub fn mask(atoms: &[IndexedAtom]) -> Refuted {
     atoms
         .iter()
+        .fold(0, |mask, atom| mask | atom_bit(atom.atom))
+}
+
+/// `atoms` 里整值原子的位，见 [`IndexedAtom::whole_value`]。
+pub fn whole_value_mask(atoms: &[IndexedAtom]) -> Refuted {
+    atoms
+        .iter()
+        .filter(|atom| atom.whole_value().is_some())
         .fold(0, |mask, atom| mask | atom_bit(atom.atom))
 }
 

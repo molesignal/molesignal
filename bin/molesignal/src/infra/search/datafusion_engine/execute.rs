@@ -14,7 +14,7 @@ use domain::{
     stream::{StreamIndexType, StreamRepository, StreamType as StreamTypeEnum},
 };
 use kernel::{Error, Result};
-use query_language::{WhereTree, equality_sets, extract_referenced_tables, parse_sample_hint};
+use query_language::{WhereTree, extract_referenced_tables, parse_sample_hint};
 
 use super::{
     DataFusionEngine,
@@ -23,7 +23,7 @@ use super::{
     dataset,
     paging::{self, Page},
     resolve_stream_type,
-    selection::{exact_terms, rows_to_read, selections},
+    selection::{rows_to_read, selections},
     shards,
     tables::{TableInput, collect_planned, page_rows, plan_error},
     waves::time_order,
@@ -196,15 +196,6 @@ pub(super) async fn run(
         definition.map(|definition| skip_pruner::Atoms::new(&tree, &definition.schema));
     let tantivy_atoms =
         definition.map_or_else(Vec::new, |definition| indexed_atoms(&tree, definition));
-
-    // 只读命中行用的等值条件：整值字段上的，与 JSON 字段的键值。
-    let exact_terms = match viewed {
-        true => Vec::new(),
-        false => exact_terms(&equality_sets(&rewritten_sql), definition)
-            .into_iter()
-            .chain(tantivy_pruner::key_value_conjuncts(&tree, &tantivy_atoms))
-            .collect(),
-    };
 
     let mut refutations = Refutations::new(tree);
 
@@ -400,7 +391,7 @@ pub(super) async fn run(
                 sql: &rewritten_sql,
                 atoms: if defer { &tantivy_atoms } else { &[] },
                 refutations: &mut refutations,
-                exact_terms: &exact_terms,
+                indexed: &tantivy_atoms,
                 filter_terms: &filter_terms,
             };
 
@@ -409,8 +400,8 @@ pub(super) async fn run(
             batches
         }
         (_, main) => {
-            // 剪枝推迟到这里的文件一次剪完；等值条件命中很少行的文件只读命中的行所在的页，
-            // `LIKE` 只读它可能成立的块。文件或要读的行变了，主表重新注册、语句重新规划。
+            // 剪枝推迟到这里的文件一次剪完；整值原子没有命中的页、`LIKE` 不可能成立的块里条件树
+            // 不可能成立时，这些页与块不读。文件或要读的行变了，主表重新注册、语句重新规划。
             if let Some(mut table) = main {
                 let all = table.files.iter().map(|file| file.rows).sum::<u64>();
                 let before = table.files.len();
@@ -435,7 +426,7 @@ pub(super) async fn run(
                     engine,
                     &table.files,
                     &table,
-                    &exact_terms,
+                    &tantivy_atoms,
                     &filter_terms,
                     &refutations,
                 )

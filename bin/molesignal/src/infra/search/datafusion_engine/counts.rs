@@ -40,8 +40,7 @@ mod minutes;
 mod window;
 
 use dictionary::count_values;
-pub(super) use fields::exact;
-use fields::{contained, ranged, text_exact};
+use fields::{contained, exact, ranged, text_exact};
 use groups::{add_groups, missing_rows};
 use merge::{add_bars, add_rows, add_summary, add_values};
 use window::{fits, narrowed, overlaps, within};

@@ -2,9 +2,9 @@
 // Copyright (c) 2026 MoleSignal Authors
 
 //! 用 Tantivy 归档回答计数与定位行：等值与子串过滤成立的行数（`count(*)`）、explorer 直方图
-//! 每根柱子的行数、字段每个值的行数，以及等值过滤命中的行在文件里的行号。文件的每一行在归档里
-//! 正好是一个文档，归档里数出的就是文件里的；没有可用归档、或归档答不出的文件，由调用方照常
-//! 扫描。
+//! 每根柱子的行数、字段每个值的行数，以及等值条件命中的行落在文件的哪些页里。文件的每一行在
+//! 归档里正好是一个文档，归档里数出的就是文件里的；没有可用归档、或归档答不出的文件，由调用方
+//! 照常扫描。
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -16,23 +16,17 @@ use domain::storage::QueryFile;
 use futures::{StreamExt, stream};
 use query_language::NumberRange;
 
-use super::{TantivyPruner, index_source};
+use super::{IndexedAtom, TantivyPruner, index_source};
 use crate::infra::{
     caching::TantivyResultKey,
-    search::tantivy_index::{BarQuery, BarTally, IndexHandle},
+    search::tantivy_index::{BarQuery, BarTally, IndexHandle, Matches},
 };
 
 /// 同时计数的归档数。
 const COUNT_CONCURRENCY: usize = 32;
 
-/// 按行号读一个文件时最多读的行数。
-const MAX_SELECTED_ROWS: usize = 4096;
-
 /// 按值计数时一个段最多有的值；更多的字段（比如每行不同的 ID）交给扫描。
 const MAX_COUNTED_VALUES: usize = 10_000;
-
-/// 按各字段互不相关估计的同时命中数比能按行号读的行多出这么多倍，才不再打开归档定位行。
-const EXPECTED_MARGIN: u64 = 4;
 
 impl TantivyPruner {
     /// 每个文件里 `terms`（`列 = '值'`）全部成立、`contains`（`列 ILIKE '%子串%'`）都出现的
@@ -72,33 +66,56 @@ impl TantivyPruner {
         .await
     }
 
-    /// 每个文件里每个字段都取 `sets` 里它的值之一的行号，从小到大。只读这些行要能跳过页才划算：
-    /// 文件一页最多写 `page_rows` 行，命中不超过每列至少有的页数的一半（也不超过
-    /// [`MAX_SELECTED_ROWS`]）时才给出，否则为 `None`。每列只有一页的文件不打开
-    /// 索引；裁剪时已数出的各个值的行数说明命中超过上限的文件也不打开，见 [`exceeds`]。
-    pub async fn matching_rows(
+    /// 每个文件里 `atoms` 中的整值原子（整值字段上的 `=`、`IN`，键值索引的词）各自的命中落在
+    /// 哪些页，命中不超过 `max_rows` 行时还有这些行，见 [`IndexHandle::matching_pages`]；文件按
+    /// `page_rows` 行一页。没有一个原子答得出的文件为 `None`。不足两页的文件不打开归档；裁剪时
+    /// 已数出的行数说明每页都有命中的原子不再找，见 [`Self::hits_every_page`]。
+    pub async fn matching_pages(
         &self,
         files: &[QueryFile],
-        sets: &[(String, Vec<String>)],
+        atoms: &[IndexedAtom],
         index_keys: &HashMap<String, String>,
         page_rows: usize,
-    ) -> Vec<Option<Vec<u64>>> {
+        max_rows: usize,
+    ) -> Vec<Option<Vec<(usize, Matches)>>> {
         self.each_archive(files, index_keys, |key, rows| async move {
-            let pages = rows / page_rows.max(1) as u64;
+            if page_rows == 0 || rows.div_ceil(page_rows as u64) < 2 {
+                return None;
+            }
 
-            let max_rows = usize::try_from(pages / 2)
-                .unwrap_or(usize::MAX)
-                .min(MAX_SELECTED_ROWS);
+            let mut wanted = Vec::new();
 
-            if max_rows == 0 || self.too_many_matches(&key, sets, rows, max_rows).await {
+            for atom in atoms {
+                let Some((field, values)) = atom.whole_value() else {
+                    continue;
+                };
+
+                if !self
+                    .hits_every_page(&key, field, values, rows, page_rows)
+                    .await
+                {
+                    wanted.push((atom.atom, field.to_owned(), values.to_vec()));
+                }
+            }
+
+            if wanted.is_empty() {
                 return None;
             }
 
             let handle = self.handle_for_count(&key).await?;
-            let sets = sets.to_vec();
 
             blocking_count(&key, handle, move |handle| {
-                handle.matching_rows(&sets, max_rows)
+                let mut found = Vec::with_capacity(wanted.len());
+
+                for (atom, field, values) in wanted {
+                    if let Some(matches) =
+                        handle.matching_pages(&field, &values, rows, page_rows, max_rows)?
+                    {
+                        found.push((atom, matches));
+                    }
+                }
+
+                Ok((!found.is_empty()).then_some(found))
             })
             .await
         })
@@ -190,39 +207,34 @@ impl TantivyPruner {
         Some(count)
     }
 
-    /// 结果缓存里有 `sets` 的每个值在归档 `index_object_key` 里的行数（裁剪时数出的）时，按
-    /// [`exceeds`] 判断有 `rows` 行的文件里同时命中各字段的行是否多过 `max_rows`。缺哪个值的
-    /// 行数都不判断：打开归档数一次。
-    async fn too_many_matches(
+    /// 结果缓存里有 `values` 的每个值在归档 `index_object_key` 里的行数（裁剪时数出的）时，有
+    /// `rows` 行的文件里没命中 `field` 的行是否不到一页：那样每页都有命中，找也跳不过一页。缺哪个
+    /// 值的行数都不判断，打开归档去找。
+    async fn hits_every_page(
         &self,
         index_object_key: &str,
-        sets: &[(String, Vec<String>)],
+        field: &str,
+        values: &[String],
         rows: u64,
-        max_rows: usize,
+        page_rows: usize,
     ) -> bool {
         let Some(cache) = &self.result_cache else {
             return false;
         };
 
-        let mut counts = Vec::with_capacity(sets.len());
+        let mut count = 0_u64;
 
-        for (field, values) in sets {
-            let mut count = 0_u64;
+        for value in values {
+            let key = TantivyResultKey::new(index_object_key, field, value.as_str());
 
-            for value in values {
-                let key = TantivyResultKey::new(index_object_key, field.as_str(), value.as_str());
+            let Some(found) = cache.get(&key).await else {
+                return false;
+            };
 
-                let Some(found) = cache.get(&key).await else {
-                    return false;
-                };
-
-                count = count.saturating_add(found);
-            }
-
-            counts.push(count);
+            count = count.saturating_add(found);
         }
 
-        exceeds(&counts, rows, max_rows as u64)
+        rows.saturating_sub(count) < page_rows as u64
     }
 
     /// 计数要读的归档。打不开时记一条警告，调用方扫描该文件。
@@ -282,38 +294,6 @@ impl TantivyPruner {
     }
 }
 
-/// 有 `rows` 行的文件里，各字段命中的行数分别是 `counts` 时（一个字段的命中是它各个值的行数
-/// 之和，每行只有一个值），同时命中所有字段的行是否多过 `max_rows`：
-///
-/// - 至多是最少的那个字段的命中数，不多过时不算；
-/// - 至少是各字段没命中的行都去掉之后剩下的，多过时一定算，一个字段时就是它的命中数；
-/// - 两者之间按各字段互不相关估计，估出的比 `max_rows` 多 [`EXPECTED_MARGIN`] 倍以上才算。
-///   估错只是照常扫描这个文件，或白开一次归档。
-fn exceeds(counts: &[u64], rows: u64, max_rows: u64) -> bool {
-    let Some(&fewest) = counts.iter().min() else {
-        return false;
-    };
-
-    if fewest <= max_rows || rows == 0 {
-        return false;
-    }
-
-    let missed = counts
-        .iter()
-        .map(|count| rows.saturating_sub(*count))
-        .fold(0_u64, u64::saturating_add);
-
-    if rows.saturating_sub(missed) > max_rows {
-        return true;
-    }
-
-    let expected = counts.iter().fold(rows as f64, |expected, count| {
-        expected * (*count as f64 / rows as f64)
-    });
-
-    expected > max_rows.saturating_mul(EXPECTED_MARGIN) as f64
-}
-
 /// 在 blocking 线程上跑 `count`：hot cache 未覆盖的读会同步等对象存储返回。出错时记一条
 /// 警告并返回 `None`。
 async fn blocking_count<T: Send + 'static>(
@@ -335,35 +315,5 @@ async fn blocking_count<T: Send + 'static>(
             tracing::warn!(archive = index_object_key, %error, "tantivy count join failed");
             None
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn one_field_matches_the_sum_of_its_values() {
-        assert!(exceeds(&[1_500], 50_000, 1));
-        assert!(!exceeds(&[1], 50_000, 1));
-        assert!(!exceeds(&[], 50_000, 1));
-    }
-
-    #[test]
-    fn fields_that_cover_most_rows_must_match_together() {
-        // 至少 45,000 + 45,000 − 50,000 行两个字段都命中。
-        assert!(exceeds(&[45_000, 45_000], 50_000, 7));
-    }
-
-    #[test]
-    fn unrelated_fields_are_estimated_and_a_rare_value_is_looked_up() {
-        // 3% 与 13% 的行：估计约 195 行两个都命中。
-        assert!(exceeds(&[1_500, 6_500], 50_000, 1));
-
-        // 至多 3 行两个都命中：只读这几行划算。
-        assert!(!exceeds(&[3, 6_500], 50_000, 7));
-
-        // 估计约 2 行：没有多过能按行号读的行的 4 倍。
-        assert!(!exceeds(&[100, 1_000], 50_000, 1));
     }
 }
