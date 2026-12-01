@@ -15,15 +15,17 @@ use arrow::{
     datatypes::{DataType, Field, Schema as ArrowSchema, TimeUnit},
 };
 use async_trait::async_trait;
+use datafusion::physical_optimizer::pruning::MAX_IN_LIST_SIZE;
 use domain::{
     query::{QueryEngine, QueryLanguage, QueryRequest, StreamHint},
     storage::{
-        ArtifactRole, ArtifactState, DataSegment, DatasetState, IndexPolicy, IndexTypeId,
-        PartitionPolicy, PhysicalDataset, PhysicalDatasetId, QueryFile, QueryFileSource,
-        StoragePolicy, primary_dataset_type, type_id,
+        ArtifactRole, ArtifactState, DataSegment, DatasetState, FlushProvenance, IndexPolicy,
+        IndexTypeId, PartitionPolicy, PhysicalDataset, PhysicalDatasetId, QueryFile,
+        QueryFileSource, SequenceRange, StoragePolicy, WalSequence, WriterEpoch, WriterNodeId,
+        primary_dataset_type, type_id,
     },
     stream::{
-        FieldDef, FieldType, Retention, Schema, StreamDefinition, StreamIndexType,
+        Clustering, FieldDef, FieldType, Retention, Schema, StreamDefinition, StreamIndexType,
         StreamRepository, StreamType,
     },
 };
@@ -136,16 +138,40 @@ fn indexed_dataset(stream: &StreamDefinition) -> PhysicalDataset {
     }
 }
 
+/// Writes `batch` as one file, its rows clustered by `clustering` when it is given.
 async fn write_indexed_fixture(
     writer: &ParquetWriter,
     stream: &StreamDefinition,
     dataset: &PhysicalDataset,
     batch: RecordBatch,
+    clustering: Option<&Clustering>,
 ) -> (QueryFile, (String, String)) {
-    let mut segments = writer
-        .write_compaction_catalog(stream, dataset, batch)
-        .await
-        .unwrap();
+    let mut segments = match clustering {
+        Some(clustering) => {
+            let provenance = FlushProvenance::derive(
+                WriterNodeId::new("node-a"),
+                WriterEpoch(1),
+                SequenceRange::new(WalSequence(1), WalSequence(2)),
+            );
+
+            writer
+                .flush_catalog_clustered(
+                    stream,
+                    dataset,
+                    &provenance,
+                    batch,
+                    None,
+                    Some(clustering),
+                )
+                .await
+                .unwrap()
+        }
+        None => writer
+            .write_compaction_catalog(stream, dataset, batch)
+            .await
+            .unwrap(),
+    };
+
     assert_eq!(segments.len(), 1);
     let segment = segments.remove(0);
     let index = explicit_tantivy_key(&segment);
@@ -169,7 +195,7 @@ async fn write_indexed_fixture(
         null_counts: segment.column_stats.null_counts,
         indexed_at_micros: segment.column_stats.indexed_at_micros,
         shard: None,
-        clustering: Default::default(),
+        clustering: segment.column_stats.clustering,
     };
     (meta, (primary_key, index))
 }
@@ -210,6 +236,7 @@ async fn logs_engine_of(
             &stream,
             &dataset,
             build_logs_batch(*start, messages),
+            None,
         )
         .await;
         repo.insert(meta).await.unwrap();
@@ -455,12 +482,26 @@ async fn traces_engine_of<'a>(
 async fn traces_engine_of_batches(
     batches: Vec<RecordBatch>,
 ) -> (tempfile::TempDir, DataFusionEngine, StreamDefinition) {
+    traces_engine_clustered(batches, None).await
+}
+
+/// [`traces_engine_of_batches`], the rows of each file clustered by `clustering` when it is given.
+async fn traces_engine_clustered(
+    batches: Vec<RecordBatch>,
+    clustering: Option<&Clustering>,
+) -> (tempfile::TempDir, DataFusionEngine, StreamDefinition) {
     let tmp = tempfile::tempdir().unwrap();
     let store: Arc<dyn ObjectStore> =
         Arc::new(LocalFileSystem::new_with_prefix(tmp.path()).unwrap());
     let writer = ParquetWriter::new(store.clone());
     let repo: Arc<InMemQueryFile> = Arc::new(InMemQueryFile::default());
     let mut stream = traces_stream();
+
+    // A clustering applies to log records only: a clustered fixture is a log stream.
+    if clustering.is_some() {
+        stream.stream_type = StreamType::LOGS;
+    }
+
     let dataset = indexed_dataset(&stream);
 
     // 有没有 trace_id 的行时，流里的 trace_id 也可为空。
@@ -471,7 +512,7 @@ async fn traces_engine_of_batches(
     let mut index_keys = HashMap::new();
     for batch in batches {
         let (meta, (primary, index)) =
-            write_indexed_fixture(&writer, &stream, &dataset, batch).await;
+            write_indexed_fixture(&writer, &stream, &dataset, batch, clustering).await;
         repo.insert(meta).await.unwrap();
         index_keys.insert(primary, index);
     }
@@ -495,7 +536,7 @@ fn traces_request(stream: &StreamDefinition, sql: &str, window: TimeRange) -> Qu
         time_range: window,
         stream: Some(StreamHint {
             name: "traces".into(),
-            stream_type: StreamType::TRACES,
+            stream_type: stream.stream_type,
         }),
         limit: None,
         step: None,
@@ -799,9 +840,13 @@ async fn an_exact_lookup_in_a_large_file_reads_only_the_matching_rows() {
     );
 }
 
-/// 命中聚在少数几页里时，命中再多也只读这几页：第二页的 10 000 行都是 `CLUSTER`，太多，列不出
-/// 行，却只在这一页里，就只读这一页。`OR` 的另一支 `TRACE_A` 在第一、四页，两支都没有命中的
-/// 第三页不读；`AND` 的两支没有同时有命中的页，一页也不读。
+/// `OR` 里的命中聚在少数几页里时，命中再多也只读这几页。日志文件按 trace_id 聚簇：60 s 一片，
+/// 新的片在前，片内按 trace_id 从大到小。较新的一片 21 000 行排在最前，打头的是它的 `TRACE_A`
+/// （第一页）；较旧的一片里 10 000 行 `CLUSTER` 打头，紧跟着它的 `TRACE_A`，都在第二页。一支是
+/// 页统计展不开的长 `IN` 时，`OR` 读两支有命中的第一、二页。只有 `CLUSTER` 一个条件、或 `OR` 的
+/// 两支都是页统计能判断的等值时，跳页交给 Parquet 的页统计，这里整个读；`AND` 的两支里 `TRACE_A`
+/// 只有两行，少于页数，读的行缩小到这两行。同样的行不聚簇时，10 000 个命中多过四页，不找页，
+/// 整个读。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn clustered_matches_read_only_their_pages() {
     const CLUSTER: &str = "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5";
@@ -815,35 +860,76 @@ async fn clustered_matches_read_only_their_pages() {
         .collect::<Vec<_>>();
 
     let trace_ids = trace_ids.iter().map(String::as_str).collect::<Vec<_>>();
-    let (_tmp, engine, stream) = traces_engine_of(&[(1_000_000, trace_ids)]).await;
+    let by_trace = Clustering::new(vec!["trace_id".into()], 60_000_000);
 
-    let count = |condition: String| {
-        let request = traces_request(
+    let (_tmp, clustered, stream) = traces_engine_clustered(
+        vec![build_traces_batch(1_000_000, &trace_ids)],
+        Some(&by_trace),
+    )
+    .await;
+
+    let (_plain_tmp, plain, plain_stream) =
+        traces_engine_of_batches(vec![build_traces_batch(1_000_000, &trace_ids)]).await;
+
+    assert_eq!(
+        count_traces(&clustered, &stream, format!("trace_id = '{CLUSTER}'")).await,
+        (10_000, 80_000)
+    );
+    assert_eq!(
+        count_traces(
+            &clustered,
             &stream,
-            &format!("SELECT COUNT(*) AS n, MIN(trace_id) AS m FROM traces WHERE {condition}"),
-            whole_range(),
-        );
+            format!("trace_id = '{CLUSTER}' OR trace_id = '{TRACE_A}'")
+        )
+        .await,
+        (10_002, 80_000)
+    );
 
-        let engine = &engine;
-
-        async move {
-            let result = engine.execute(request).await.expect("query");
-            (result.rows[0][0].as_i64().unwrap(), result.scanned_rows)
-        }
-    };
+    // 多出的值都不在文件里：文件里的 trace_id 不以 `f` 开头。
+    let long_list = std::iter::once(TRACE_A.to_owned())
+        .chain((0..MAX_IN_LIST_SIZE).map(|n| format!("f{n:031}")))
+        .map(|id| format!("'{id}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
 
     assert_eq!(
-        count(format!("trace_id = '{CLUSTER}'")).await,
-        (10_000, 20_000)
+        count_traces(
+            &clustered,
+            &stream,
+            format!("trace_id = '{CLUSTER}' OR trace_id IN ({long_list})")
+        )
+        .await,
+        (10_002, 40_000)
     );
     assert_eq!(
-        count(format!("trace_id = '{CLUSTER}' OR trace_id = '{TRACE_A}'")).await,
-        (10_002, 60_000)
+        count_traces(
+            &clustered,
+            &stream,
+            format!("trace_id = '{CLUSTER}' AND trace_id = '{TRACE_A}'")
+        )
+        .await,
+        (0, 2)
     );
     assert_eq!(
-        count(format!("trace_id = '{CLUSTER}' AND trace_id = '{TRACE_A}'")).await,
-        (0, 0)
+        count_traces(&plain, &plain_stream, format!("trace_id = '{CLUSTER}'")).await,
+        (10_000, 80_000)
     );
+}
+
+/// The rows of `traces` that meet `condition`, and the rows the query read.
+async fn count_traces(
+    engine: &DataFusionEngine,
+    stream: &StreamDefinition,
+    condition: String,
+) -> (i64, u64) {
+    let request = traces_request(
+        stream,
+        &format!("SELECT COUNT(*) AS n, MIN(trace_id) AS m FROM traces WHERE {condition}"),
+        whole_range(),
+    );
+
+    let result = engine.execute(request).await.expect("query");
+    (result.rows[0][0].as_i64().unwrap(), result.scanned_rows)
 }
 
 /// 字段分析“最常见的值”的语句：没有其它条件时，整个落在时间窗里的文件从索引词典数出每个值的

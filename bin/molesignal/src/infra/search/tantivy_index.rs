@@ -45,7 +45,7 @@ mod values;
 
 pub use bars::{BarQuery, BarTally};
 pub use numbers::NumberColumns;
-pub use pages::{Matches, PageBits};
+pub use pages::{Matches, PageBits, PageLookup};
 pub use text::{TEXT_TOKENIZER, is_cjk};
 
 /// Indexing memory of an archive, all of it given to the one thread that indexes it. A segment is
@@ -1060,6 +1060,16 @@ mod tests {
         values.iter().map(|value| (*value).to_owned()).collect()
     }
 
+    /// `field = values` over the whole file, which is clustered by it.
+    fn clustered<'a>(field: &'a str, values: &'a [String]) -> PageLookup<'a> {
+        PageLookup {
+            field,
+            values,
+            window: None,
+            clustered: true,
+        }
+    }
+
     /// The pages `bits` holds.
     fn pages_of(bits: &PageBits) -> Vec<usize> {
         (0..bits.len())
@@ -1114,13 +1124,25 @@ mod tests {
 
         let found = tokio::task::spawn_blocking(move || {
             let pages = |field: &str, levels: &[&str], page_rows: usize, max_rows: usize| {
+                let levels = values(levels);
+
                 handle
-                    .matching_pages(field, &values(levels), 300, page_rows, max_rows)
+                    .matching_pages(&clustered(field, &levels), 300, page_rows, max_rows)
                     .unwrap()
                     .map(|matches| (pages_of(&matches.pages), matches.rows))
             };
 
-            [
+            let error = values(&["error"]);
+
+            let unclustered = PageLookup {
+                clustered: false,
+                ..clustered("level", &error)
+            };
+
+            let scattered = handle.matching_pages(&unclustered, 300, 50, 100).unwrap();
+            let sparse = handle.matching_pages(&unclustered, 300, 10, 100).unwrap();
+
+            let found = [
                 pages("level", &["error"], 50, 100),
                 pages("level", &["error"], 50, 10),
                 pages("level", &["absent"], 50, 100),
@@ -1129,10 +1151,18 @@ mod tests {
                 pages("level", &["info"], 100, 100),
                 pages("level", &[], 50, 100),
                 pages("message", &["disk"], 50, 100),
-            ]
+            ];
+
+            (
+                found,
+                scattered,
+                sparse.map(|matches| pages_of(&matches.pages)),
+            )
         })
         .await
         .unwrap();
+
+        let (found, scattered, sparse) = found;
 
         let errors = (0..100).step_by(7).collect::<Vec<u64>>();
 
@@ -1147,6 +1177,45 @@ mod tests {
         );
         assert_eq!(found[5], None, "every page of 100 rows holds an info row");
         assert_eq!((&found[6], &found[7]), (&None, &None));
+        assert_eq!(
+            scattered, None,
+            "15 matches in a file of 6 pages it is not clustered by: not worth finding"
+        );
+        assert_eq!(
+            sparse,
+            Some(vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9]),
+            "fewer matches than its 30 pages are worth finding unclustered"
+        );
+    }
+
+    /// Only matches inside the window count: the `error` rows of the first page lie before it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn matching_pages_count_only_the_matches_inside_the_window() {
+        let rows = (0..300_i64)
+            .map(|row| {
+                let level = if row % 7 == 0 { "error" } else { "info" };
+                (Some(row), vec![("level", level), ("message", "disk full")])
+            })
+            .collect::<Vec<_>>();
+
+        let handle = open_archive(&stream_with_exact_level(), &rows).await;
+
+        let found = tokio::task::spawn_blocking(move || {
+            let error = values(&["error"]);
+
+            let windowed = PageLookup {
+                window: Some(50..120),
+                ..clustered("level", &error)
+            };
+
+            handle.matching_pages(&windowed, 300, 50, 100).unwrap()
+        })
+        .await
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(pages_of(&found.pages), vec![1, 2]);
+        assert_eq!(found.rows, Some((56..120).step_by(7).collect()));
     }
 
     /// 每个整值数它在多少行里出现，只读词典：空串不计；字段不是整值索引、某段的值太多时不给出。
@@ -1198,7 +1267,7 @@ mod tests {
             (
                 handle.count_values("level", 100).unwrap(),
                 handle
-                    .matching_pages("level", &values(&["error"]), 2, 1, 100)
+                    .matching_pages(&clustered("level", &values(&["error"])), 2, 1, 100)
                     .unwrap()
                     .and_then(|matches| matches.rows),
                 handle.count_exact(&[], &[]).unwrap(),
@@ -1344,7 +1413,7 @@ mod tests {
                 handle.count_term("level", "error").unwrap(),
                 handle.count_bars(&bars).unwrap(),
                 handle
-                    .matching_pages("level", &values(&["error"]), 900, 1, 900)
+                    .matching_pages(&clustered("level", &values(&["error"])), 900, 1, 900)
                     .unwrap()
                     .and_then(|matches| matches.rows),
             )

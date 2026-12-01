@@ -4,9 +4,11 @@
 //! 扫描时每个文件只读哪些行。文件按页分成单元，每个单元记下其中证明不成立的原子；条件树在一个
 //! 单元里已不可能成立，这个单元就不读：
 //!
-//! - 整值原子：整值字段上的 `=`、`IN`，与 JSON 字段的键值。Tantivy 归档找出它的命中落在哪些页，
-//!   没有命中的页里它不成立，见 [`IndexHandle::matching_pages`]。决定读不读的是命中落在几页，
-//!   不是命中有几行：聚在少数几页里的命中再多，其余的页也不读。
+//! - 整值原子：整值字段上的 `=`、`IN`，与 JSON 字段的键值。Tantivy 归档找出它在查询时间窗里的
+//!   命中落在哪些页，没有命中的页里它不成立，见 [`IndexHandle::matching_pages`]。决定读不读的是
+//!   命中落在几页，不是命中有几行：在按它的字段聚簇的文件里，要和同一 `OR` 里别的字段的原子按页
+//!   合起来的原子，聚在少数几页里的命中再多，其余的页也不读；顶层 `AND` 的一支里整值原子都在聚簇
+//!   字段上时由 Parquet 的页统计跳页，`OR` 也一样，其余情况都是命中比页少才找。
 //! - `LIKE` 原子：ngram 字段上的 `LIKE`、`ILIKE`，字面量的五字节片段（较早写入的段是三元组）
 //!   不全在一块的块过滤器里时它在这块里不成立，见 [`GramBlocks`]。
 //!
@@ -26,6 +28,7 @@ use std::collections::HashMap;
 use datafusion::datasource::physical_plan::parquet::ParquetRowSelection;
 use domain::storage::QueryFile;
 use futures::{StreamExt, stream};
+use kernel::time::TimeRange;
 use parquet::arrow::arrow_reader::{RowSelection, RowSelector};
 use query_language::{Refuted, WhereTree, atom_bit};
 
@@ -34,7 +37,7 @@ use crate::infra::{
     query::{
         catalog_source::CatalogQuerySource,
         refutations::Refutations,
-        tantivy_pruner::{IndexedAtom, whole_value_mask},
+        tantivy_pruner::{IndexedAtom, PageSearch, whole_value_mask},
     },
     search::tantivy_index::Matches,
     storage::filters::Filters,
@@ -62,12 +65,13 @@ struct PageFindings {
 
 /// `files`（`table` 的一部分文件）里每个文件要读的行，按 object key：`atoms`（Tantivy 能判断的
 /// 原子）里的整值原子按页、`filter_terms` 的 `LIKE` 原子按块证明不成立，条件树在其中已不可能
-/// 成立的单元不读；`refutations` 是前面各步已证明不成立的原子。一个单元也跳不过的文件不在结果
-/// 里，整个读。
+/// 成立的单元不读；`refutations` 是前面各步已证明不成立的原子，`window` 是查询的时间窗。一个
+/// 单元也跳不过的文件不在结果里，整个读。
 pub(super) async fn selections(
     engine: &DataFusionEngine,
     files: &[QueryFile],
     table: &TableInput,
+    window: TimeRange,
     atoms: &[IndexedAtom],
     filter_terms: &FilterTerms,
     refutations: &Refutations,
@@ -77,7 +81,7 @@ pub(super) async fn selections(
     }
 
     let (mut pages, mut blocks) = futures::join!(
-        page_findings(engine, files, table, atoms, refutations),
+        page_findings(engine, files, table, window, atoms, refutations),
         block_units(engine, files, filter_terms, &table.filter_keys),
     );
 
@@ -100,11 +104,12 @@ pub(super) async fn selections(
         .collect()
 }
 
-/// 每个能从归档找出整值原子命中的页的文件，归档的回答，按 object key。
+/// 每个能从归档找出整值原子在 `window` 里的命中的页的文件，归档的回答，按 object key。
 async fn page_findings(
     engine: &DataFusionEngine,
     files: &[QueryFile],
     table: &TableInput,
+    window: TimeRange,
     atoms: &[IndexedAtom],
     refutations: &Refutations,
 ) -> HashMap<String, PageFindings> {
@@ -116,10 +121,16 @@ async fn page_findings(
         return HashMap::new();
     }
 
+    let search = PageSearch {
+        atoms,
+        tree: refutations.tree(),
+        window,
+    };
+
     let found = pruner
         .matching_pages(
             files,
-            atoms,
+            &search,
             &table.index_keys,
             table.page_rows,
             MAX_SELECTED_ROWS,

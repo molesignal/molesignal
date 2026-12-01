@@ -5,21 +5,38 @@
 //! the file hold one, one bit per page, and their rows while they are few. A query reads only the
 //! pages that may hold a result, not the whole file.
 //!
-//! The bits are set as the matches are collected, straight from the row fast field: how many
-//! documents match does not decide whether the pages are worth finding, how many pages they fall
-//! in does. Matches clustered in a few pages skip the rest however many they are.
+//! The bits are set as the matches are collected, straight from the row fast field. Only matches
+//! inside the query's time window count: a page whose matches all lie outside it holds no result.
+//! The pages are worth finding where the matches cluster, in a file whose rows are clustered by the
+//! field, or where there are fewer matches than pages; elsewhere every page would hold one.
 
-use std::collections::HashSet;
+use std::{
+    collections::HashSet,
+    ops::{Bound, Range},
+};
 
 use anyhow::{Result, anyhow};
 use tantivy::{
-    DocAddress, DocId, Score, Searcher, SegmentOrdinal, SegmentReader, TantivyDocument,
+    DocAddress, DocId, Score, Searcher, SegmentOrdinal, SegmentReader, TantivyDocument, Term,
     collector::{Collector, DocSetCollector, SegmentCollector},
     columnar::Column,
-    schema::{Field, Value},
+    query::{Query, RangeQuery},
+    schema::{Field, FieldType, Value},
 };
 
-use super::{IndexHandle, ROW_FIELD, ROWS_VERSION};
+use super::{IndexHandle, ROW_FIELD, ROWS_VERSION, TIMESTAMP_FIELD, conjunction};
+
+/// A whole-value condition to find the pages of: `field = 'value'`, `field IN (...)`.
+#[derive(Debug, Clone)]
+pub struct PageLookup<'a> {
+    pub field: &'a str,
+    pub values: &'a [String],
+    /// The query's time window, `start..end` in microseconds; `None` when every row of the file
+    /// lies inside it.
+    pub window: Option<Range<i64>>,
+    /// The file's rows are clustered by `field`: its matches lie in runs of pages.
+    pub clustered: bool,
+}
 
 /// One bit for each page of a file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,6 +71,14 @@ impl PageBits {
         self.words[page / 64] |= 1 << (page % 64);
     }
 
+    /// Pages held.
+    pub fn count(&self) -> usize {
+        self.words
+            .iter()
+            .map(|word| word.count_ones() as usize)
+            .sum()
+    }
+
     fn union_with(&mut self, other: &Self) {
         for (word, other) in self.words.iter_mut().zip(&other.words) {
             *word |= other;
@@ -71,71 +96,125 @@ pub struct Matches {
 }
 
 impl IndexHandle {
-    /// Where the documents whose `field` holds one of `values` (`field = 'value'`,
-    /// `field IN (...)`) are in their file of `file_rows` rows, read in pages of `page_rows` rows;
-    /// their rows too while at most `max_rows` match. `None` when every page holds a match (fewer
-    /// rows miss than a page holds), and when there are no values, the archive has no rows (format
-    /// 1), `field` is not indexed by whole values in it or a match has no row in the file. Archives
-    /// that keep the rows in the document store, as they were written before, read a block for
-    /// each match: they answer only while at most `max_rows` match. Call it on a blocking thread,
-    /// see [`Self::count_term`].
+    /// Where the documents matching `lookup` inside its window are in their file of `file_rows`
+    /// rows, read in pages of `page_rows` rows; their rows too while at most `max_rows` match. One
+    /// pass over the matches finds both. `None` when finding the pages would not pay: the file is
+    /// not clustered by the field and the dictionary counts no fewer matches than its pages, or
+    /// every page holds a match. Also `None` when there are no values, the archive has no rows
+    /// (format 1), the field is not indexed by whole values in it or a match has no row in the
+    /// file. Archives that keep the rows in the document store, as they were written before, read
+    /// a block for each match: they answer only while at most `max_rows` match. An archive without
+    /// the time fast field finds the matches of the whole file. Call it on a blocking thread, see
+    /// [`Self::count_term`].
     pub fn matching_pages(
         &self,
-        field: &str,
-        values: &[String],
+        lookup: &PageLookup<'_>,
         file_rows: u64,
         page_rows: usize,
         max_rows: usize,
     ) -> Result<Option<Matches>> {
-        if values.is_empty() || page_rows == 0 || self.format_version() < ROWS_VERSION {
+        if lookup.values.is_empty() || page_rows == 0 || self.format_version() < ROWS_VERSION {
             return Ok(None);
         }
 
-        let sets = [(field.to_owned(), values.to_vec())];
+        let sets = [(lookup.field.to_owned(), lookup.values.to_vec())];
 
-        let (Some(query), Ok(row)) = (
+        let (Some(matching), Ok(row)) = (
             self.whole_value_query(&sets),
             self.schema.get_field(ROW_FIELD),
         ) else {
             return Ok(None);
         };
 
-        let searcher = self.searcher()?;
+        let query = match lookup
+            .window
+            .as_ref()
+            .and_then(|window| self.time_query(window))
+        {
+            Some(window) => conjunction(vec![matching, window]),
+            None => matching,
+        };
 
-        let matched = query
-            .count(&searcher)
-            .map_err(|e| anyhow!("tantivy count: {e}"))? as u64;
+        let pages = file_rows.div_ceil(page_rows as u64);
 
-        if file_rows.saturating_sub(matched) < page_rows as u64 {
+        // In a file not clustered by the field the matches spread over its pages: they are worth
+        // finding only while fewer than the pages. The dictionary counts them without reading a
+        // posting list; the window can only make them fewer.
+        if !lookup.clustered
+            && self
+                .dictionary_matches(lookup)?
+                .is_none_or(|matched| matched >= pages)
+        {
             return Ok(None);
         }
+
+        let searcher = self.searcher()?;
 
         let collector = PageCollector {
             file_rows,
             page_rows: page_rows as u64,
-            pages: usize::try_from(file_rows.div_ceil(page_rows as u64))?,
+            pages: usize::try_from(pages)?,
             max_rows,
         };
 
-        if self.schema.get_field_entry(row).is_fast() {
-            return searcher
+        let found = match self.schema.get_field_entry(row).is_fast() {
+            true => searcher
                 .search(query.as_ref(), &collector)
-                .map_err(|e| anyhow!("tantivy pages: {e}"));
-        }
+                .map_err(|e| anyhow!("tantivy pages: {e}"))?,
+            false => {
+                let matched = query
+                    .count(&searcher)
+                    .map_err(|e| anyhow!("tantivy count: {e}"))?;
 
-        if matched > max_rows as u64 {
-            return Ok(None);
-        }
+                if matched > max_rows {
+                    return Ok(None);
+                }
 
-        let addresses = searcher
-            .search(query.as_ref(), &DocSetCollector)
-            .map_err(|e| anyhow!("tantivy rows: {e}"))?;
+                let addresses = searcher
+                    .search(query.as_ref(), &DocSetCollector)
+                    .map_err(|e| anyhow!("tantivy rows: {e}"))?;
 
-        let Some(rows) = stored_rows(&searcher, row, addresses)? else {
-            return Ok(None);
+                let Some(rows) = stored_rows(&searcher, row, addresses)? else {
+                    return Ok(None);
+                };
+
+                collector.of_rows(rows)
+            }
         };
 
-        Ok(collector.of_rows(rows))
+        // A match in every page leaves no page to skip.
+        Ok(found.filter(|matches| matches.pages.count() < matches.pages.len()))
+    }
+
+    /// The documents of the file whose `lookup.field` is one of `lookup.values`, the window aside,
+    /// as the dictionary counts them; `None` when the field is not indexed by whole values.
+    fn dictionary_matches(&self, lookup: &PageLookup<'_>) -> Result<Option<u64>> {
+        let mut matched = 0;
+
+        for value in lookup.values {
+            let Some(count) = self.count_term(lookup.field, value)? else {
+                return Ok(None);
+            };
+
+            matched += count as u64;
+        }
+
+        Ok(Some(matched))
+    }
+
+    /// The documents whose time lies in `window`; `None` when the archive has no time fast field.
+    fn time_query(&self, window: &Range<i64>) -> Option<Box<dyn Query>> {
+        let field = self.schema.get_field(TIMESTAMP_FIELD).ok()?;
+        let entry = self.schema.get_field_entry(field);
+
+        if !entry.is_fast() || !matches!(entry.field_type(), FieldType::I64(_)) {
+            return None;
+        }
+
+        Some(Box::new(RangeQuery::new(
+            Bound::Included(Term::from_field_i64(field, window.start)),
+            Bound::Excluded(Term::from_field_i64(field, window.end)),
+        )))
     }
 }
 
@@ -378,12 +457,19 @@ mod tests {
             .await
             .unwrap();
 
-        let error = ["error".to_string()];
-
         let found = tokio::task::spawn_blocking(move || {
+            let error = ["error".to_string()];
+
+            let lookup = PageLookup {
+                field: "level",
+                values: &error,
+                window: None,
+                clustered: true,
+            };
+
             (
-                handle.matching_pages("level", &error, 12, 4, 100).unwrap(),
-                handle.matching_pages("level", &error, 12, 4, 3).unwrap(),
+                handle.matching_pages(&lookup, 12, 4, 100).unwrap(),
+                handle.matching_pages(&lookup, 12, 4, 3).unwrap(),
             )
         })
         .await

@@ -136,6 +136,7 @@ pub(super) async fn read(
             engine,
             &files[looked..],
             &table,
+            time_range,
             page.indexed,
             page.filter_terms,
             page.refutations,

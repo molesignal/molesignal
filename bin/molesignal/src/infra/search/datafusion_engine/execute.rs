@@ -426,6 +426,7 @@ pub(super) async fn run(
                     engine,
                     &table.files,
                     &table,
+                    req.time_range,
                     &tantivy_atoms,
                     &filter_terms,
                     &refutations,

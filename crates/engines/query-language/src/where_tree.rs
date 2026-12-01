@@ -79,19 +79,19 @@ impl WhereTree {
         self.atoms.iter().enumerate()
     }
 
-    /// 每一行都满足的原子：顶层 `AND` 链上的。
-    pub fn conjuncts(&self) -> Vec<usize> {
-        match &self.root {
-            Some(Node::Atom(atom)) => vec![*atom],
-            Some(Node::All(children)) => children
-                .iter()
-                .filter_map(|child| match child {
-                    Node::Atom(atom) => Some(*atom),
-                    _ => None,
-                })
-                .collect(),
-            _ => Vec::new(),
-        }
+    /// 顶层 `AND` 链上（树不是 `AND` 时就是整棵树）原子全都满足 `covered` 的各支里的原子：每一行
+    /// 都满足这样的一支，只看这些原子的手段能独自判断整支。
+    pub fn covered_conjuncts(&self, covered: &dyn Fn(usize) -> bool) -> Refuted {
+        let branches = match &self.root {
+            Some(Node::All(children)) => children.as_slice(),
+            Some(root) => std::slice::from_ref(root),
+            None => &[],
+        };
+
+        branches
+            .iter()
+            .filter_map(|branch| branch.atoms_if(covered))
+            .fold(0, |mask, atoms| mask | atoms)
     }
 
     /// `refuted` 里的原子都不成立时，整棵树仍可能成立。空树总是可能成立。
@@ -124,6 +124,16 @@ impl Node {
             Self::Atom(atom) => refuted & atom_bit(*atom) == 0,
             Self::All(children) => children.iter().all(|child| child.may_hold(refuted)),
             Self::Any(children) => children.iter().any(|child| child.may_hold(refuted)),
+        }
+    }
+
+    /// 子树里的原子；有一个不满足 `covered` 时为 `None`。
+    fn atoms_if(&self, covered: &dyn Fn(usize) -> bool) -> Option<Refuted> {
+        match self {
+            Self::Atom(atom) => covered(*atom).then(|| atom_bit(*atom)),
+            Self::All(children) | Self::Any(children) => children
+                .iter()
+                .try_fold(0, |mask, child| Some(mask | child.atoms_if(covered)?)),
         }
     }
 
@@ -220,12 +230,35 @@ mod tests {
         );
 
         assert_eq!(tree.atoms().count(), 3);
-        assert_eq!(tree.conjuncts(), [0]);
         assert!(tree.may_hold(0));
         assert!(!tree.may_hold(bit(&tree, "service")));
         assert!(tree.may_hold(bit(&tree, "level")));
         assert!(tree.may_hold(bit(&tree, "status")));
         assert!(!tree.may_hold(bit(&tree, "level") | bit(&tree, "status")));
+    }
+
+    /// 顶层 `AND` 的一支整个被覆盖才算，`OR` 和嵌套的 `AND` 也一样；不是 `AND` 的树是一整支。
+    #[test]
+    fn a_conjunct_is_covered_only_when_every_atom_in_it_is() {
+        let tree = WhereTree::parse(
+            "SELECT * FROM logs WHERE service = 'api' AND (level = 'error' OR status >= 500) \
+             AND (host = 'a' OR (host = 'b' AND zone = 'z'))",
+        );
+
+        let all = tree.covered_conjuncts(&|_| true);
+        let no_status = tree.covered_conjuncts(&|atom| atom_bit(atom) != bit(&tree, "status"));
+
+        assert_eq!(all.count_ones(), 6);
+        assert_eq!(
+            no_status,
+            all & !(bit(&tree, "level") | bit(&tree, "status"))
+        );
+
+        let either = WhereTree::parse("SELECT * FROM logs WHERE service = 'a' OR service = 'b'");
+
+        assert_eq!(either.covered_conjuncts(&|_| true), 0b11);
+        assert_eq!(either.covered_conjuncts(&|atom| atom == 0), 0);
+        assert_eq!(WhereTree::default().covered_conjuncts(&|_| true), 0);
     }
 
     /// 证明不了的原子也编号，只是没有哪一步能证明它不成立：它所在的 `OR` 永远可能成立。
