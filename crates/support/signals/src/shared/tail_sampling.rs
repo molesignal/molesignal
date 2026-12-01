@@ -29,6 +29,10 @@ use crate::shared::{
     },
 };
 
+mod trace_queue;
+
+use trace_queue::TraceQueue;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TraceRuntimePolicy {
@@ -277,7 +281,7 @@ pub struct TraceCandidate {
     pub force_keep: ForceKeep,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct TraceKey {
     org_id: String,
     trace_id: String,
@@ -319,6 +323,8 @@ struct PendingTrace {
     root_ended_ms: Option<u64>,
     estimated_bytes: usize,
     force_keep: ForceKeep,
+    /// Pressure priority, kept span by span; see [`span_priority`].
+    priority: u8,
 }
 
 impl PendingTrace {
@@ -332,14 +338,26 @@ impl PendingTrace {
             .any(|span| span_is_slow(span, &self.policy))
     }
 
-    fn priority(&self) -> u8 {
-        if self.force_keep != ForceKeep::None || self.saw_error() || self.saw_slow() {
-            1
-        } else {
-            0
-        }
+    /// Pressure victims go lowest first: normal traces before forced, error or slow ones, then
+    /// oldest first.
+    fn pressure_rank(&self) -> (u8, u64) {
+        (self.priority, self.first_seen_ms)
+    }
+
+    /// When the trace is decided: the decision window closes, or the root's grace ends.
+    fn due_ms(&self) -> u64 {
+        let window_end = self
+            .first_seen_ms
+            .saturating_add(self.policy.decision_window_ms);
+
+        self.root_ended_ms.map_or(window_end, |root_end| {
+            window_end.min(root_end.saturating_add(self.policy.root_grace_ms))
+        })
     }
 }
+
+/// How often expired cached decisions are swept; lookups ignore expired entries in between.
+const DECISION_PURGE_INTERVAL_MS: u64 = 1_000;
 
 #[derive(Debug)]
 struct CachedDecision {
@@ -354,8 +372,34 @@ struct CachedDecision {
 #[derive(Default)]
 struct SamplerState {
     traces: HashMap<TraceKey, PendingTrace>,
+    due: TraceQueue<u64>,
+    pressure: TraceQueue<(u8, u64)>,
     decisions: HashMap<TraceKey, CachedDecision>,
+    last_decision_purge_ms: u64,
     estimated_bytes: usize,
+}
+
+impl SamplerState {
+    /// Rebuilds a queue once traces decided by other paths have left too many stale entries.
+    fn compact_queues(&mut self) {
+        let live = self.traces.len();
+
+        if self.due.needs_compaction(live) {
+            self.due.rebuild(
+                self.traces
+                    .iter()
+                    .map(|(key, pending)| (pending.due_ms(), key.clone())),
+            );
+        }
+
+        if self.pressure.needs_compaction(live) {
+            self.pressure.rebuild(
+                self.traces
+                    .iter()
+                    .map(|(key, pending)| (pending.pressure_rank(), key.clone())),
+            );
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -457,7 +501,13 @@ impl TailSampler {
         purge_expired_decisions(&mut state, now_ms);
         let mut output = SamplerOutput::default();
 
-        if let Some(cached) = state.decisions.get_mut(&key) {
+        // Expired decisions linger until the next sweep; treat them as absent.
+        let cached = state
+            .decisions
+            .get_mut(&key)
+            .filter(|cached| cached.expires_at_ms > now_ms);
+
+        if let Some(cached) = cached {
             output.disposition = Some(match cached.digests.get(&span_id) {
                 Some(previous) if previous == &digest => {
                     self.metrics.duplicates.fetch_add(1, Ordering::Relaxed);
@@ -507,6 +557,9 @@ impl TailSampler {
                 return output;
             }
 
+            let mut rescheduled = None;
+            let mut reranked = None;
+
             output.disposition = Some(match pending.digests.get(&span_id) {
                 Some(previous) if previous == &digest => {
                     self.metrics.duplicates.fetch_add(1, Ordering::Relaxed);
@@ -531,8 +584,17 @@ impl TailSampler {
                     pending.estimated_bytes = pending.estimated_bytes.saturating_add(size);
                     pending.force_keep = stronger_force(pending.force_keep, candidate.force_keep);
 
-                    if candidate.span.parent_span_id.is_none() {
-                        pending.root_ended_ms.get_or_insert(now_ms);
+                    if candidate.span.parent_span_id.is_none() && pending.root_ended_ms.is_none() {
+                        pending.root_ended_ms = Some(now_ms);
+                        rescheduled = Some(pending.due_ms());
+                    }
+
+                    let priority =
+                        span_priority(&pending.policy, pending.force_keep, &candidate.span);
+
+                    if priority > pending.priority {
+                        pending.priority = priority;
+                        reranked = Some(pending.pressure_rank());
                     }
 
                     pending.spans.push(candidate.span);
@@ -541,8 +603,19 @@ impl TailSampler {
                     CandidateDisposition::Accepted
                 }
             });
+
+            // A root moves the deadline earlier and an error or slow span raises the priority;
+            // the old entries go stale.
+            if let Some(due_ms) = rescheduled {
+                state.due.push(due_ms, key.clone());
+            }
+
+            if let Some(rank) = reranked {
+                state.pressure.push(rank, key);
+            }
         } else {
             let policy = self.policy.read().clone();
+            let priority = span_priority(&policy, candidate.force_keep, &candidate.span);
 
             let mut pending = PendingTrace {
                 policy,
@@ -553,6 +626,7 @@ impl TailSampler {
                 root_ended_ms: None,
                 estimated_bytes: size,
                 force_keep: candidate.force_keep,
+                priority,
             };
 
             if pending.spans[0].parent_span_id.is_none() {
@@ -560,6 +634,8 @@ impl TailSampler {
             }
 
             state.estimated_bytes = state.estimated_bytes.saturating_add(size);
+            state.due.push(pending.due_ms(), key.clone());
+            state.pressure.push(pending.pressure_rank(), key.clone());
             state.traces.insert(key, pending);
             self.metrics.accepted.fetch_add(1, Ordering::Relaxed);
             output.disposition = Some(CandidateDisposition::Accepted);
@@ -567,6 +643,7 @@ impl TailSampler {
 
         self.resolve_pressure(&mut state, now_ms, &mut output.decided);
         self.resolve_due(&mut state, now_ms, &mut output.decided);
+        state.compact_queues();
         self.observe_cache(&state);
         output
     }
@@ -580,6 +657,7 @@ impl TailSampler {
         purge_expired_decisions(&mut state, now_ms);
         let mut decided = Vec::new();
         self.resolve_due(&mut state, now_ms, &mut decided);
+        state.compact_queues();
         self.observe_cache(&state);
         decided
     }
@@ -603,6 +681,8 @@ impl TailSampler {
             })
             .collect();
 
+        state.due.clear();
+        state.pressure.clear();
         self.observe_cache(&state);
         decided
     }
@@ -613,6 +693,8 @@ impl TailSampler {
         let mut state = self.state.lock();
         let count = state.traces.len();
         state.traces.clear();
+        state.due.clear();
+        state.pressure.clear();
         state.estimated_bytes = 0;
 
         self.metrics
@@ -663,31 +745,26 @@ impl TailSampler {
     }
 
     fn resolve_due(&self, state: &mut SamplerState, now_ms: u64, output: &mut Vec<DecidedTrace>) {
-        let due: Vec<_> = state
-            .traces
-            .iter()
-            .filter(|(_, pending)| {
-                now_ms
-                    >= pending
-                        .first_seen_ms
-                        .saturating_add(pending.policy.decision_window_ms)
-                    || pending.root_ended_ms.is_some_and(|root_end| {
-                        now_ms >= root_end.saturating_add(pending.policy.root_grace_ms)
-                    })
-            })
-            .map(|(key, _)| key.clone())
-            .collect();
+        while let Some((_, key)) = state.due.pop_through(&now_ms) {
+            // Skip stale entries: the trace was already decided or rescheduled earlier.
+            let due = state
+                .traces
+                .get(&key)
+                .is_some_and(|pending| pending.due_ms() <= now_ms);
 
-        output.extend(due.into_iter().filter_map(|key| {
-            remove_and_decide(
+            if !due {
+                continue;
+            }
+
+            output.extend(remove_and_decide(
                 state,
                 &key,
                 now_ms,
                 None,
                 self.deployment_force_disabled,
                 &self.metrics,
-            )
-        }));
+            ));
+        }
     }
 
     fn resolve_pressure(
@@ -706,16 +783,21 @@ impl TailSampler {
                 break;
             }
 
-            let victim = state
-                .traces
-                .iter()
-                .min_by_key(|(_, pending)| (pending.priority(), pending.first_seen_ms))
-                .map(|(key, pending)| (key.clone(), pending.priority()));
-
-            let Some((key, priority)) = victim else {
+            let Some((rank, key)) = state.pressure.pop() else {
                 break;
             };
 
+            // Skip stale entries: the trace was already decided or its priority rose since.
+            let current = state
+                .traces
+                .get(&key)
+                .is_some_and(|pending| pending.pressure_rank() == rank);
+
+            if !current {
+                continue;
+            }
+
+            let (priority, _) = rank;
             let override_reason = (priority == 0).then_some(SamplingReason::PressureRatio);
 
             if let Some(decided) = remove_and_decide(
@@ -846,6 +928,14 @@ fn decide(pending: &PendingTrace, deployment_force_disabled: bool) -> (bool, Sam
         ),
         SamplingReason::Ratio,
     )
+}
+
+/// 1 once a trace is forced or holds an error or slow span, else 0. A trace's priority only
+/// rises, so the highest value over its spans is its priority.
+fn span_priority(policy: &TraceRuntimePolicy, force_keep: ForceKeep, span: &CanonicalSpan) -> u8 {
+    let raised = force_keep != ForceKeep::None || span_is_error(span) || span_is_slow(span, policy);
+
+    u8::from(raised)
 }
 
 fn span_is_error(span: &CanonicalSpan) -> bool {
@@ -981,10 +1071,22 @@ fn enforce_span_cap(spans: &mut Vec<CanonicalSpan>, cap: usize) {
     spans.push(aggregate);
 }
 
+/// Sweeps expired decisions at most once per [`DECISION_PURGE_INTERVAL_MS`], so accepting a span
+/// does not walk the whole decision cache. A clock that steps backwards also triggers a sweep.
 fn purge_expired_decisions(state: &mut SamplerState, now_ms: u64) {
+    if now_ms.abs_diff(state.last_decision_purge_ms) < DECISION_PURGE_INTERVAL_MS {
+        return;
+    }
+
+    state.last_decision_purge_ms = now_ms;
     state
         .decisions
         .retain(|_, decision| decision.expires_at_ms > now_ms);
+
+    // `retain` walks the whole capacity, so hand memory back once a burst has drained.
+    if state.decisions.capacity() > 4 * state.decisions.len().max(1_024) {
+        state.decisions.shrink_to_fit();
+    }
 }
 
 fn estimated_span_bytes(span: &CanonicalSpan) -> usize {
@@ -1122,6 +1224,16 @@ mod tests {
             span,
             force_keep: ForceKeep::None,
         }
+    }
+
+    fn root_candidate(trace_id: &str) -> TraceCandidate {
+        let mut span = trace_fixtures::canonical_http_trace().remove(0);
+        span.trace_id = trace_id.into();
+        candidate(span)
+    }
+
+    fn cached_decisions(sampler: &TailSampler) -> usize {
+        sampler.state.lock().decisions.len()
     }
 
     #[test]
@@ -1340,5 +1452,111 @@ mod tests {
         );
         assert_eq!(sampler.abandon_unresolved(), 1);
         assert_eq!(sampler.metrics().unresolved_loss, 1);
+    }
+
+    #[test]
+    fn expired_decision_is_not_hit_before_the_sweep() {
+        let sampler = sampler(0.0);
+        let span = trace_fixtures::canonical_http_trace().remove(0);
+        sampler.accept_at(candidate(span.clone()), 0);
+        sampler.tick_at(1_000);
+        assert_eq!(cached_decisions(&sampler), 1);
+
+        // The decision expires at 11_000; the sweep at 10_500 keeps it and the next one is due at
+        // 11_500, so at 11_000 the entry is still cached but must not be hit.
+        sampler.tick_at(10_500);
+        let mut late = span;
+        late.span_id = "ffffffffffffffff".into();
+        assert_eq!(
+            sampler.accept_at(candidate(late), 11_000).disposition,
+            Some(CandidateDisposition::Accepted)
+        );
+        assert_eq!(cached_decisions(&sampler), 1);
+        assert_eq!(sampler.metrics().late_dropped, 0);
+    }
+
+    #[test]
+    fn expired_decisions_are_swept_once_per_interval() {
+        let sampler = sampler(0.0);
+        sampler.accept_at(root_candidate(&"a".repeat(32)), 0);
+        sampler.tick_at(1_000);
+        assert_eq!(cached_decisions(&sampler), 1);
+
+        // Sweep at 10_500 while the decision (expiring at 11_000) is still live.
+        sampler.tick_at(10_500);
+        assert_eq!(cached_decisions(&sampler), 1);
+
+        // Accepting spans inside the interval does not sweep, even though the decision expired.
+        sampler.accept_at(root_candidate(&"b".repeat(32)), 11_200);
+        assert_eq!(cached_decisions(&sampler), 1);
+
+        sampler.accept_at(root_candidate(&"c".repeat(32)), 11_500);
+        assert_eq!(cached_decisions(&sampler), 0);
+    }
+
+    #[test]
+    fn late_root_moves_the_deadline_earlier() {
+        let sampler = sampler(1.0);
+        let root = trace_fixtures::canonical_http_trace().remove(0);
+        let mut child = root.clone();
+        child.span_id = "2222222222222222".into();
+        child.parent_span_id = Some(root.span_id.clone());
+
+        // The child alone is due when the window closes at 5_000; the root at 100 pulls the
+        // deadline to 1_100 and leaves the 5_000 entry stale.
+        sampler.accept_at(candidate(child), 0);
+        sampler.accept_at(candidate(root), 100);
+        assert!(sampler.tick_at(1_099).is_empty());
+
+        let decided = sampler.tick_at(1_100);
+        assert_eq!(decided.len(), 1);
+        assert_eq!(decided[0].spans.len(), 2);
+        assert!(sampler.tick_at(5_000).is_empty());
+        assert_eq!(sampler.state.lock().due.len(), 0);
+    }
+
+    #[test]
+    fn pressure_decisions_do_not_pile_up_stale_entries() {
+        let mut policy = policy(0.0);
+        policy.max_traces = 1;
+        let sampler = TailSampler::new(policy, false, TraceLimits::default()).unwrap();
+
+        // Each accept pushes the previous trace out under pressure, leaving its deadline stale.
+        for i in 0..3_000_u64 {
+            sampler.accept_at(root_candidate(&format!("{i:032x}")), i / 10);
+        }
+
+        let state = sampler.state.lock();
+        assert_eq!(state.traces.len(), 1);
+        assert!(!state.due.needs_compaction(state.traces.len()));
+        assert!(!state.pressure.needs_compaction(state.traces.len()));
+    }
+
+    #[test]
+    fn late_error_span_protects_the_trace_from_pressure() {
+        let mut policy = policy(0.0);
+        policy.max_traces = 1;
+        let sampler = TailSampler::new(policy, false, TraceLimits::default()).unwrap();
+        let older = "a".repeat(32);
+        let newer = "b".repeat(32);
+
+        // The older trace starts normal and turns into an error trace at 1.
+        let root = root_candidate(&older).span;
+        let mut error = root.clone();
+        error.span_id = "2222222222222222".into();
+        error.parent_span_id = Some(root.span_id.clone());
+        error.status_code = "ERROR".into();
+        sampler.accept_at(candidate(root), 0);
+        sampler.accept_at(candidate(error), 1);
+
+        // Its stale normal-priority entry is the oldest, but the newer normal trace goes first.
+        let output = sampler.accept_at(root_candidate(&newer), 2);
+        assert_eq!(output.decided.len(), 1);
+        assert_eq!(output.decided[0].trace_id, newer);
+        assert_eq!(output.decided[0].reason, SamplingReason::PressureDrop);
+
+        let state = sampler.state.lock();
+        assert_eq!(state.traces.len(), 1);
+        assert!(state.traces.keys().all(|key| key.trace_id == older));
     }
 }
