@@ -1,5 +1,9 @@
+import type { AxiosRequestConfig, AxiosResponseHeaders, RawAxiosResponseHeaders } from 'axios';
+
 import { getOrPost, http } from '@/lib/http';
 import type { QueryProfile, QueryRecommendation, QueryRequest, QueryResult } from '@/types/query';
+
+import { ARROW_STREAM, decodeQueryArrow } from './queryArrow';
 
 export type PromqlCapabilityKind = 'function' | 'aggregation' | 'keyword' | 'operator';
 
@@ -20,9 +24,42 @@ export interface PromqlCapabilities {
   operators: PromqlCapabilityItem[];
 }
 
+/**
+ * How the console asks `/query`: answered at once, as an Arrow IPC stream. A
+ * server that answers JSON instead (an error, the mock backend) is read as JSON.
+ */
+const ARROW_QUERY: AxiosRequestConfig = {
+  headers: { Prefer: 'respond-sync', Accept: `${ARROW_STREAM}, application/json;q=0.9` },
+  responseType: 'arraybuffer',
+  transformResponse: [readAnswer],
+};
+
+function contentType(headers: AxiosResponseHeaders | RawAxiosResponseHeaders | undefined): string {
+  const raw: unknown =
+    headers && typeof (headers as AxiosResponseHeaders).get === 'function'
+      ? (headers as AxiosResponseHeaders).get('content-type')
+      : headers?.['content-type'];
+  return typeof raw === 'string' ? raw.toLowerCase() : '';
+}
+
+/** An Arrow answer stays bytes; any other, errors included, is JSON or text as axios reads it. */
+function readAnswer(data: unknown, headers?: AxiosResponseHeaders): unknown {
+  if (!(data instanceof ArrayBuffer) || contentType(headers).includes(ARROW_STREAM)) return data;
+  const text = new TextDecoder().decode(data);
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
+
+function resultOf(data: QueryResult | ArrayBuffer): QueryResult {
+  return data instanceof ArrayBuffer ? decodeQueryArrow(data) : data;
+}
+
 export async function runQuery(req: QueryRequest): Promise<QueryResult> {
-  const { data } = await http.post<QueryResult>('/query', req, { headers: { Prefer: 'respond-sync' } });
-  return data;
+  const { data } = await http.post<QueryResult | ArrayBuffer>('/query', req, ARROW_QUERY);
+  return resultOf(data);
 }
 
 /**
@@ -30,7 +67,7 @@ export async function runQuery(req: QueryRequest): Promise<QueryResult> {
  * GET, its statement and range in the address, while it fits one.
  */
 export async function readQuery(req: QueryRequest, signal?: AbortSignal): Promise<QueryResult> {
-  return getOrPost<QueryResult>(
+  const data = await getOrPost<QueryResult | ArrayBuffer>(
     '/query',
     {
       params: {
@@ -45,8 +82,9 @@ export async function readQuery(req: QueryRequest, signal?: AbortSignal): Promis
       },
       body: req,
     },
-    { headers: { Prefer: 'respond-sync' }, ...(signal && { signal }) },
+    { ...ARROW_QUERY, ...(signal && { signal }) },
   );
+  return resultOf(data);
 }
 
 export interface PrometheusExemplar {

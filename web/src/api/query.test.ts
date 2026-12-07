@@ -31,7 +31,10 @@ describe('readQuery', () => {
         params: { language: 'sql', statement: 'SELECT 1', start: 10, end: 20, stream: 'app', streamType: 'logs', limit: 200 },
         body: request,
       },
-      { headers: { Prefer: 'respond-sync' } },
+      expect.objectContaining({
+        headers: { Prefer: 'respond-sync', Accept: 'application/vnd.apache.arrow.stream, application/json;q=0.9' },
+        responseType: 'arraybuffer',
+      }),
     );
   });
 
