@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
+use std::time::Duration;
+
 use axum::{
     Extension, Router,
     middleware::{from_fn, from_fn_with_state},
@@ -11,6 +13,7 @@ use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
 use crate::api::AppState;
 
 pub(crate) mod client_ip;
+mod compression;
 pub mod federation;
 pub(crate) mod interface_language;
 pub mod middleware;
@@ -84,7 +87,7 @@ pub(crate) fn build_router_with_limits(
         None => r,
     };
 
-    let web_gzip = state.platform.http_gzip;
+    let gzip = state.platform.http_gzip;
 
     // 认证层注入 IamContext，供路由执行组织隔离与权限校验。
     let api = r
@@ -105,10 +108,24 @@ pub(crate) fn build_router_with_limits(
                 .expose_headers([
                     HeaderName::from_static("x-request-id"),
                     HeaderName::from_static("x-trace-id"),
-                ]),
+                ])
+                // Without it a browser keeps a preflight answer for seconds, and a RUM SDK, whose
+                // token goes in `Authorization`, asks again before nearly every upload.
+                .max_age(PREFLIGHT_MAX_AGE),
         )
         .with_state(state);
 
     // 静态 UI 位于 API middleware 之外：登录页和 Vite chunk 不需要登录。
-    web_assets::with_embedded_web(Router::new().merge(api), web_gzip)
+    let router = web_assets::with_embedded_web(Router::new().merge(api));
+
+    // `[http].gzip` 压缩 API 响应和内置网页；前面已有反向代理负责压缩时关闭，响应原样发出。
+    if gzip {
+        router.layer(compression::layer())
+    } else {
+        router
+    }
 }
+
+/// How long a browser may keep the answer to a preflight. Chromium holds it for at most two hours,
+/// Firefox for a day; asking for two hours suits both.
+const PREFLIGHT_MAX_AGE: Duration = Duration::from_secs(2 * 60 * 60);

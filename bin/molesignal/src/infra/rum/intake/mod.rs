@@ -42,7 +42,9 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 pub use self::{
-    decode::{Decoded, DecodedBody, MAX_DECODED_BYTES, MAX_EVENTS_PER_REQUEST, decode_body},
+    decode::{
+        Decoded, DecodedBody, MAX_DECODED_BYTES, MAX_EVENTS_PER_REQUEST, decode_body, decompress,
+    },
     enrich::{AgentInfo, Enricher, Origin},
     streams::StreamProvisioner,
 };

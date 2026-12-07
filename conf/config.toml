@@ -19,7 +19,7 @@ drain_timeout_secs = 30
 bind = "0.0.0.0"
 # 未启用 `[http.tls]` 时的 HTTP 服务端口。
 port = 5080
-# 是否用 gzip 压缩内置网页（API 响应不压缩）。反向代理后建议关闭。
+# 是否用 gzip 压缩 API 响应和内置网页（按 Accept-Encoding 协商；流式和已压缩的内容不压）。反向代理已负责压缩时建议关闭。
 gzip = true
 # 对外访问 URL；留空 = 前端按当前访问来源（window.location.origin）推导。
 # 反代 / 公网部署填真实对外地址，如 https://molesignal.example.com

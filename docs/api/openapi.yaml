@@ -2532,7 +2532,7 @@ paths:
   /api/v1/rum/replay:
     post:
       summary: Send a replay segment (`rum.write`)
-      description: 'The body is { application?, sessionId, seq, events, env?, service?, version? } and accepts no other field; env, service and version tell the retention filters of the application what the session is like, so that a segment of a session that is not kept is not stored. `events` are rrweb events. A client token writes to its own application; an application that does not exist answers 404.'
+      description: 'The body is { application?, sessionId, seq, events, env?, service?, version? } and accepts no other field; env, service and version tell the retention filters of the application what the session is like, so that a segment of a session that is not kept is not stored. `events` are rrweb events. The body may be gzip-compressed (`Content-Encoding: gzip`) and holds at most 8 MiB decoded. A client token writes to its own application; an application that does not exist answers 404.'
       responses: { '200': { description: 'The stored segment: id, seq, eventCount and hasFullSnapshot' } }
 
   /api/v1/rum/replay/{sessionId}:

@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! Session replay: `POST /api/v1/rum/replay` takes the segments an SDK records, and
-//! `GET /api/v1/rum/replay/{sessionId}` gives them back to the player.
+//! Session replay: `POST /api/v1/rum/replay` takes the segments an SDK records, as JSON that may be
+//! gzip-compressed, and `GET /api/v1/rum/replay/{sessionId}` gives them back to the player.
 
 use std::net::SocketAddr;
 
 use axum::{
     Extension, Json,
+    body::Bytes,
     extract::{ConnectInfo, Path, State},
     http::{HeaderMap, header},
 };
@@ -24,6 +25,7 @@ use serde_json::{Map, Value, json};
 use crate::{
     api::{AppState, http::client_ip::ClientIpResolverHandle},
     app::intake::usage::{IntakeReceipt, ServiceTally},
+    infra::rum::{intake::decompress, replay::MAX_REPLAY_SEGMENT_BYTES},
 };
 
 /// A segment as the SDKs upload it.
@@ -51,8 +53,10 @@ pub(super) async fn receive(
     Extension(resolver): Extension<ClientIpResolverHandle>,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
-    Json(body): Json<ReplayBody>,
+    body: Bytes,
 ) -> Result<Json<Value>> {
+    let body = segment(&headers, &body)?;
+
     let application = canonical_application(
         body.application.as_deref(),
         ctx.credential_application_id.as_deref(),
@@ -166,6 +170,17 @@ fn said(body: &ReplayBody) -> Map<String, Value> {
     .collect()
 }
 
+/// The segment in a request body, decompressed by its `Content-Encoding`.
+fn segment(headers: &HeaderMap, body: &[u8]) -> Result<ReplayBody> {
+    let encoding = headers
+        .get(header::CONTENT_ENCODING)
+        .and_then(|value| value.to_str().ok());
+    let body = decompress(body, encoding, MAX_REPLAY_SEGMENT_BYTES as usize)?;
+
+    serde_json::from_slice(&body)
+        .map_err(|error| Error::invalid(format!("replay segment cannot be read: {error}")))
+}
+
 /// The application a replay segment is written to. A token bound to an application writes to it
 /// and to no other; one bound to none names the application.
 fn canonical_application(value: Option<&str>, credential: Option<&str>) -> Result<String> {
@@ -183,6 +198,11 @@ fn canonical_application(value: Option<&str>, credential: Option<&str>) -> Resul
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
+
+    use axum::http::HeaderValue;
+    use flate2::{Compression, write::GzEncoder};
+
     use super::*;
 
     #[test]
@@ -222,5 +242,26 @@ mod tests {
             "mobile-shop"
         );
         assert!(canonical_application(Some("../x"), None).is_err());
+    }
+
+    #[test]
+    fn a_segment_is_read_gzipped_or_plain() {
+        let plain = br#"{"sessionId":"s-1","seq":3,"events":[{"type":2}]}"#;
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+
+        encoder.write_all(plain).unwrap();
+
+        let gzipped = encoder.finish().unwrap();
+        let mut headers = HeaderMap::new();
+
+        assert_eq!(segment(&headers, plain).unwrap().seq, 3);
+
+        headers.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+
+        let body = segment(&headers, &gzipped).unwrap();
+
+        assert_eq!(body.session_id, "s-1");
+        assert_eq!(body.events.len(), 1);
+        assert!(segment(&headers, plain).is_err());
     }
 }

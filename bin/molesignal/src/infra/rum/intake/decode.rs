@@ -2,9 +2,9 @@
 // Copyright (c) 2026 MoleSignal Authors
 
 //! The body of `POST /api/v1/rum/events`: optionally gzip-compressed, then a JSON array of events,
-//! one event, or one event per line.
+//! one event, or one event per line. A replay segment is decompressed the same way.
 
-use std::io::Read;
+use std::{borrow::Cow, io::Read};
 
 use flate2::read::GzDecoder;
 use kernel::{Error, Result};
@@ -33,30 +33,12 @@ pub fn decode_body(
     content_encoding: Option<&str>,
     content_type: Option<&str>,
 ) -> Result<DecodedBody> {
-    let inflated;
-
-    let body = match content_encoding.map(|value| value.trim().to_ascii_lowercase()) {
-        None => body,
-        Some(encoding) if encoding.is_empty() || encoding == "identity" => body,
-        Some(encoding) if encoding == "gzip" => {
-            inflated = inflate(body)?;
-            inflated.as_slice()
-        }
-        Some(encoding) => {
-            return Err(Error::invalid(format!(
-                "unsupported Content-Encoding `{encoding}`; use gzip or none"
-            )));
-        }
-    };
-
-    if body.len() > MAX_DECODED_BYTES {
-        return Err(too_large());
-    }
+    let body = decompress(body, content_encoding, MAX_DECODED_BYTES)?;
 
     let events = if is_ndjson(content_type) {
-        lines(body)
+        lines(&body)
     } else {
-        whole(body)?
+        whole(&body)?
     };
 
     if events.len() > MAX_EVENTS_PER_REQUEST {
@@ -71,25 +53,50 @@ pub fn decode_body(
     })
 }
 
-fn inflate(body: &[u8]) -> Result<Vec<u8>> {
+/// The body as it was before the SDK compressed it, by its `Content-Encoding`: gzip or none. A body
+/// that holds more than `limit` bytes once decompressed is refused before it is all read.
+pub fn decompress<'a>(
+    body: &'a [u8],
+    content_encoding: Option<&str>,
+    limit: usize,
+) -> Result<Cow<'a, [u8]>> {
+    let body = match content_encoding.map(|value| value.trim().to_ascii_lowercase()) {
+        None => Cow::Borrowed(body),
+        Some(encoding) if encoding.is_empty() || encoding == "identity" => Cow::Borrowed(body),
+        Some(encoding) if encoding == "gzip" => Cow::Owned(inflate(body, limit)?),
+        Some(encoding) => {
+            return Err(Error::invalid(format!(
+                "unsupported Content-Encoding `{encoding}`; use gzip or none"
+            )));
+        }
+    };
+
+    if body.len() > limit {
+        return Err(too_large(limit));
+    }
+
+    Ok(body)
+}
+
+fn inflate(body: &[u8], limit: usize) -> Result<Vec<u8>> {
     let mut decoded = Vec::new();
 
     // One byte more than the limit tells a body that fits from one that does not.
     GzDecoder::new(body)
-        .take(MAX_DECODED_BYTES as u64 + 1)
+        .take(limit as u64 + 1)
         .read_to_end(&mut decoded)
         .map_err(|error| Error::invalid(format!("gzip body cannot be read: {error}")))?;
 
-    if decoded.len() > MAX_DECODED_BYTES {
-        return Err(too_large());
+    if decoded.len() > limit {
+        return Err(too_large(limit));
     }
 
     Ok(decoded)
 }
 
-fn too_large() -> Error {
+fn too_large(limit: usize) -> Error {
     Error::payload_too_large(format!(
-        "a request may hold at most {MAX_DECODED_BYTES} bytes once decompressed"
+        "a request may hold at most {limit} bytes once decompressed"
     ))
 }
 
