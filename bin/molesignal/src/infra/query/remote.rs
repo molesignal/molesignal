@@ -30,6 +30,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use signals::rendezvous;
 use tonic::{Code, Status, transport::Channel};
 
+use super::batches::{BatchQueryEngine, QueryBatches};
 use crate::infra::cluster::grpc_status::status_to_error;
 
 /// 一次转发最多尝试的 querier 节点数。
@@ -155,15 +156,7 @@ impl RemoteQueryClient {
             .max_decoding_message_size(self.max_message_bytes)
             .max_encoding_message_size(self.max_message_bytes);
 
-        // The caller's read grants go along: the querier reads `_audit` only if they allow it.
-        let mut request = tonic::Request::new(message);
-
-        if let Some(grants) = super::grants::current().header_value() {
-            request.metadata_mut().insert(
-                super::grants::HEADER,
-                tonic::metadata::MetadataValue::from_static(grants),
-            );
-        }
+        let request = self.request(message);
 
         let response = signals::grpc_trace::call(
             request,
@@ -175,6 +168,21 @@ impl RemoteQueryClient {
         .await?;
 
         Ok(response.into_inner().result)
+    }
+
+    /// `message` as a request that carries the caller's read grants: the querier reads `_audit`
+    /// only if they allow it.
+    fn request<T>(&self, message: T) -> tonic::Request<T> {
+        let mut request = tonic::Request::new(message);
+
+        if let Some(grants) = super::grants::current().header_value() {
+            request.metadata_mut().insert(
+                super::grants::HEADER,
+                tonic::metadata::MetadataValue::from_static(grants),
+            );
+        }
+
+        request
     }
 }
 
@@ -196,6 +204,13 @@ pub struct RemoteSqlEngine(Arc<RemoteQueryClient>);
 impl RemoteSqlEngine {
     pub fn new(client: Arc<RemoteQueryClient>) -> Self {
         Self(client)
+    }
+}
+
+#[async_trait]
+impl BatchQueryEngine for RemoteSqlEngine {
+    async fn execute_batches(&self, req: QueryRequest) -> Result<QueryBatches> {
+        self.0.call_batches(&req).await
     }
 }
 
@@ -252,6 +267,10 @@ impl PromqlEngine for RemotePromqlEngine {
             .await
     }
 }
+
+mod batches;
+
+pub(crate) use batches::responses as batch_responses;
 
 #[cfg(test)]
 mod tests;

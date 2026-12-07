@@ -47,17 +47,31 @@ impl Default for QuerierSettings {
 }
 
 /// Search 差异化设置。
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchSettings {
     #[serde(default)]
     pub admission: AdmissionSettings,
     /// 结果行安全上限（ResultRowGuard AnalyzerRule）：无 LIMIT 且非聚合的查询注入此上限；
-    /// 0 = 关闭（默认）。
-    #[serde(default)]
+    /// 默认 100000，0 = 关闭。写了 LIMIT 的查询按它自己的 LIMIT。
+    #[serde(default = "default_max_result_rows")]
     pub max_result_rows: usize,
     /// range PromQL 的按窗口分桶增量缓存（实时仪表盘刷新只重算活跃窗口）。
     #[serde(default)]
     pub stream_agg_cache: StreamAggCacheSettings,
+}
+
+impl Default for SearchSettings {
+    fn default() -> Self {
+        Self {
+            admission: AdmissionSettings::default(),
+            max_result_rows: default_max_result_rows(),
+            stream_agg_cache: StreamAggCacheSettings::default(),
+        }
+    }
+}
+
+fn default_max_result_rows() -> usize {
+    100_000
 }
 
 /// range PromQL 窗口聚合增量缓存设置。

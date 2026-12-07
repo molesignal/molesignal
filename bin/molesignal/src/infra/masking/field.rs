@@ -9,11 +9,11 @@ use std::{
 };
 
 use async_trait::async_trait;
-use contracts::canonical_json_bytes;
 use domain::{
     masking::{
         EffectiveFieldMasking, EffectiveFieldMaskingEntry, FieldMaskingAlgorithm,
         FieldMaskingProvider, FieldMaskingRule, FieldMaskingRuleRepository, FieldMaskingSource,
+        ResultMasks,
     },
     metrics::{
         PROMETHEUS_EXEMPLAR_LABELS_FIELD, PROMETHEUS_EXEMPLAR_VALUE_FIELD,
@@ -30,9 +30,12 @@ use crate::infra::query::current_views;
 
 mod aliases;
 mod output;
+mod results;
+mod value;
 
-use aliases::{propagate_derived_algorithms, sensitive_columns};
+use aliases::propagate_derived_algorithms;
 use output::mask_label_set;
+use value::mask_value;
 
 pub struct FieldMaskingService {
     rules: Arc<dyn FieldMaskingRuleRepository>,
@@ -302,23 +305,21 @@ impl FieldMaskingProvider for FieldMaskingService {
             return Ok(());
         }
 
-        let algorithms = self.algorithms_for_request(request).await?;
-
-        if algorithms.is_empty() {
-            return Ok(());
-        }
-
-        let columns = sensitive_columns(&result.columns, &algorithms);
-
-        for row in &mut result.rows {
-            for (index, algorithm) in &columns {
-                if let Some(value) = row.get_mut(*index) {
-                    mask_value(value, algorithm, &self.root_key, &request.org_id);
-                }
-            }
+        if let Some(masks) = self.column_masks(request, &result.columns).await? {
+            masks.apply(&mut result.rows);
         }
 
         Ok(())
+    }
+
+    async fn result_masks(
+        &self,
+        request: &QueryRequest,
+        columns: &[String],
+    ) -> Result<Option<Arc<dyn ResultMasks>>> {
+        let masks = self.column_masks(request, columns).await?;
+
+        Ok(masks.map(|masks| Arc::new(masks) as Arc<dyn ResultMasks>))
     }
 
     async fn mask_exemplars(
@@ -432,88 +433,6 @@ fn insert_algorithm(
         .or_insert(algorithm);
 }
 
-fn mask_value(
-    value: &mut serde_json::Value,
-    algorithm: &FieldMaskingAlgorithm,
-    root_key: &CipherRootKey,
-    org_id: &Id,
-) {
-    if value.is_null() {
-        return;
-    }
-
-    if matches!(algorithm, FieldMaskingAlgorithm::Hash) {
-        let input = match &*value {
-            serde_json::Value::String(text) => text.as_bytes().to_vec(),
-            other => canonical_json_bytes(other),
-        };
-
-        *value = serde_json::Value::String(root_key.org_hmac_sha256(&org_id.0, &input));
-        return;
-    }
-
-    let input = match &*value {
-        serde_json::Value::String(text) => text.clone(),
-        other => serde_json::to_string(other).unwrap_or_default(),
-    };
-
-    *value = serde_json::Value::String(mask_text(&input, algorithm));
-}
-
-fn mask_text(input: &str, algorithm: &FieldMaskingAlgorithm) -> String {
-    let chars = input.chars().collect::<Vec<_>>();
-
-    match algorithm {
-        FieldMaskingAlgorithm::Full { replacement } => replacement.clone(),
-        FieldMaskingAlgorithm::Range {
-            start,
-            end,
-            replacement,
-        } => replace_range(&chars, *start, *end, replacement),
-        FieldMaskingAlgorithm::Inner {
-            prefix_chars,
-            suffix_chars,
-            replacement,
-        } => {
-            if prefix_chars.saturating_add(*suffix_chars) >= chars.len() {
-                replacement.clone()
-            } else {
-                replace_range(
-                    &chars,
-                    *prefix_chars,
-                    chars.len() - *suffix_chars,
-                    replacement,
-                )
-            }
-        }
-        FieldMaskingAlgorithm::Outer {
-            start,
-            end,
-            replacement,
-        } => {
-            let start = (*start).min(chars.len());
-            let end = (*end).min(chars.len()).max(start);
-            let visible = chars[start..end].iter().collect::<String>();
-            format!("{replacement}{visible}{replacement}")
-        }
-        FieldMaskingAlgorithm::Hash => unreachable!("hash is handled before text masking"),
-    }
-}
-
-fn replace_range(chars: &[char], start: usize, end: usize, replacement: &str) -> String {
-    let start = start.min(chars.len());
-    let end = end.min(chars.len()).max(start);
-
-    if start == end {
-        return replacement.to_string();
-    }
-
-    let mut output = chars[..start].iter().collect::<String>();
-    output.push_str(replacement);
-    output.extend(&chars[end..]);
-    output
-}
-
 #[cfg(test)]
 mod tests {
     use domain::{
@@ -521,7 +440,7 @@ mod tests {
         stream::{FieldDef, FieldType, Schema, StreamIndexType},
     };
 
-    use super::*;
+    use super::{aliases::sensitive_columns, value::mask_text, *};
 
     fn masking_definition() -> StreamDefinition {
         StreamDefinition {

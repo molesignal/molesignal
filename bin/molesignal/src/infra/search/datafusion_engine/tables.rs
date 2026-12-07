@@ -22,12 +22,16 @@ use domain::{
     storage::{DatasetTypeId, QueryFile},
     stream::StreamDefinition,
 };
+use futures::StreamExt;
 use kernel::{Error, Result, time::TimeRange};
 use parquet::file::properties::DEFAULT_DATA_PAGE_ROW_COUNT_LIMIT;
 
 use super::DataFusionEngine;
 use crate::infra::{
-    query::{current_views::CurrentView, executor, parquet_table::PrunedParquetTable},
+    query::{
+        batches::BatchStream, current_views::CurrentView, executor,
+        parquet_table::PrunedParquetTable,
+    },
     storage::{minute_counts::MinuteCountsKeys, parquet::writer},
 };
 
@@ -126,22 +130,39 @@ pub(super) async fn collect_planned(
     dataframe: DataFrame,
     limit: Option<usize>,
 ) -> Result<(SchemaRef, Vec<RecordBatch>)> {
+    let dataframe = limited(dataframe, limit)?;
+    let schema = dataframe.schema().inner().clone();
+    let batches = executor::collect(dataframe).await.map_err(collect_error)?;
+
+    Ok((schema, batches))
+}
+
+/// Like [`collect_planned`], the batches handed over as they are produced.
+pub(super) async fn stream_planned(
+    dataframe: DataFrame,
+    limit: Option<usize>,
+) -> Result<(SchemaRef, BatchStream)> {
+    let batches = executor::stream(limited(dataframe, limit)?)
+        .await
+        .map_err(collect_error)?;
+    let stream = batches.stream.map(|batch| batch.map_err(collect_error));
+
+    Ok((batches.schema, Box::pin(stream)))
+}
+
+/// The rows the caller allows. `EXPLAIN` has to stay the root of its plan.
+fn limited(dataframe: DataFrame, limit: Option<usize>) -> Result<DataFrame> {
     let explained = matches!(
         dataframe.logical_plan(),
         LogicalPlan::Explain(_) | LogicalPlan::Analyze(_)
     );
 
-    let dataframe = match limit {
+    match limit {
         Some(limit) if !explained => dataframe
             .limit(0, Some(limit))
-            .map_err(|error| Error::internal(format!("datafusion limit: {error}")))?,
-        _ => dataframe,
-    };
-
-    let schema = dataframe.schema().inner().clone();
-    let batches = executor::collect(dataframe).await.map_err(collect_error)?;
-
-    Ok((schema, batches))
+            .map_err(|error| Error::internal(format!("datafusion limit: {error}"))),
+        _ => Ok(dataframe),
+    }
 }
 
 /// `collect()` 才会触发 DataFusion 的惰性分析（类型强制等），这类失败是 SQL 本身的问题，

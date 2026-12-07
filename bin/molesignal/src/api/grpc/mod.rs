@@ -142,6 +142,7 @@ pub async fn serve_grpc(
         state.cluster.query_engines.sql.clone(),
         state.cluster.query_engines.promql.clone(),
     )
+    .with_batches(state.cluster.query_engines.batches.clone(), max_recv)
     .into_server()
     .max_decoding_message_size(max_recv)
     .max_encoding_message_size(max_recv);

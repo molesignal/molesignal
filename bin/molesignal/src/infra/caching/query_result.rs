@@ -130,6 +130,10 @@ impl QueryResultCache {
 
 #[async_trait::async_trait]
 impl domain::query::QueryResultCachePort for QueryResultCache {
+    fn caches(&self, req: &QueryRequest, now_micros: i64) -> bool {
+        !Self::window_open(req, now_micros)
+    }
+
     async fn get(
         &self,
         req: &QueryRequest,

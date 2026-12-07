@@ -30,6 +30,7 @@ use query_language::{extract_referenced_tables, parse_sample_hint};
 
 use crate::infra::{
     query::{
+        batches::{BatchQueryEngine, QueryBatches},
         catalog_source::CatalogQuerySource,
         current_views,
         parquet_table::ParquetMetadataCache,
@@ -50,6 +51,7 @@ mod counts;
 mod current_view_tests;
 mod dataset;
 mod execute;
+mod functions;
 #[cfg(test)]
 mod minute_count_tests;
 mod newest;
@@ -220,6 +222,18 @@ impl DataFusionEngine {
 }
 
 #[async_trait]
+impl BatchQueryEngine for DataFusionEngine {
+    #[tracing::instrument(
+        name = "query.datafusion",
+        skip_all,
+        fields(otel.kind = "internal", molesignal.query.engine = "datafusion")
+    )]
+    async fn execute_batches(&self, req: QueryRequest) -> Result<QueryBatches> {
+        execute::run_batches(self, req).await
+    }
+}
+
+#[async_trait]
 impl QueryEngine for DataFusionEngine {
     #[tracing::instrument(
         name = "query.datafusion",
@@ -260,7 +274,7 @@ impl QueryEngine for DataFusionEngine {
 
         let (_sample, statement) = parse_sample_hint(&req.statement);
 
-        execute::validate_match_text_fields(
+        functions::validate_match_text_fields(
             self.streams.as_deref(),
             &req,
             &name,

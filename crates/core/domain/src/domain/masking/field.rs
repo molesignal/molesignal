@@ -3,6 +3,8 @@
 
 //! 查询返回边界的字段遮掩策略与端口。
 
+use std::sync::Arc;
+
 use async_trait::async_trait;
 use kernel::{Result, ids::Id, time::TimestampMicros};
 use serde::{Deserialize, Serialize};
@@ -173,6 +175,16 @@ pub trait FieldMaskingRuleRepository: Send + Sync {
     async fn reorder(&self, org_id: &Id, ids: &[Id], now: TimestampMicros) -> Result<()>;
 }
 
+/// How the columns of one query result are masked, by position.
+pub trait ResultMasks: Send + Sync {
+    /// Whether the column at `index` is masked.
+    fn masks(&self, index: usize) -> bool;
+
+    /// Masks one value of the column at `index`; a value of a column that is not masked is left
+    /// as it is.
+    fn mask(&self, index: usize, value: &mut serde_json::Value);
+}
+
 #[async_trait]
 pub trait FieldMaskingProvider: Send + Sync {
     async fn effective_for_stream(
@@ -182,6 +194,15 @@ pub trait FieldMaskingProvider: Send + Sync {
     ) -> Result<EffectiveFieldMasking>;
 
     async fn mask_result(&self, request: &QueryRequest, result: &mut QueryResult) -> Result<()>;
+
+    /// How the result of `request` is masked, column by column, for a result whose rows are not
+    /// in hand yet: one sent a record batch at a time. `columns` are its column names; `None`
+    /// means nothing in it is masked. [`Self::mask_result`] masks the same values the same way.
+    async fn result_masks(
+        &self,
+        request: &QueryRequest,
+        columns: &[String],
+    ) -> Result<Option<Arc<dyn ResultMasks>>>;
 
     async fn mask_exemplars(
         &self,

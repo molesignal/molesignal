@@ -5,13 +5,14 @@
 
 use std::{collections::HashMap, sync::Arc, time::Instant};
 
-use arrow::datatypes::{DataType, Schema as ArrowSchema, TimeUnit};
-use datafusion::execution::object_store::ObjectStoreUrl;
+use arrow::{
+    array::RecordBatch,
+    datatypes::{DataType, Schema as ArrowSchema, SchemaRef, TimeUnit},
+};
+use datafusion::{execution::object_store::ObjectStoreUrl, prelude::DataFrame};
 use domain::{
-    masking::Masker,
     query::{QueryRequest, QueryResult, StreamHint},
     storage::DatasetTypeId,
-    stream::{StreamIndexType, StreamRepository, StreamType as StreamTypeEnum},
 };
 use kernel::{Error, Result};
 use query_language::{WhereTree, extract_referenced_tables, parse_sample_hint};
@@ -21,33 +22,97 @@ use super::{
     blooms::{self, FilterTerms},
     counts::Counted,
     dataset,
+    functions::{register_query_udfs, validate_match_text_fields},
     paging::{self, Page},
     resolve_stream_type,
     selection::{rows_to_read, selections},
     shards,
-    tables::{TableInput, collect_planned, page_rows, plan_error},
+    tables::{TableInput, collect_planned, page_rows, plan_error, stream_planned},
     waves::time_order,
 };
 use crate::infra::{
     query::{
         arrow_json::batches_to_json,
+        batches::QueryBatches,
         catalog_source::StreamSnapshotSelection,
         current_views,
         planner::ensure_stream_in_org,
         refutations::Refutations,
         scan_limit::ensure_within_scan_limit,
         skip_pruner,
-        tantivy_pruner::{self, indexed_atoms, match_text_fields, rewrite_match_calls},
-        udfs::{build_extract_pattern_udf, build_mask_udf, compile_patterns},
+        tantivy_pruner::{self, indexed_atoms, rewrite_match_calls},
     },
     storage::{org_scoped_store::scoped_to_org, parquet::reader::ParquetReader},
 };
 
+/// A query planned and its files chosen, its rows either read already or about to be.
+struct Planned {
+    rows: Rows,
+    scanned_rows: u64,
+    started: Instant,
+}
+
+enum Rows {
+    /// Read while planning: a page read in time order, a count answered partly from the index.
+    Collected(SchemaRef, Vec<RecordBatch>),
+    /// The statement to execute, and the rows the caller allows.
+    Pending(DataFrame, Option<usize>),
+}
+
+/// Runs the query and answers with JSON rows.
 pub(super) async fn run(
     engine: &DataFusionEngine,
     req: QueryRequest,
     primary_dataset: Option<DatasetTypeId>,
 ) -> Result<QueryResult> {
+    let planned = plan(engine, req, primary_dataset).await?;
+
+    let batches = match planned.rows {
+        Rows::Collected(_, batches) => batches,
+        Rows::Pending(dataframe, limit) => collect_planned(dataframe, limit).await?.1,
+    };
+
+    let (columns, rows) = batches_to_json(&batches);
+
+    Ok(QueryResult {
+        columns,
+        rows,
+        scanned_rows: planned.scanned_rows,
+        took_ms: planned.started.elapsed().as_millis() as u64,
+        federation: None,
+    })
+}
+
+/// Runs the query and answers with its record batches as they are produced.
+pub(super) async fn run_batches(
+    engine: &DataFusionEngine,
+    req: QueryRequest,
+) -> Result<QueryBatches> {
+    let planned = plan(engine, req, None).await?;
+
+    match planned.rows {
+        Rows::Collected(schema, batches) => Ok(QueryBatches::collected(
+            schema,
+            batches,
+            planned.scanned_rows,
+        )),
+        Rows::Pending(dataframe, limit) => {
+            let (schema, batches) = stream_planned(dataframe, limit).await?;
+
+            Ok(QueryBatches {
+                schema,
+                batches,
+                scanned_rows: planned.scanned_rows,
+            })
+        }
+    }
+}
+
+async fn plan(
+    engine: &DataFusionEngine,
+    req: QueryRequest,
+    primary_dataset: Option<DatasetTypeId>,
+) -> Result<Planned> {
     let started = Instant::now();
 
     let StreamHint { name, stream_type } = req.stream.clone().ok_or_else(|| {
@@ -380,7 +445,7 @@ pub(super) async fn run(
         .then(|| time_order(dataframe.logical_plan()))
         .flatten();
 
-    let batches = match (order, main_table) {
+    let rows = match (order, main_table) {
         (Some(order), Some(table)) if table.files.len() > 1 || !table.minute_keys.is_empty() => {
             let page = Page {
                 engine,
@@ -395,9 +460,10 @@ pub(super) async fn run(
                 filter_terms: &filter_terms,
             };
 
+            let schema = dataframe.schema().inner().clone();
             let (batches, scanned) = paging::read(page, order, table).await?;
             scanned_rows = scanned;
-            batches
+            Rows::Collected(schema, batches)
         }
         (_, main) => {
             // 剪枝推迟到这里的文件一次剪完；整值原子没有命中的页、`LIKE` 不可能成立的块里条件树
@@ -455,109 +521,22 @@ pub(super) async fn run(
                 .as_ref()
                 .map_or(req.limit, |counted| counted.result_limit(req.limit));
 
-            let (schema, mut batches) = collect_planned(dataframe, limit).await?;
+            match &counted {
+                // The index's counts join the rows read: the result is read whole first.
+                Some(counted) => {
+                    let (schema, mut batches) = collect_planned(dataframe, limit).await?;
 
-            if let Some(counted) = &counted {
-                counted.add_to(&mut batches, schema)?;
+                    counted.add_to(&mut batches, schema.clone())?;
+                    Rows::Collected(schema, batches)
+                }
+                None => Rows::Pending(dataframe, limit),
             }
-
-            batches
         }
     };
 
-    let (columns, rows) = batches_to_json(&batches);
-
-    Ok(QueryResult {
-        columns,
+    Ok(Planned {
         rows,
         scanned_rows,
-        took_ms: started.elapsed().as_millis() as u64,
-        federation: None,
+        started,
     })
-}
-
-/// 校验 SQL 中所有 `MATCH_TEXT(field, ...)` 调用的字段前提（设计 D2/D3、spec
-/// text-match-functions）：字段必须存在且显式/兼容配置为 `full_text`，
-/// 否则查询失败并指明该字段未配置全文索引。
-///
-/// 校验落在 schema 上下文层（本函数由 `run` / `explain` 在 rewrite 前调用）；`streams` 为
-/// None（引擎未注入 stream repo）时跳过——与既有无 schema 上下文的行为一致。
-pub(super) async fn validate_match_text_fields(
-    streams: Option<&dyn StreamRepository>,
-    req: &QueryRequest,
-    stream: &str,
-    stream_type: StreamTypeEnum,
-    sql: &str,
-) -> Result<()> {
-    let fields = match_text_fields(sql);
-
-    if fields.is_empty() {
-        return Ok(());
-    }
-
-    let Some(streams) = streams else {
-        return Ok(());
-    };
-
-    let Ok(definition) = streams.get(&req.org_id, stream, stream_type).await else {
-        return Ok(());
-    };
-
-    for field in fields {
-        let configured = definition
-            .schema
-            .fields
-            .iter()
-            .any(|def| def.name == field && def.index_type == StreamIndexType::FullText);
-
-        if !configured {
-            return Err(Error::invalid(format!(
-                "MATCH_TEXT: field `{field}` has no full-text index configured; \
-                 configure `index_type = full_text` on a string field to enable full-text search"
-            )));
-        }
-    }
-
-    Ok(())
-}
-
-async fn register_query_udfs(
-    engine: &DataFusionEngine,
-    req: &QueryRequest,
-    statement: &str,
-    ctx: &datafusion::prelude::SessionContext,
-) -> Result<()> {
-    if let Some(service) = &engine.field_keys {
-        let keys = service.decrypt_map(&req.org_id).await?;
-        ctx.register_udf(crate::infra::query::udfs::build_decrypt_udf(keys));
-    }
-
-    if statement.contains("extract_pattern(")
-        && let Some(repository) = &engine.log_patterns
-    {
-        let patterns = repository.list(&req.org_id).await.unwrap_or_default();
-
-        let rows = patterns
-            .into_iter()
-            .map(|pattern| (pattern.regex, pattern.category, pattern.priority))
-            .collect();
-
-        ctx.register_udf(build_extract_pattern_udf(compile_patterns(rows)));
-    }
-
-    if statement.contains("mask(")
-        && let Some(repository) = &engine.regex_patterns
-    {
-        let patterns = repository.list(&req.org_id).await.unwrap_or_default();
-
-        let masker = Masker::compile(
-            patterns
-                .into_iter()
-                .map(|pattern| (pattern.pattern, pattern.replacement)),
-        );
-
-        ctx.register_udf(build_mask_udf(Arc::new(masker)));
-    }
-
-    Ok(())
 }

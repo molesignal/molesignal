@@ -24,6 +24,7 @@ use crate::{
             RemoteClustersRepository,
         },
         query::{
+            batches::BatchQueryEngine,
             federated::FederatedDistributedEngine,
             language_router::LanguageRoutedEngine,
             parquet_table::parquet_metadata_cache,
@@ -119,29 +120,36 @@ impl QueryRuntime {
             Arc::new(engine)
         };
 
+        let local_batches: Arc<dyn BatchQueryEngine> = local_engine.clone();
         let local_sql: Arc<dyn QueryEngine> = local_engine;
 
         let local_engines = LocalQueryEngines {
             sql: local_sql.clone(),
             promql: local_promql.clone(),
+            batches: local_batches.clone(),
         };
 
         // querier 角色（含 standalone）用本节点的引擎；其余节点把 SQL 与 PromQL 查询交给
         // querier 节点执行，由它用本地引擎完整执行。
-        let (sql_engine, promql_engine): (Arc<dyn QueryEngine>, Arc<dyn PromqlEngine>) =
-            if core.roles.run_querier {
-                (local_sql, local_promql)
-            } else {
-                let client = RemoteQueryClient::new(
-                    core.registry.clone(),
-                    (settings.grpc.max_message_size as usize).saturating_mul(1024 * 1024),
-                );
+        let (sql_engine, promql_engine, batch_engine): (
+            Arc<dyn QueryEngine>,
+            Arc<dyn PromqlEngine>,
+            Arc<dyn BatchQueryEngine>,
+        ) = if core.roles.run_querier {
+            (local_sql, local_promql, local_batches)
+        } else {
+            let client = RemoteQueryClient::new(
+                core.registry.clone(),
+                (settings.grpc.max_message_size as usize).saturating_mul(1024 * 1024),
+            );
+            let remote_sql = Arc::new(RemoteSqlEngine::new(client.clone()));
 
-                (
-                    Arc::new(RemoteSqlEngine::new(client.clone())),
-                    Arc::new(RemotePromqlEngine::new(client)),
-                )
-            };
+            (
+                remote_sql.clone(),
+                Arc::new(RemotePromqlEngine::new(client)),
+                remote_sql,
+            )
+        };
 
         let alert_engine: Arc<dyn QueryEngine> = Arc::new(LanguageRoutedEngine::new(
             sql_engine.clone(),
@@ -204,7 +212,8 @@ impl QueryRuntime {
         let query_result_cache =
             Arc::new(QueryResultCache::new(settings.cache.query_result.clone()));
         let mut query_service = QueryService::new(federated_engine, promql_engine, admission)
-            .with_field_masking(core.field_masking_service.clone());
+            .with_field_masking(core.field_masking_service.clone())
+            .with_batch_engine(batch_engine);
 
         if settings.cache.query_result.capacity > 0 {
             query_service = query_service.with_result_cache(query_result_cache);

@@ -1598,7 +1598,7 @@ paths:
       parameters:
         - in: header
           name: Accept
-          description: '`application/x-ndjson` 走 streaming（bypass query_result cache）'
+          description: '`application/x-ndjson` 走 streaming（bypass query_result cache）；`application/vnd.apache.arrow.stream` answers with an Arrow IPC stream: one column per result column, typed by its values (`Null`, `Boolean`, `Int64`, `Float64`, `Utf8`; objects, arrays and mixed columns are `Utf8` JSON text with field metadata `molesignal.json = "true"`), and schema metadata `molesignal.query` holding `{ scannedRows, tookMs, federation? }` as JSON. A SQL query of this cluster is sent a record batch at a time as it runs: its columns are typed from their Arrow types by the rules of the JSON answer, its schema metadata holds `{ scannedRows }`, and an empty record batch just before the end carries `{ scannedRows, tookMs }` under the same key in its message custom metadata. A query that fails after its first batch cuts the stream short'
           schema: { type: string }
       requestBody:
         required: true
@@ -1624,7 +1624,10 @@ paths:
                 limit: { type: integer }
       responses:
         '200':
-          description: query result (rows + columns + scannedRows + tookMs)
+          description: query result (rows + columns + scannedRows + tookMs) as JSON, or the same as an Arrow IPC stream when `Accept` asks for it
+          content:
+            application/json: {}
+            application/vnd.apache.arrow.stream: {}
 
   /api/v1/query/search_around:
     post:

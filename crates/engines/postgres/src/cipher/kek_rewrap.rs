@@ -451,7 +451,7 @@ mod tests {
     /// 调 `org_hmac_sha256` 的文件。结果存库的，它的列要写进 [`SPECS`]，否则换根密钥后查不到。
     const ROOT_KEYED_HASH_CALLERS: &[&str] = &[
         // 查询时现算，不存库。
-        "bin/molesignal/src/infra/masking/field.rs",
+        "bin/molesignal/src/infra/masking/field/value.rs",
         // value_hash、email_hash。
         "crates/engines/postgres/src/persistence/repositories/status_pages/access.rs",
         // target_hash。

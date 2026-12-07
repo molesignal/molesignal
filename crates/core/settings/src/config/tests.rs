@@ -624,7 +624,7 @@ max_series_per_query = 0
     assert_eq!(s.search.stream_agg_cache.safe_lookback_secs, 600);
     assert_eq!(s.search.stream_agg_cache.max_series_per_query, 0);
     // 其余 search 子段仍是默认。
-    assert_eq!(s.search.max_result_rows, 0);
+    assert_eq!(s.search.max_result_rows, 100_000);
     let cpus = std::thread::available_parallelism().map_or(1, usize::from);
     assert_eq!(s.search.admission.default_max_concurrent, 2 * cpus);
     assert_eq!(s.search.admission.max_wait_secs, 60);

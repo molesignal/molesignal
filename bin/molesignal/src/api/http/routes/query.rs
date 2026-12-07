@@ -30,7 +30,11 @@ use crate::{api::AppState, app::query::ActiveQuerySnapshot};
 
 mod address;
 mod admission;
+mod arrow;
 mod prometheus;
+mod slow;
+
+use slow::SlowQueryCapture;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -42,7 +46,7 @@ pub fn routes() -> Router<AppState> {
         .route("/query/recommendations", post(query_recommendations))
         .route("/query/promql/capabilities", get(promql_capabilities))
         .route("/query/sql/capabilities", get(sql_capabilities))
-        .route("/query/slow", get(list_slow_queries))
+        .route("/query/slow", get(slow::list))
         .route(
             "/query/admission",
             get(admission::stats).put(admission::update),
@@ -263,24 +267,26 @@ async fn execute_query(
         ));
     }
 
-    // 捕获慢查询采集所需字段（req 随后被 run_tracked 消费）。仅同步路径采集；
-    // 流式（x-ndjson）路径走前面的 early return，不采集。
-    let cap_stmt = req.statement.clone();
-    let cap_lang = req.language;
-    let cap_range_secs = (req.time_range.end.0 - req.time_range.start.0).max(0) / 1_000_000;
+    // The web console asks for the Arrow IPC stream: SQL comes a record batch at a time.
+    if arrow::wanted(&headers) {
+        return arrow::answer(&state, &ctx, req).await;
+    }
+
+    // 捕获慢查询采集所需字段（req 随后被 run_tracked 消费）。NDJSON 路径走前面的 early
+    // return，不采集。
+    let slow = SlowQueryCapture::of(&req);
 
     let out = state
         .query
         .run_tracked(req, ctx.user_id.clone(), ctx.organization_role_key())
         .await?;
 
-    maybe_record_slow_query(
+    slow.record(
         &state,
         &ctx.org_id,
-        cap_lang,
-        cap_stmt,
-        cap_range_secs,
-        &out,
+        out.took_ms,
+        out.scanned_rows,
+        out.rows.len() as u64,
     );
 
     Response::builder()
@@ -288,74 +294,6 @@ async fn execute_query(
         .header(CONTENT_TYPE, "application/json")
         .body(Body::from(serde_json::to_vec(&out).unwrap_or_default()))
         .map_err(|e| Error::internal(format!("response build: {e}")))
-}
-
-/// 慢查询采集的捕获阈值（ms）：低于 engine 的 `slow_query` 规则阈值，以便提前留存
-/// 临界慢查询供分析。
-const SLOW_QUERY_CAPTURE_MS: u64 = 1_000;
-
-/// 查询超阈值时 best-effort 记录慢查询（异步、不阻塞响应、失败仅 warn）。
-fn maybe_record_slow_query(
-    state: &AppState,
-    org_id: &Id,
-    language: QueryLanguage,
-    statement: String,
-    time_range_secs: i64,
-    out: &QueryResult,
-) {
-    if out.took_ms < SLOW_QUERY_CAPTURE_MS {
-        return;
-    }
-
-    let repo = state.agent.slow_queries.clone();
-    let now = TimestampMicros::now();
-
-    let row = domain::query::SlowQuery {
-        id: Id::new(),
-        org_id: org_id.clone(),
-        fingerprint: crate::app::recommendations::query_fingerprint(language, &statement),
-        language,
-        statement,
-        scanned_rows: out.scanned_rows as i64,
-        returned_rows: out.rows.len() as i64,
-        took_ms: out.took_ms as i64,
-        time_range_secs: Some(time_range_secs),
-        hit_count: 1,
-        first_seen: now,
-        last_seen: now,
-    };
-
-    signals::trace_context::spawn_with_current_trace_context(async move {
-        if let Err(e) = repo.record(row).await {
-            tracing::warn!(error = %e, "record slow query failed");
-        }
-    });
-}
-
-/// 最近慢查询 + 各自的优化建议（按需在读路径用启发式引擎计算）。
-#[permission(any("query.slow.read", "sys.telemetry.read"))]
-async fn list_slow_queries(
-    State(state): State<AppState>,
-    Extension(ctx): Extension<IamContext>,
-) -> Result<Json<Value>> {
-    let rows = state
-        .agent
-        .slow_queries
-        .list_recent(&ctx.org_id, 50)
-        .await?;
-
-    let items: Vec<Value> = rows
-        .iter()
-        .map(|sq| {
-            let recommendations = crate::app::recommendations::analyze(
-                &crate::app::recommendations::QueryProfile::from(sq),
-            );
-
-            serde_json::json!({ "slowQuery": sq, "recommendations": recommendations })
-        })
-        .collect();
-
-    Ok(Json(serde_json::json!({ "items": items })))
 }
 
 /// 按行 chunk 把 `QueryResult` 流式输出为 NDJSON，末尾追加 `__meta__` 行。

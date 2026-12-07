@@ -340,6 +340,8 @@ pub struct StorageState {
 pub struct LocalQueryEngines {
     pub sql: Arc<dyn QueryEngine>,
     pub promql: Arc<dyn PromqlEngine>,
+    /// The SQL engine again, answering with record batches as it produces them.
+    pub batches: Arc<dyn crate::infra::query::batches::BatchQueryEngine>,
 }
 
 #[derive(Clone)]

@@ -119,6 +119,10 @@ pub trait SlowQueryRepository: Send + Sync {
 /// `role_filter` 必须进缓存键：不同角色可见的数据范围不同，共用一份结果会串数据。
 #[async_trait]
 pub trait QueryResultCachePort: Send + Sync {
+    /// 这条查询的结果会不会缓存：时间窗未封闭的不缓存。逐批返回的查询据此决定要不要边发边留
+    /// 一份结果。
+    fn caches(&self, req: &QueryRequest, now_micros: i64) -> bool;
+
     /// miss、或时间窗未封闭 → `None`。
     async fn get(
         &self,

@@ -25,6 +25,7 @@ mod field;
 pub use field::{
     EffectiveFieldMasking, EffectiveFieldMaskingEntry, FieldMaskingAlgorithm, FieldMaskingOverride,
     FieldMaskingProvider, FieldMaskingRule, FieldMaskingRuleRepository, FieldMaskingSource,
+    ResultMasks,
 };
 
 /// 一条编译好的脱敏规则。

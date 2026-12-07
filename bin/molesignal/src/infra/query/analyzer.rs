@@ -9,7 +9,7 @@
 //!
 //! 安全性：已有 LIMIT（结果已有界，尊重用户）或含 Aggregate（注入 LIMIT 会截断分组，
 //! 语义不安全）时**不注入**。`EXPLAIN ANALYZE` 也不注入：它必须是计划的根，结果只是计划的
-//! 几行文字。默认 `max_rows = 0` → 关闭（OSS 零行为变化）。
+//! 几行文字。`max_rows = 0` → 关闭；配置项 `[search].max_result_rows` 默认 100000。
 //!
 //! `TimestampIntegerLiteral`：把 `_timestamp` 与整数字面量的比较按微秒解释，见
 //! [`timestamp_literal`]。它每个查询都生效。

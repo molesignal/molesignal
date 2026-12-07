@@ -5974,6 +5974,7 @@ dependencies = [
  "domain-management",
  "eventsource-stream",
  "figment",
+ "flatbuffers",
  "flate2",
  "function-runtime",
  "futures",

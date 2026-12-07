@@ -13,22 +13,31 @@
 
 use std::{
     future::Future,
+    pin::Pin,
     sync::{Arc, OnceLock},
 };
 
-use arrow::array::RecordBatch;
+use arrow::{array::RecordBatch, datatypes::SchemaRef};
 use datafusion::{
     error::{DataFusionError, Result},
     physical_plan,
     prelude::DataFrame,
 };
+use futures::{Stream, StreamExt, stream};
 use signals::trace_context::{current_trace_context, with_current_trace_context};
-use tokio::runtime::{Builder, Handle, Runtime};
+use tokio::{
+    runtime::{Builder, Handle, Runtime},
+    sync::mpsc,
+};
 use tokio_util::task::AbortOnDropHandle;
 use tracing::Instrument;
 
 /// 执行线程的名字，日志与 CPU 剖析里靠它认出查询执行。
 const THREAD_NAME: &str = "query-executor";
+
+/// 执行线程先算好、还没被取走的批数。取得慢（客户端读得慢）时执行停在这里等，不在内存里
+/// 攒整个结果。
+const PENDING_BATCHES: usize = 2;
 
 /// 在调用方的 runtime 上规划 `dataframe`，在执行线程上执行，收集全部结果。
 pub async fn collect(dataframe: DataFrame) -> Result<Vec<RecordBatch>> {
@@ -38,27 +47,92 @@ pub async fn collect(dataframe: DataFrame) -> Result<Vec<RecordBatch>> {
     execute(physical_plan::collect(plan, task_ctx)).await
 }
 
+/// 一批一批交回的结果。
+pub struct Batches {
+    pub schema: SchemaRef,
+    pub stream: Pin<Box<dyn Stream<Item = Result<RecordBatch>> + Send>>,
+}
+
+/// 在调用方的 runtime 上规划 `dataframe`，在执行线程上执行，结果算出一批交回一批。流被丢弃
+/// （请求断开）时执行随之取消；执行线程上的任务异常结束时，流以错误结束。
+pub async fn stream(dataframe: DataFrame) -> Result<Batches> {
+    let task_ctx = Arc::new(dataframe.task_ctx());
+    let plan = dataframe.create_physical_plan().await?;
+    let schema = plan.schema();
+    let (sender, receiver) = mpsc::channel(PENDING_BATCHES);
+
+    let task = spawn(async move {
+        let mut batches = match physical_plan::execute_stream(plan, task_ctx) {
+            Ok(batches) => batches,
+            Err(error) => {
+                let _ = sender.send(Err(error)).await;
+                return;
+            }
+        };
+
+        while let Some(batch) = batches.next().await {
+            let failed = batch.is_err();
+
+            // 取的一方不在了（流被丢弃），或者已经报了错：不再往下执行。
+            if sender.send(batch).await.is_err() || failed {
+                break;
+            }
+        }
+    });
+
+    let stream = stream::unfold(
+        (receiver, Some(task)),
+        |(mut receiver, mut task)| async move {
+            if let Some(batch) = receiver.recv().await {
+                return Some((batch, (receiver, task)));
+            }
+
+            // 执行线程上的任务已经结束：正常结束就是结果取完了，否则说出它为什么没做完。
+            match task.take()?.await {
+                Ok(()) => None,
+                Err(error) => Some((
+                    Err(DataFusionError::Execution(format!(
+                        "query execution stopped: {error}"
+                    ))),
+                    (receiver, None),
+                )),
+            }
+        },
+    );
+
+    Ok(Batches {
+        schema,
+        stream: Box::pin(stream),
+    })
+}
+
 /// 在执行线程上运行 `work`，带着调用方的 span 与 trace 上下文。调用方被丢弃（请求断开、超时）
 /// 时，执行随之取消。
 async fn execute<T>(work: impl Future<Output = Result<T>> + Send + 'static) -> Result<T>
 where
     T: Send + 'static,
 {
-    let work = work.in_current_span();
-    let context = current_trace_context();
-
-    let task = AbortOnDropHandle::new(handle().spawn(async move {
-        match context {
-            Some(context) => with_current_trace_context(context, work).await,
-            None => work.await,
-        }
-    }));
-
-    match task.await {
+    match spawn(work).await {
         Ok(result) => result,
         Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
         Err(error) => Err(DataFusionError::External(Box::new(error))),
     }
+}
+
+/// 把 `work` 交给执行线程，带着调用方的 span 与 trace 上下文；句柄被丢弃时 `work` 被取消。
+fn spawn<T>(work: impl Future<Output = T> + Send + 'static) -> AbortOnDropHandle<T>
+where
+    T: Send + 'static,
+{
+    let work = work.in_current_span();
+    let context = current_trace_context();
+
+    AbortOnDropHandle::new(handle().spawn(async move {
+        match context {
+            Some(context) => with_current_trace_context(context, work).await,
+            None => work.await,
+        }
+    }))
 }
 
 /// 执行线程所在的 runtime：线程数与 CPU 数相同（容器里按配额算），第一次执行时启动，之后
@@ -83,7 +157,7 @@ mod tests {
     use std::{panic::AssertUnwindSafe, time::Duration};
 
     use arrow::array::{Array, Int64Array};
-    use datafusion::prelude::SessionContext;
+    use datafusion::prelude::{SessionConfig, SessionContext};
     use futures::FutureExt;
     use tokio::sync::oneshot;
 
@@ -168,5 +242,26 @@ mod tests {
         });
 
         assert!(AssertUnwindSafe(work).catch_unwind().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_stream_hands_over_what_collect_would_a_batch_at_a_time() {
+        let context = SessionContext::new_with_config(SessionConfig::new().with_batch_size(4));
+        let frame = context
+            .sql("SELECT value FROM generate_series(1, 10)")
+            .await
+            .unwrap();
+        let batches = stream(frame).await.unwrap();
+
+        assert_eq!(batches.schema.field(0).name(), "value");
+
+        let batches = batches
+            .stream
+            .map(|batch| batch.unwrap())
+            .collect::<Vec<_>>()
+            .await;
+
+        assert!(batches.len() > 1, "{} batches", batches.len());
+        assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), 10);
     }
 }

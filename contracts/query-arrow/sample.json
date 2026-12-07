@@ -1,0 +1,10 @@
+{
+  "columns": ["_timestamp", "value", "service", "ok", "labels", "mixed", "nothing"],
+  "rows": [
+    [1764900000000000, 1, "api", true, { "pod": "a-1" }, 1, null],
+    [1764900000000001, 2.5, null, false, ["x", "y"], "one", null],
+    [1764900000000002, -3, "日志", null, null, { "n": 1 }, null]
+  ],
+  "scannedRows": 1200,
+  "tookMs": 8
+}

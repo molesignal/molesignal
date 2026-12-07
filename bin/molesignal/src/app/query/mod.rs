@@ -29,9 +29,10 @@ use kernel::{Error, Result, ids::Id, time::TimestampMicros};
 use parking_lot::RwLock;
 use serde::Serialize;
 
-use crate::app::search::AdmissionController;
+use crate::{app::search::AdmissionController, infra::query::batches::BatchQueryEngine};
 
 pub mod baseline;
+pub mod batches;
 pub mod jobs;
 pub mod statement;
 
@@ -149,6 +150,9 @@ pub struct QueryService {
     /// 拿得到 `Role`。未注入时全部直通。
     result_cache: Option<Arc<dyn QueryResultCachePort>>,
     field_masking: Option<Arc<dyn FieldMaskingProvider>>,
+    /// The SQL engine of this cluster that answers with record batches as it produces them; see
+    /// [`batches`]. Without it every query is answered with its rows.
+    batches: Option<Arc<dyn BatchQueryEngine>>,
 }
 
 impl QueryService {
@@ -164,7 +168,13 @@ impl QueryService {
             admission,
             result_cache: None,
             field_masking: None,
+            batches: None,
         }
+    }
+
+    pub fn with_batch_engine(mut self, engine: Arc<dyn BatchQueryEngine>) -> Self {
+        self.batches = Some(engine);
+        self
     }
 
     /// 注入整结果缓存。缓存只覆盖时间窗已封闭的查询（新鲜窗口内的查询直通不缓存），

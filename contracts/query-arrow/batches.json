@@ -1,0 +1,94 @@
+{
+  "columns": [
+    "_timestamp",
+    "at_ns",
+    "count",
+    "big",
+    "ratio",
+    "value",
+    "ok",
+    "message",
+    "long_text",
+    "day",
+    "price",
+    "huge",
+    "raw",
+    "ids",
+    "tags",
+    "service",
+    "nothing"
+  ],
+  "rows": [
+    [
+      1764900000000000,
+      1764900000000000,
+      1,
+      1,
+      0.1,
+      1.5,
+      true,
+      "日志",
+      "x",
+      "2024-10-04",
+      123.45,
+      "123456789012345678901234567890",
+      "01ff",
+      [
+        1,
+        2
+      ],
+      {
+        "pod": "a-1",
+        "restarts": 0
+      },
+      "api",
+      null
+    ],
+    [
+      1764900000000001,
+      null,
+      null,
+      2,
+      2.5,
+      null,
+      null,
+      "",
+      "y",
+      null,
+      null,
+      "0",
+      null,
+      null,
+      {
+        "pod": null,
+        "restarts": 3
+      },
+      "web",
+      null
+    ],
+    [
+      1764900000000002,
+      -2,
+      -7,
+      3,
+      null,
+      null,
+      false,
+      null,
+      "z",
+      "1970-01-01",
+      -0.05,
+      "1",
+      "",
+      [],
+      {
+        "pod": "c",
+        "restarts": null
+      },
+      "api",
+      null
+    ]
+  ],
+  "scannedRows": 1200,
+  "tookMs": 5
+}

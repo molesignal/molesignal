@@ -20,7 +20,9 @@
 //! - [`executor`]：查询执行线程，DataFusion 计划在这里执行，不占用主 runtime。
 
 pub mod analyzer;
+pub mod arrow_ipc;
 pub mod arrow_json;
+pub mod batches;
 pub mod catalog_source;
 pub mod cidr;
 pub mod contains;

@@ -90,6 +90,8 @@ shlex = "1.3"
 arrow = { version = "59", features = ["ipc_compression", "prettyprint"] }
 arrow-flight = { version = "59", features = ["flight-sql"] }
 arrow-schema = { version = "59", features = ["serde"] }
+# The custom metadata of the last message of a query's Arrow IPC stream (`arrow::ipc` has no writer for it).
+flatbuffers = "25.12.19"
 parquet = { version = "59", features = ["arrow", "async", "object_store"] }
 object_store = { version = "0.13", features = ["aws", "azure", "gcp"] }
 # Kafka egress connector. cmake-build vendors librdkafka (needs cmake + cc); ssl-vendored
