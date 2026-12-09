@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { cn } from '@/shell/lib/cn';
 
 import { formatCount, formatPercent } from './format';
+import { GradeMark } from './GradeMark';
+import type { Grade } from './model';
 
 export interface BarRow {
   key: string;
@@ -13,6 +15,8 @@ export interface BarRow {
   text?: string | undefined;
   /** The colour and weight of the number, where it says something (a vital that is poor). */
   textClassName?: string | undefined;
+  /** The grade the number has, marked beside it as well as in its colour. */
+  grade?: Grade | undefined;
   /** Where the row goes, to look at what it counts; the rest of a total goes nowhere. */
   to?: string | undefined;
   /** Picks the row as a filter of the page it is on; picked again, it lets go. */
@@ -45,7 +49,7 @@ export function BarRows({
   const widest = Math.max(1, ...rows.map((row) => row.count));
 
   return (
-    <ol data-rum-bars={testId} className="space-y-0.5 px-3 py-2">
+    <ol data-rum-bars={testId} className="space-y-[4px] px-3 py-2">
       {rows.map((row) => {
         const share = total > 0 ? row.count / total : 0;
         const counted = row.text === undefined;
@@ -55,14 +59,14 @@ export function BarRows({
             aria-pressed={row.active ?? false}
             onClick={row.onSelect}
             className={cn(
-              'min-w-0 truncate border-0 bg-transparent p-0 text-right font-sans outline-none hover:text-tx-0 focus-visible:text-tx-0',
+              'h-full min-w-0 truncate border-0 bg-transparent p-0 text-right font-sans leading-[20px] outline-none hover:text-tx-0 focus-visible:text-tx-0',
               row.active ? 'font-strong text-tx-0' : 'text-tx-1',
             )}
           >
             {row.label}
           </button>
         ) : row.to ? (
-          <Link to={row.to} className="truncate text-right text-tx-1 outline-none hover:text-tx-0 focus-visible:text-tx-0">
+          <Link to={row.to} className="h-full truncate text-right leading-[20px] text-tx-1 outline-none hover:text-tx-0 focus-visible:text-tx-0">
             {row.label}
           </Link>
         ) : (
@@ -74,7 +78,7 @@ export function BarRows({
             key={row.key}
             data-rum-bar={row.key}
             style={{ gridTemplateColumns: `minmax(0,${labelWidth}px) minmax(0,1fr)` }}
-            className="type-micro grid h-[18px] items-center gap-2 font-sans"
+            className="type-micro grid h-[20px] items-center gap-2 font-sans"
           >
             {label}
             <span className="relative mr-[72px] h-[10px]">
@@ -86,7 +90,10 @@ export function BarRows({
                 className="pointer-events-none absolute top-1/2 flex -translate-y-1/2 items-center gap-1.5 whitespace-nowrap pl-1.5 tabular-nums"
                 style={{ left: `${(row.count / widest) * 100}%` }}
               >
-                <span className={row.textClassName ?? 'text-tx-1'}>{counted ? formatCount(row.count, language) : row.text}</span>
+                <span className={cn('inline-flex items-center', row.textClassName ?? 'text-tx-1')}>
+                  {counted ? formatCount(row.count, language) : row.text}
+                  {row.grade && <GradeMark grade={row.grade} />}
+                </span>
                 {counted && <span className="text-tx-3">{formatPercent(share)}</span>}
               </span>
             </span>

@@ -38,11 +38,11 @@ test.describe('RUM debug artifact upload', () => {
 
     // What each type is for: the platforms it offers, and the one it starts with.
     const kinds: Array<[string, string, string[]]> = [
-      ['Flutter Symbols', 'Android', ['Android', 'iOS']],
+      ['Flutter symbols', 'Android', ['Android', 'iOS']],
       ['Android mapping.txt', 'Android', ['Android']],
-      ['Android Native Symbols', 'Android', ['Android']],
+      ['Android native symbols', 'Android', ['Android']],
       ['Apple dSYM', 'iOS', ['iOS']],
-      ['JavaScript Source Map', 'Web', ['Web', 'Flutter']],
+      ['JavaScript source map', 'Web', ['Web', 'Flutter']],
     ];
 
     for (const [kind, platform, offered] of kinds) {

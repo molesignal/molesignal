@@ -86,9 +86,22 @@ describe('QueryTabStrip', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New tab' }));
     expect(handlers.onAdd).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close Query 2' }));
+    fireEvent.click(screen.getByTitle('Close Query 2'));
     expect(handlers.onClose).toHaveBeenCalledWith('t2');
     expect(handlers.onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the tab list to tabs and closes a tab with Delete', () => {
+    const handlers = renderStrip();
+
+    // The close buttons are for the pointer, out of the accessibility tree.
+    expect(screen.queryByRole('button', { name: 'Close Query 2' })).toBeNull();
+    expect(screen.getByTitle('Close Query 2').getAttribute('tabindex')).toBe('-1');
+
+    const second = screen.getAllByRole('tab')[1]!;
+    expect(second.getAttribute('aria-keyshortcuts')).toBe('Delete');
+    fireEvent.keyDown(second, { key: 'Delete' });
+    expect(handlers.onClose).toHaveBeenCalledWith('t2');
   });
 
   it('closes a tab on a middle click', () => {
@@ -105,7 +118,7 @@ describe('QueryTabStrip', () => {
   it('does not offer to close the only tab', () => {
     const handlers = renderStrip({ tabs: [tab('t1')], activeId: 't1' });
 
-    expect(screen.queryByRole('button', { name: /^Close / })).toBeNull();
+    expect(screen.queryByTitle(/^Close /)).toBeNull();
     fireEvent(
       document.querySelector('[data-query-tab="t1"]')!,
       new MouseEvent('auxclick', { bubbles: true, button: 1 }),

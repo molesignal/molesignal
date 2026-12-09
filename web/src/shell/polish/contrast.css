@@ -1,0 +1,49 @@
+/*
+ * Increased contrast.
+ *
+ * Someone who turned on Increase Contrast (macOS) or a high-contrast setting asks for edges and
+ * secondary words that stand out more: the hairlines that part panels and rows, the grey of
+ * labels and hints, and the fill of a focused control all take a step towards the text colour.
+ * The layout and the brand stay as they are.
+ *
+ * The palette (tokens-palette-default.css) sets its tokens with two attributes, so these name the
+ * theme twice to weigh as much, and come later.
+ */
+@media (prefers-contrast: more) {
+  :root:root,
+  [data-theme='dark'][data-theme='dark'] {
+    --bd-0: rgba(255, 255, 255, 0.18);
+    --bd-1: #4c515c;
+    --bd-2: #686e7a;
+    --tx-2: #b9bdc5;
+    --tx-3: #aeb2ba;
+    --placeholder: #a2a6ae;
+    --row-rule: rgba(255, 255, 255, 0.16);
+    --shadow-functional-surface: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+    --shadow-frame: 0 0 0 1px rgba(255, 255, 255, 0.22);
+    --focus-surface: rgba(104, 160, 235, 0.32);
+  }
+
+  [data-theme='light'][data-theme='light'] {
+    --bd-0: rgba(19, 24, 37, 0.2);
+    --bd-1: #8d95a8;
+    --bd-2: #6b7488;
+    --tx-2: #474747;
+    --tx-3: #474747;
+    --placeholder: #5c5c5c;
+    --row-rule: rgba(19, 24, 37, 0.18);
+    --shadow-functional-surface: 0 0 0 1px rgba(19, 24, 37, 0.3);
+    --shadow-frame: 0 0 0 1px rgba(19, 24, 37, 0.3);
+    --focus-surface: rgba(0, 100, 200, 0.2);
+  }
+}
+
+/* Forced colours (Windows) replace the page's fills with the system's palette, the focus fill
+ * too: a focused control takes the system's highlight instead, still a fill and no frame. */
+@media (forced-colors: active) {
+  :is(a[href], button, summary, [role='button'], [role='tab'], [role='checkbox'], [role='switch'], [role='radio']):focus-visible {
+    forced-color-adjust: none;
+    background-color: Highlight !important;
+    color: HighlightText !important;
+  }
+}

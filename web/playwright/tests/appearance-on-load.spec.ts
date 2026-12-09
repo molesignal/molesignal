@@ -146,7 +146,7 @@ test.describe('appearance on page load', () => {
     await watchLooks(page);
     await page.goto(ROUTE);
     await settledLooks(page);
-    // Nothing is chosen yet, so the shortcut leaves the system theme for the other one.
+    // Nothing is chosen yet: the menu's choice is the theme the system does not show.
     const chosen = (await systemTheme(page)) === 'dark' ? 'light' : 'dark';
 
     const saving = page.waitForResponse(
@@ -155,6 +155,7 @@ test.describe('appearance on page load', () => {
         response.request().method() === 'PUT',
     );
     await page.getByTestId('theme-toggle').click();
+    await page.getByRole('menuitemradio', { name: chosen === 'dark' ? 'Dark' : 'Light' }).click();
     await saving;
     await expect(page.locator('html')).toHaveAttribute('data-theme', chosen);
 

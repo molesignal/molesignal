@@ -44,7 +44,7 @@ export function IncidentPostmortem({
           )}
         </p>
       )}
-      <MarkdownMessage content={postmortem.body} className="mt-5 max-w-3xl gap-3 text-base leading-7" />
+      <MarkdownMessage content={postmortem.body} variant="article" className="mt-5" />
     </section>
   );
 }

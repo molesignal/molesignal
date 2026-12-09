@@ -213,14 +213,15 @@ test.describe('preference entry-point synchronization', () => {
     page,
   }) => {
     await page.goto('/account/settings/profile');
-    // The saved preference is "system", so the shortcut starts from the system theme.
+    // The saved preference is "system": the menu's choice is the theme the system does not show.
     const initialTheme = await page.evaluate(() =>
       window.matchMedia('(prefers-color-scheme: dark)').matches
         ? 'dark'
         : 'light',
     );
-    await page.getByTestId('theme-toggle').click();
     const expectedTheme = initialTheme === 'dark' ? 'light' : 'dark';
+    await page.getByTestId('theme-toggle').click();
+    await page.getByRole('menuitemradio', { name: expectedTheme === 'dark' ? 'Dark' : 'Light' }).click();
     await expect(page.locator('html')).toHaveAttribute(
       'data-theme',
       expectedTheme,

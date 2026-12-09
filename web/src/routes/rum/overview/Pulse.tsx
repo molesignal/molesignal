@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { cn } from '@/shell/lib/cn';
 import { surfacePanelClass } from '@/shell/SurfaceWorkbench';
 
-import { formatShare } from '../_helpers';
+import { formatStatedShare } from '../_helpers';
 import { formatCount } from './format';
 import {
   crashFreeSessions,
@@ -61,7 +61,7 @@ export function OverviewPulse({
 }) {
   const { t } = useTranslation('rum');
 
-  const share = (value: number | null) => (value === null ? '—' : formatShare(value));
+  const share = (value: number | null) => (value === null ? '—' : formatStatedShare(value));
   // The two counts the sentence opens with: each agrees with its own number.
   const counts = {
     sessions: <Counted unit="sessions" value={pulse.sessions} language={language} />,

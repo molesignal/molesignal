@@ -1,5 +1,7 @@
 import { activeTimeZone } from '@/lib/time';
 
+import { prefixedRate, ratePrefix, shortUnit } from './units';
+
 const ISO_DATE_TIME_LOCALE = 'en-CA-u-ca-iso8601-nu-latn';
 const isoDateTimeFormatters = new Map<string, Intl.DateTimeFormat>();
 
@@ -37,8 +39,13 @@ export function formatTimeSeriesValue(value: number, unit?: string): string {
     const percent = normalizedUnit === 'percentunit' ? value * 100 : value;
     return `${formatCompactNumber(percent)}%`;
   }
-  const suffix = unit && !['short', 'none'].includes(normalizedUnit ?? '') ? ` ${unit}` : '';
-  return `${formatCompactNumber(value)}${suffix}`;
+  const rate = prefixedRate(unit);
+  if (rate) {
+    const { factor, prefix } = ratePrefix(value, rate);
+    return `${formatCompactNumber(value * factor)} ${prefix}${rate.symbol}`;
+  }
+  const label = shortUnit(unit);
+  return `${formatCompactNumber(value)}${label ? ` ${label}` : ''}`;
 }
 
 export function formatCompactNumber(value: number): string {
@@ -136,6 +143,11 @@ function axisScale(largest: number, unit?: string): AxisScale {
   if (['percent', 'percentunit', '%'].includes(normalized)) {
     return { factor: normalized === 'percentunit' ? 100 : 1, label: '%' };
   }
+  const rate = prefixedRate(unit);
+  if (rate) {
+    const { factor, prefix } = ratePrefix(largest, rate);
+    return { factor, label: ` ${prefix}${rate.symbol}` };
+  }
   const magnitudes: ReadonlyArray<[string, number]> = [
     ['T', 1e12],
     ['G', 1e9],
@@ -143,7 +155,8 @@ function axisScale(largest: number, unit?: string): AxisScale {
     ['K', 1e3],
   ];
   const [suffix, size] = magnitudes.find(([, step]) => largest >= step) ?? ['', 1];
-  const named = unit && !['short', 'none'].includes(normalized) ? ` ${unit}` : '';
+  const short = shortUnit(unit);
+  const named = short ? ` ${short}` : '';
   return { factor: 1 / size, label: `${suffix}${named}` };
 }
 

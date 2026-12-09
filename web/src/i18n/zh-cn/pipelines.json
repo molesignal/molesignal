@@ -160,7 +160,6 @@
       "toast_created": "流水线已创建"
     },
     "edit": {
-      "back": "返回",
       "history": "运行历史",
       "backfill": "回填",
       "delete": "删除",

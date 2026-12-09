@@ -4,7 +4,9 @@ import {
   Copy,
   Download,
   Ellipsis,
+  Info,
   Maximize2,
+  Pencil,
   RefreshCw,
   Share2,
 } from 'lucide-react';
@@ -33,6 +35,7 @@ import {
   DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/shell/ui/dropdown-menu';
 import { toast } from '@/shell/ui/sonner';
@@ -220,7 +223,9 @@ function DashboardScreen() {
           definition ? (
             <>
               {!definition.timeSettings.hideTimePicker && <TimeRangeChip className="border-0 bg-bg-2 hover:bg-bg-3 focus-visible:bg-bg-3" />}
-              <div className="flex h-9 items-center overflow-hidden rounded-md border-0 bg-bg-2 text-tx-1">
+              {/* Refresh now and how often, one control: raised as the buttons beside it, and its two
+                  halves answer the pointer in their words alone, so it never reads as two pieces. */}
+              <div className="flex h-9 items-center overflow-hidden rounded-md bg-[var(--raised-surface)] text-tx-1 transition-shadow duration-fast [box-shadow:var(--shadow-raised)] hover:[box-shadow:var(--shadow-raised-hover)]">
                 <button
                   type="button"
                   aria-label={t('detail.refresh')}
@@ -229,7 +234,7 @@ function DashboardScreen() {
                     setRefreshNonce((value) => value + 1);
                     toast.success(t('detail.refreshed'));
                   }}
-                  className="grid h-full w-9 place-items-center text-tx-2 transition-colors hover:bg-bg-3 hover:text-tx-0 focus-visible:bg-bg-3"
+                  className="grid h-full w-9 place-items-center text-tx-2 transition-colors hover:text-tx-0"
                 >
                   <RefreshCw
                     className={cn(
@@ -244,7 +249,7 @@ function DashboardScreen() {
                       type="button"
                       aria-label={t('detail.refresh_menu')}
                       title={t('detail.refresh_menu')}
-                      className="flex h-full min-w-[4.75rem] items-center justify-between gap-2 px-3 font-sans text-sm font-strong text-tx-1 transition-colors hover:bg-bg-3 hover:text-tx-0 focus-visible:bg-bg-3 data-[state=open]:bg-bg-3"
+                      className="flex h-full min-w-[4.75rem] items-center justify-between gap-2 pl-1 pr-3 font-sans text-sm font-strong text-tx-1 transition-colors hover:text-tx-0 data-[state=open]:text-tx-0"
                     >
                       <span>
                         {formatRefreshSetting(
@@ -293,45 +298,6 @@ function DashboardScreen() {
                 <Share2 className="h-3 w-3" />
                 {t('actions.share')}
               </ChromeButton>
-              {!definition.editable && (
-                <ChromeButton
-                  className="border-0 disabled:border-0 focus-visible:bg-bg-3"
-                  disabled={createPermission.disabled || copyDashboard.isPending}
-                  disabledReason={createPermission.reason}
-                  onClick={() => copyDashboard.mutate()}
-                >
-                  <Copy className="h-3 w-3" />
-                  {t('list.actions.copy')}
-                </ChromeButton>
-              )}
-              <ChromeButton
-                className="border-0 disabled:border-0 focus-visible:bg-bg-3"
-                onClick={() => {
-                  if (!orgId || !definition.id) return;
-                  setFullscreenDashboard(orgId, {
-                    dashboardId: definition.id,
-                    title: definition.title,
-                    setAt: Date.now(),
-                  });
-                  toast.success(
-                    t('detail.fullscreen_saved', {
-                      title: definition.title,
-                    }),
-                  );
-                }}
-              >
-                <Maximize2 className="h-3 w-3" />{' '}
-                {t('actions.set_fullscreen')}
-              </ChromeButton>
-              <ChromeButton
-                className="border-0 disabled:border-0"
-                variant="primary"
-                disabled={editAccess.disabled}
-                disabledReason={editAccess.reason}
-                onClick={() => nav(`/dashboards/${definition.id}/edit`)}
-              >
-                {t('actions.edit')}
-              </ChromeButton>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <ChromeButton
@@ -342,13 +308,44 @@ function DashboardScreen() {
                     <Ellipsis className="h-4 w-4" />
                   </ChromeButton>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
+                {/* Reading the dashboard is what the page is for; what is done to it (edit, copy,
+                    put on the wall, look it up, take it away) waits in one menu. */}
+                <DropdownMenuContent align="end" className="min-w-44">
+                  <DropdownMenuItem
+                    disabled={editAccess.disabled}
+                    disabledReason={editAccess.reason}
+                    onSelect={() => nav(`/dashboards/${definition.id}/edit`)}
+                  >
+                    <Pencil className="h-3.5 w-3.5" /> {t('actions.edit')}
+                  </DropdownMenuItem>
+                  {!definition.editable && (
+                    <DropdownMenuItem
+                      disabled={createPermission.disabled || copyDashboard.isPending}
+                      disabledReason={createPermission.reason}
+                      onSelect={() => copyDashboard.mutate()}
+                    >
+                      <Copy className="h-3.5 w-3.5" /> {t('list.actions.copy')}
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      if (!orgId || !definition.id) return;
+                      setFullscreenDashboard(orgId, {
+                        dashboardId: definition.id,
+                        title: definition.title,
+                        setAt: Date.now(),
+                      });
+                      toast.success(t('detail.fullscreen_saved', { title: definition.title }));
+                    }}
+                  >
+                    <Maximize2 className="h-3.5 w-3.5" /> {t('actions.set_fullscreen')}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={() => setDetailsOpen(true)}>
-                    {t('detail.open_details')}
+                    <Info className="h-3.5 w-3.5" /> {t('detail.open_details')}
                   </DropdownMenuItem>
                   <DropdownMenuItem onSelect={exportDashboard}>
-                    <Download className="h-3.5 w-3.5" />{' '}
-                    {t('list.actions.export')}
+                    <Download className="h-3.5 w-3.5" /> {t('list.actions.export')}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>

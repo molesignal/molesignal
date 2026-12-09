@@ -56,11 +56,7 @@
   },
   "general": {
     "title": "General",
-    "subtitle": "Manage the current organization's basic information, stable identifiers, and access policies.",
-    "organization_information": {
-      "title": "Organization information",
-      "subtitle": "Manage the organization's display name and immutable system identifiers."
-    },
+    "subtitle": "The organization's name, identifiers and access policies.",
     "basic_information": {
       "title": "Basic information",
       "subtitle": "Configure how this organization appears in MoleSignal."

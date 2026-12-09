@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowRight,
   Bot,
   Check,
   CircleDot,
@@ -20,6 +19,7 @@ import { useActionAccess } from '@/product/actionAccess';
 import { ProductState } from '@/product/states';
 import { uiSectionTitleClass } from '@/shell/chrome';
 import { cn } from '@/shell/lib/cn';
+import { PageBackLink } from '@/shell/PageHeader';
 import { PageTitleRow } from '@/shell/PageTitleRow';
 import { Badge } from '@/shell/ui/badge';
 import { Button } from '@/shell/ui/button';
@@ -454,16 +454,12 @@ export function ModulePage({
   flush?: boolean;
   children: React.ReactNode;
 }) {
-  const { t } = useTranslation('agent');
-
   if (backTo) {
     return (
       <div className="h-full overflow-auto">
         <div className="border-b border-bd-0 bg-bg-1 px-5 py-[10px]">
-          <Link to={backTo} className="mb-2 inline-flex items-center gap-1 text-xs text-tx-3 hover:text-tx-0">
-            <ArrowRight className="h-3.5 w-3.5 rotate-180" /> {t('common.back')}
-          </Link>
           <PageTitleRow
+            leading={<PageBackLink to={backTo} />}
             title={title}
             description={description}
             actions={action}

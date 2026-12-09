@@ -154,7 +154,7 @@
     "link_copied": "Lien court du tableau de bord copié",
     "link_copy_failed": "Impossible de créer ou de copier le lien court du tableau de bord",
     "more": "Plus d’actions",
-    "open_details": "Afficher les détails du tableau de bord",
+    "open_details": "Afficher les détails",
     "details_title": "Détails du tableau de bord",
     "panel_details": "Détails du panneau",
     "panel_type": "Visualisation : {{type}}",

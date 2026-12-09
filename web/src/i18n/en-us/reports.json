@@ -149,7 +149,8 @@
     "toast_created": "Custom template created",
     "toast_updated": "Custom template updated",
     "toast_deleted": "Custom template deleted",
-    "confirm_delete": "Delete “{{name}}”? Existing reports created from it will not be affected.",
+    "confirm_delete": "Reports already created from it are not affected.",
+    "confirm_delete_title": "Delete template “{{name}}”?",
     "fields": {
       "name": "Template name",
       "description": "Description",
@@ -284,7 +285,8 @@
     "recipient_exists": "That delivery target already exists"
   },
   "confirm": {
-    "delete": "Delete “{{name}}”? Existing generation history cannot be restored from this storage."
+    "delete": "Its generation history cannot be restored from this storage.",
+    "delete_title": "Delete schedule “{{name}}”?"
   },
   "run_as": {
     "label": "Runs as",

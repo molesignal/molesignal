@@ -839,7 +839,7 @@
       "skills": "Skills"
     },
     "inbound_mcp": {
-      "title": "Inbound MCP Server",
+      "title": "Inbound MCP server",
       "description": "Let external AI clients manage this organization through MoleSignal's authenticated, policy-controlled MCP endpoint.",
       "enabled": "Enabled",
       "endpoint": "Endpoint",
@@ -859,7 +859,7 @@
         "title": "Credentials",
         "description": "Use a personal API token, a Service Account API token, or OAuth 2.1. Inbound MCP never returns API token plaintext.",
         "api_tokens": "Manage API tokens",
-        "service_accounts": "Manage Service Accounts"
+        "service_accounts": "Manage service accounts"
       },
       "runtime": {
         "title": "Per-request runtime limits",
@@ -1134,7 +1134,9 @@
       "set_default": "Set as default",
       "restore": "Restore built-in",
       "delete": "Delete",
-      "delete_confirm": "Delete “{{name}}”? Historical messages retain the prompt version that was used.",
+      "delete_confirm": "Historical messages keep the prompt version they used.",
+      "delete_confirm_title": "Delete prompt “{{name}}”?",
+      "delete_action": "Delete prompt",
       "effective": "Effective",
       "version": "v{{version}}",
       "search_label": "Search prompts",
@@ -1267,32 +1269,32 @@
     },
     "tools": {
       "title": "Tools & capabilities",
-      "description": "Manage the tools and MCP Servers Mole Agent can call, including execution permissions and approval policies.",
+      "description": "Manage the tools and MCP servers Mole Agent can call, including execution permissions and approval policies.",
       "search_label": "Search tools",
       "search_placeholder": "Search tool name, display name, or description…",
       "loading": "Loading tools…",
       "load_error": "Tool list failed to load",
       "retry": "Reload",
       "empty_title": "No agent tools configured",
-      "empty_description": "Add an MCP Server or enable built-in tools before Mole Agent can query data and perform tasks.",
+      "empty_description": "Add an MCP server or enable built-in tools before Mole Agent can query data and perform tasks.",
       "empty_filter_title": "No matching tools",
       "empty_filter_description": "Change the search or clear filters and try again.",
       "profile_restricted": "This tool is enabled but is not granted to the default Agent Profile, so Mole Agent cannot discover it.",
       "summary": {
-        "mcp": "MCP Servers",
+        "mcp": "MCP servers",
         "mcp_healthy": "{{count}} connected",
         "mcp_unhealthy": "{{healthy}} healthy · {{unhealthy}} unhealthy"
       },
       "actions": {
         "configure_policy": "Configure tool policy",
-        "add_mcp": "Add MCP Server",
+        "add_mcp": "Add MCP server",
         "details": "View details",
         "test": "Test tool",
         "calls": "View call records",
         "edit_policy": "Edit policy",
         "dependencies": "View dependencies",
         "copy_definition": "Copy tool definition",
-        "view_mcp": "View MCP Server",
+        "view_mcp": "View MCP server",
         "disable": "Disable tool",
         "enable": "Enable tool",
         "toggle": "Toggle {{name}} enabled state",
@@ -1310,11 +1312,11 @@
       "grouping": {
         "label": "Tool grouping",
         "domain": "Group by domain",
-        "mcp": "Group by MCP Server",
+        "mcp": "Group by MCP server",
         "none": "No grouping",
         "all_tools": "All tools",
         "builtin_description": "Tools registered and maintained by the MoleSignal server",
-        "mcp_description": "Tools synchronized from MCP Servers and explicitly authorized"
+        "mcp_description": "Tools synchronized from MCP servers and explicitly authorized"
       },
       "domains": {
         "observability": {
@@ -1467,7 +1469,7 @@
         "no_parameters": "This tool takes no parameters.",
         "validate": "Validate parameters",
         "execute": "Run test",
-        "dry_run": "Run Dry Run",
+        "dry_run": "Dry run",
         "result": "Test result",
         "success": "Test succeeded",
         "failed": "Test failed",
@@ -1501,9 +1503,9 @@
         }
       },
       "mcp": {
-        "title": "MCP Servers",
+        "title": "MCP servers",
         "description": "Manage constrained MCP connections, credentials, network boundaries, and synchronized tools.",
-        "empty_title": "No MCP Servers",
+        "empty_title": "No MCP servers",
         "empty_description": "Add a server, pass the connection test, then select tools to import.",
         "tool_count": "{{count}} tools",
         "test_connection": "Test connection",
@@ -1511,7 +1513,7 @@
         "remove_drawer": {
           "title": "Remove {{name}}?",
           "description": "The server can be removed only after its tools are disabled and all dependencies are replaced.",
-          "confirm": "Remove MCP Server",
+          "confirm": "Remove MCP server",
           "safe": "No enabled tools or active dependencies were found.",
           "blocked": "{{enabled}} tools are still enabled and {{dependencies}} active dependencies remain.",
           "tools_title": "Imported tools & dependencies",
@@ -1545,18 +1547,18 @@
           "unavailable": "Unavailable"
         },
         "feedback": {
-          "created": "MCP Server added",
-          "updated": "MCP Server updated",
-          "deleted": "MCP Server removed",
+          "created": "MCP server added",
+          "updated": "MCP server updated",
+          "deleted": "MCP server removed",
           "test_success": "Connected; {{count}} tools discovered",
-          "test_failed": "MCP Server connection failed",
+          "test_failed": "MCP server connection failed",
           "sync_success": "{{count}} tools synchronized",
           "enabled": "Server enabled",
           "disabled": "Server disabled"
         },
         "editor": {
-          "create_title": "Add MCP Server",
-          "edit_title": "Edit MCP Server",
+          "create_title": "Add MCP server",
+          "edit_title": "Edit MCP server",
           "description": "Credentials are write-only, encrypted at rest, and never returned by the API or UI.",
           "basic": "Basic information",
           "authentication": "Authentication",
@@ -1595,7 +1597,7 @@
           "redirects_blocked": "Redirects are always blocked by server security policy.",
           "timeout_ms": "Request timeout (milliseconds)",
           "max_response_bytes": "Max response bytes",
-          "enabled": "Enable MCP Server",
+          "enabled": "Enable MCP server",
           "command": "Command",
           "endpoint_sse_hint": "The event stream of the legacy SSE transport; the server gives the address messages go to, which must be on the same origin.",
           "endpoint_sse_placeholder": "Such as https://mcp.example.com/sse"
@@ -2043,7 +2045,7 @@
     "tool_limit": "Tool call limit",
     "minutes": "{{count}} min",
     "calls": "{{count}} calls",
-    "manage_profile": "Manage Agent Profiles"
+    "manage_profile": "Manage agent profiles"
   },
   "composer_label": "Ask about incidents, services, or operational tasks…",
   "composer_placeholder": "Ask about incidents, services, or operational tasks… Type / for commands",

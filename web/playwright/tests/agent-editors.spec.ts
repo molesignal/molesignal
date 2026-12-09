@@ -61,7 +61,7 @@ test.describe('Mole Agent editors', () => {
     // opens them: there is no row of number cards saying both a second time.
     await expect(page.locator('[data-agent-tool-filter="all"]')).toHaveText(/^All\s*\d+$/);
     await expect(page.locator('[data-agent-tool-filter="approval"]')).toHaveText(/^Approval\s*\d+$/);
-    await expect(page.locator('[data-agent-mcp-servers]')).toHaveText(/^MCP Servers\s*\d+$/);
+    await expect(page.locator('[data-agent-mcp-servers]')).toHaveText(/^MCP servers\s*\d+$/);
     await expect(page.getByText('Enabled tools')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Configure tool policy' }).click();

@@ -69,9 +69,9 @@ export function PipelineEdit() {
       <PageHeader
         title={q.data ? t('drawer.edit_title', { name: q.data.name }) : t('drawer.edit_title', { name: '' })}
         subtitle={t('workspace.subtitle')}
+        backTo="/pipelines"
         toolbar={
           <>
-            <ChromeButton onClick={() => navigate('/pipelines')}>{t('flows.edit.back')}</ChromeButton>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <ChromeButton aria-label={t('workspace.more_actions')}>

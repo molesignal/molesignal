@@ -154,7 +154,7 @@
     "link_copied": "Link curto do dashboard copiado",
     "link_copy_failed": "Não foi possível criar ou copiar o link curto do dashboard",
     "more": "Mais ações",
-    "open_details": "Ver detalhes do dashboard",
+    "open_details": "Ver detalhes",
     "details_title": "Detalhes do dashboard",
     "panel_details": "Detalhes do painel",
     "panel_type": "Visualização: {{type}}",

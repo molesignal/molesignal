@@ -205,8 +205,8 @@ export function FileEditor({
             />
           </>
         ) : markdown ? (
-          <div className="px-4 py-3 font-sans text-sm leading-6 text-tx-1">
-            <MarkdownMessage content={text} />
+          <div className="px-6 py-5">
+            <MarkdownMessage content={text} variant="article" />
           </div>
         ) : (
           <pre className="whitespace-pre-wrap break-words px-4 py-3 font-mono text-xs leading-5 text-tx-1">

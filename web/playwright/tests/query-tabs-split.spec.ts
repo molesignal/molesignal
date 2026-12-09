@@ -145,7 +145,7 @@ test.describe('Query tabs split in two', () => {
 
     // The left half's only tab is closed: the page goes back to one, with the tabs in one strip.
     await strips(page).nth(0).getByRole('tab').click();
-    await strips(page).nth(0).getByRole('button', { name: /^Close / }).click();
+    await strips(page).nth(0).getByTitle(/^Close /).click();
     await expect(halves(page)).toHaveCount(1);
     await expect(strips(page)).toHaveCount(1);
     await expect(strips(page).getByRole('tab')).toHaveCount(2);

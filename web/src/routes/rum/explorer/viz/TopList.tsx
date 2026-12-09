@@ -45,7 +45,7 @@ export function RumTopList({
           label: groupLabel(field, value, language, none),
           count: typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, raw) : 0,
           text: formatMeasure(raw, unit, language),
-          ...(grade ? { textClassName: GRADE_TEXT[grade] } : {}),
+          ...(grade ? { textClassName: GRADE_TEXT[grade], grade } : {}),
           ...(selectable ? { onSelect: () => filters.toggle(field, value), active: filters.isFiltered(field, value) } : {}),
         };
       }),

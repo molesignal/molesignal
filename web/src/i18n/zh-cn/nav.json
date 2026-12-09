@@ -58,6 +58,7 @@
   },
   "breadcrumbs": {
     "back": "返回",
+    "back_to": "返回{{page}}",
     "label": "面包屑",
     "dashboard_detail": "仪表盘详情",
     "dashboard_edit": "编辑仪表盘",

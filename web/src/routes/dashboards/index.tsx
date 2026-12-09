@@ -318,6 +318,8 @@ export function Dashboards() {
     {
       dashboards: all.length,
       folders: folderSummaries.length,
+      dashboardCount: t('list.dashboard_count', { count: all.length }),
+      folderCount: t('list.folder_count', { count: folderSummaries.length }),
       updated: formatRelative(latestUpdated, t),
       invalid: invalidCount,
     },
@@ -512,6 +514,7 @@ export function Dashboards() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t('list.search_placeholder') ?? ''}
+                aria-label={t('list.search_label')}
                 className="min-w-0 flex-1 bg-transparent text-tx-0 placeholder:text-tx-3 focus:outline-none"
               />
             </div>

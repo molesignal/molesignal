@@ -135,7 +135,9 @@ test.describe('dashboard report', () => {
     await page.goto('/dashboards/d1');
 
     await expect(page.getByTestId('main-menu-trigger')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Edit' })).toBeVisible();
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Edit' })).toBeVisible();
+    await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: 'Open panel menu: Service 1 request rate' })).toHaveCount(1);
     await expect(page.locator('html')).not.toHaveAttribute('data-report-document', '');
     await expect(page.locator('html')).not.toHaveAttribute('data-report-render-state', /.*/);

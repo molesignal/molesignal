@@ -11,7 +11,7 @@ import {
 describe('code editor typography', () => {
   it('keeps the shared font stack and metrics aligned with the editor contract', () => {
     expect(CODE_EDITOR_FONT_FAMILY).toMatch(
-      /^"JetBrains Mono", "SFMono-Regular"/,
+      /^"Geist Mono", "SFMono-Regular"/,
     );
     expect(CODE_EDITOR_FONT_SIZE).toBe(12);
     expect(CODE_EDITOR_FONT_WEIGHT).toBe(500);

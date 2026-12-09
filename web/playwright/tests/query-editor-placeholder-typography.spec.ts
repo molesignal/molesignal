@@ -61,5 +61,5 @@ test('keeps Metrics and Traces query hints on the shared editor typography', asy
     fontWeight: '400',
     lineHeight: '20px',
   });
-  expect(metricsTypography.fontFamily).toContain('JetBrains Mono');
+  expect(metricsTypography.fontFamily).toContain('Geist Mono');
 });

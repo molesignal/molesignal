@@ -246,7 +246,9 @@ export function ListPage({
         bodyClassName={cn(
           sections
             ? cn(
-                'grid items-start',
+                // Rows as tall as their content: on a narrow page the menu's row sits over the
+                // content's, and the page's minimum height would otherwise stretch both.
+                'grid content-start items-start',
                 surface ? 'gap-[8px]' : 'gap-6',
                 folded ? 'lg:grid-cols-1' : 'lg:grid-cols-[var(--subsidebar-w)_minmax(0,1fr)]',
               )

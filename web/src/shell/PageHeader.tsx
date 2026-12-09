@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { ChevronRight, ChevronLeft, type LucideIcon } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
@@ -88,7 +89,6 @@ export function PageHeader({
   backTo,
   className,
 }: PageHeaderProps) {
-  const { t } = useTranslation('nav');
   const location = useLocation();
   const route = React.useMemo(() => findProductRoute(location.pathname), [location.pathname]);
   const routeIcon = useRouteModuleIcon();
@@ -105,11 +105,10 @@ export function PageHeader({
     backTo === null ? undefined : backTo ?? route?.backTo;
 
   const hasCrumbs = (resolvedCrumbs?.length ?? 0) > 0;
-  // A breadcrumb and Back link express the same navigation relationship.
-  // Breadcrumbs win; standalone Back remains available to explicit full-screen
-  // workspaces through `breadcrumbs={null}` + `backTo="…"`.
+  // A breadcrumb and the way back express the same navigation relationship; breadcrumbs win.
+  // The way back is no row of its own: the icon before the title leads to the page above.
   const hasBack = !hasCrumbs && !!resolvedBackTo;
-  const hasNav = hasCrumbs || hasBack;
+  const hasNav = hasCrumbs;
 
   // Publish the live header height as a CSS variable so page bodies can size
   // themselves with `calc(100vh - … - var(--pageheader-h))` instead of each
@@ -145,30 +144,18 @@ export function PageHeader({
         className,
       )}
     >
-      {hasNav && (
+      {hasCrumbs && (
         <div className="flex min-w-0 items-center gap-2 font-sans text-xs font-strong text-tx-2">
-          {hasBack && (
-            <Link
-              to={resolvedBackTo!}
-              className={cn(
-                'flex items-center gap-1 rounded text-tx-2 hover:text-tx-0',
-                'transition-colors duration-fast ease-default',
-                'focus-visible:bg-bg-2 focus-visible:text-tx-0',
-              )}
-              aria-label={t('breadcrumbs.back', { defaultValue: 'Back' })}
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{t('breadcrumbs.back', { defaultValue: 'Back' })}</span>
-            </Link>
-          )}
-          {hasCrumbs && <Breadcrumbs items={resolvedCrumbs!} />}
+          <Breadcrumbs items={resolvedCrumbs!} />
         </div>
       )}
       <PageTitleRow
         title={title}
         description={subtitle}
         leading={
-          HeaderIcon ? (
+          hasBack ? (
+            <PageBackLink to={resolvedBackTo!} icon={HeaderIcon} testId={moduleIconTestId} />
+          ) : HeaderIcon ? (
             <span
               aria-hidden
               data-testid={moduleIconTestId}
@@ -181,6 +168,60 @@ export function PageHeader({
         actions={toolbar}
       />
     </div>
+  );
+}
+
+/** "Back to Dashboards": the page the way back leads to, by the name the menu gives it. */
+function backToLabel(to: string, t: TFunction<'nav'>): string {
+  const target = findProductRoute(to.split('?')[0] ?? to);
+  return target
+    ? t('breadcrumbs.back_to', { page: t(target.labelKey), defaultValue: 'Back to {{page}}' })
+    : t('breadcrumbs.back', { defaultValue: 'Back' });
+}
+
+/**
+ * The icon before the title of a page under another, as the way back to it: the module's icon at
+ * rest, an arrow pointing back under the pointer or the keyboard, and the page it leads to in its
+ * name and tooltip. Every page that has a way back has it here, not as a row over its title.
+ */
+export function PageBackLink({
+  to,
+  icon: Icon,
+  testId = 'page-header-module-icon',
+}: {
+  to: string;
+  icon?: LucideIcon | undefined;
+  testId?: string;
+}) {
+  const { t } = useTranslation('nav');
+  const label = backToLabel(to, t);
+  const face = 'col-start-1 row-start-1 transition-opacity duration-fast ease-default';
+
+  return (
+    <Link
+      to={to}
+      aria-label={label}
+      title={label}
+      data-testid={testId}
+      data-page-header-back
+      className="group/back grid h-7 w-7 shrink-0 place-items-center rounded-md text-tx-3 hover:bg-bg-3 hover:text-tx-0"
+    >
+      {Icon ? (
+        <>
+          <Icon
+            aria-hidden
+            className={cn(face, 'h-3.5 w-3.5 group-hover/back:opacity-0 group-focus-visible/back:opacity-0')}
+            strokeWidth={1.8}
+          />
+          <ChevronLeft
+            aria-hidden
+            className={cn(face, 'h-4 w-4 opacity-0 group-hover/back:opacity-100 group-focus-visible/back:opacity-100')}
+          />
+        </>
+      ) : (
+        <ChevronLeft aria-hidden className="h-4 w-4" />
+      )}
+    </Link>
   );
 }
 

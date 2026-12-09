@@ -153,7 +153,7 @@
     "link_copied": "已複製儀表板短連結",
     "link_copy_failed": "無法產生或複製儀表板短連結",
     "more": "更多操作",
-    "open_details": "查看儀表板詳細資料",
+    "open_details": "查看詳細資料",
     "details_title": "儀表板詳細資料",
     "panel_details": "面板詳細資料",
     "panel_type": "視覺化類型：{{type}}",

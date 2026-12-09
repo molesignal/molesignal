@@ -4,10 +4,8 @@ import {
   Bot,
   LogOut,
   Monitor,
-  Moon,
   Palette,
   Search,
-  Sun,
   UserRound,
 } from 'lucide-react';
 import * as React from 'react';
@@ -35,6 +33,7 @@ import {
   useApplyUserPreferences,
 } from '@/shell/PreferenceRuntime';
 import { animateThemeChange, useTheme } from '@/shell/ThemeBootstrap';
+import { ThemeMenu } from '@/shell/ThemeMenu';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -80,7 +79,7 @@ export function Topbar({
   const ctx = useAuthStore((s) => s.ctx);
   const nav = useNavigate();
   const queryClient = useQueryClient();
-  const { theme, themePreference, setTheme } = useTheme();
+  const { themePreference, setTheme } = useTheme();
   const applyUserPreferences = useApplyUserPreferences();
   const { currentOrgId, orgLabel, orgOptions } = useCurrentOrgSelection();
   const switchOrg = useOrgStore((s) => s.switchOrg);
@@ -265,25 +264,14 @@ export function Topbar({
           }}
           onKeyboard={() => window.dispatchEvent(new CustomEvent('molesignal:open-help'))}
         />
-        {/* Theme toggle — single sun/moon, flips dark ↔ light. */}
-        <IconBtn
-          onClick={(event) => {
-            const nextTheme = theme === 'dark' ? 'light' : 'dark';
-            // The visible change runs inside the view transition; saving the
-            // preference follows it.
-            animateThemeChange(event.currentTarget, () => setTheme(nextTheme));
+        <ThemeMenu
+          preference={themePreference}
+          onChoose={(nextTheme, origin) => {
+            // The visible change runs inside the view transition; saving the preference follows it.
+            animateThemeChange(origin, () => setTheme(nextTheme));
             quickTheme.mutate(nextTheme);
           }}
-          title={t('shell:chrome.toggle_theme')}
-          testid="theme-toggle"
-          className="hidden md:flex"
-        >
-          {theme === 'dark' ? (
-            <Sun key="sun" className="h-4 w-4 animate-pop-in" />
-          ) : (
-            <Moon key="moon" className="h-4 w-4 animate-pop-in" />
-          )}
-        </IconBtn>
+        />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button

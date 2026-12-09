@@ -16,7 +16,9 @@ test.describe('copy icon actions', () => {
       name: 'Copy',
       exact: true,
     });
-    await expect(identitySection).toContainText('Basic information');
+    // The page's own title heads the sections: no extra layer over the name and the identifiers.
+    await expect(page.locator('[data-settings-section-title]').filter({ hasText: 'Basic information' })).toHaveCount(1);
+    await expect(page.getByText('Organization information')).toHaveCount(0);
     await expect(buttons).toHaveCount(2);
 
     for (let index = 0; index < 2; index += 1) {
@@ -31,7 +33,7 @@ test.describe('copy icon actions', () => {
       .locator('[data-settings-section]')
       .filter({ hasText: 'Access control' });
     await expect(accessSection).toContainText('Sharing and public access');
-    await expect(page.locator('[data-settings-section]')).toHaveCount(4);
+    await expect(page.locator('[data-settings-section]')).toHaveCount(5);
   });
 
 

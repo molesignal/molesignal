@@ -160,7 +160,6 @@
       "toast_created": "Pipeline created"
     },
     "edit": {
-      "back": "Back",
       "history": "History",
       "backfill": "Backfill",
       "delete": "Delete",

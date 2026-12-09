@@ -13,7 +13,6 @@ import {
   SettingsDraftStatus,
   SettingsRow,
   SettingsSection,
-  SettingsSubsection,
 } from '../_atoms';
 import { OrgProfileRows } from './OrgProfileRows';
 
@@ -44,13 +43,10 @@ export function WorkspaceSection({
 }) {
   const { t } = useTranslation(['settings-admin', 'common']);
 
+  // Two sections under the page's own title: what people see, and what systems key on.
   return (
-    <SettingsSection
-      title={t('general.organization_information.title')}
-      description={t('general.organization_information.subtitle')}
-      contentClassName="gap-0"
-    >
-      <SettingsSubsection
+    <>
+      <SettingsSection
         title={t('general.basic_information.title')}
         description={t('general.basic_information.subtitle')}
       >
@@ -103,9 +99,9 @@ export function WorkspaceSection({
           </SettingsRow>
         )}
         {!state && <OrgProfileRows access={access} />}
-      </SettingsSubsection>
+      </SettingsSection>
 
-      <SettingsSubsection
+      <SettingsSection
         title={t('general.system_identity.title')}
         description={t('general.system_identity.subtitle')}
       >
@@ -131,7 +127,7 @@ export function WorkspaceSection({
             copiedLabel={t('general.copied')}
           />
         </SettingsRow>
-      </SettingsSubsection>
-    </SettingsSection>
+      </SettingsSection>
+    </>
   );
 }

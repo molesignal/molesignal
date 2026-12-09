@@ -36,7 +36,12 @@ const VIZ: Array<{ slug: string; path: string; focusTarget: string }> = [
     path: '/_demo/trace?spans=1000',
     focusTarget: '[data-testid="trace-waterfall-viewport"] [data-testid="trace-span-select"]',
   },
-  { slug: 'topology', path: '/_demo/topology?nodes=24', focusTarget: '.react-flow__node' },
+  // A service map node is no stop of its own: the keyboard lands on the reference naming its service.
+  {
+    slug: 'topology',
+    path: '/_demo/topology?nodes=24',
+    focusTarget: '.react-flow__node [data-signal-type="service"]',
+  },
   { slug: 'log', path: '/_demo/log?rows=200', focusTarget: '[aria-label="Log stream"]' },
 ];
 

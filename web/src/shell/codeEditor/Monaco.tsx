@@ -649,7 +649,7 @@ function remeasureWhenCodeFontLoads() {
   if (codeFontWatched || typeof document === 'undefined' || !document.fonts) return;
   codeFontWatched = true;
   void document.fonts
-    .load(`${CODE_EDITOR_FONT_WEIGHT} ${CODE_EDITOR_FONT_SIZE}px "JetBrains Mono"`)
+    .load(`${CODE_EDITOR_FONT_WEIGHT} ${CODE_EDITOR_FONT_SIZE}px "Geist Mono"`)
     .then(() => monaco.editor.remeasureFonts())
     .catch(() => undefined);
 }

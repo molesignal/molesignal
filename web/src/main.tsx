@@ -1,3 +1,4 @@
+import './shell/fonts/faces.css';
 import './shell/tokens.css';
 import './shell/fonts/languages.css';
 import './shell/polish/index.css';

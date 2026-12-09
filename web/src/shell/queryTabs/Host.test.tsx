@@ -256,13 +256,14 @@ describe('QueryTabs', () => {
     addTab();
     await waitFor(() => expect(router.state.location.search).toBe(''));
 
-    fireEvent.click(screen.getAllByRole('button', { name: /^Close / })[1]!);
+    // The close glyph is the pointer's; the keyboard closes a tab with Delete.
+    fireEvent.click(screen.getAllByTitle(/^Close /)[1]!);
 
     expect(tabs()).toHaveLength(1);
     expect(front().getByTestId('query').textContent).toBe('latency');
     await waitFor(() => expect(router.state.location.search).toBe('?q=latency'));
     // The last tab cannot be closed away.
-    expect(screen.queryByRole('button', { name: /^Close / })).toBeNull();
+    expect(screen.queryByTitle(/^Close /)).toBeNull();
   });
 
   it('brings the tabs back after the page is left, with the query and state each one had', async () => {

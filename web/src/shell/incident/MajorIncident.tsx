@@ -83,9 +83,10 @@ export function IncidentMajor({ incident, surface }: { incident: Incident; surfa
         {!response ? (
           <div className="flex items-center gap-3">
             <p className="min-w-0 flex-1 text-tx-2">{t('major.hint')}</p>
+            {/* The drawer's step forward (resolve, acknowledge) is its one blue button; this one is
+                weighty but not the usual next step. */}
             <ChromeButton
               size="sm"
-              variant="primary"
               disabled={declare.isPending || access.disabled}
               disabledReason={access.reason}
               onClick={() => declare.mutate()}

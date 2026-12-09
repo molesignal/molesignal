@@ -3,6 +3,7 @@ import { Braces, Plus, Search } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ConfirmDialog } from '@/admin/ConfirmDialog';
 import * as promptsApi from '@/api/agent/prompts';
 import { toApiError } from '@/lib/http';
 import { useActionAccess } from '@/product/actionAccess';
@@ -81,6 +82,8 @@ export function PromptManagementPanel() {
     },
     onError: (error) => toast.error(toApiError(error).message),
   });
+  // A prompt is deleted only after it is confirmed here.
+  const [deleting, setDeleting] = React.useState<promptsApi.AgentPrompt | null>(null);
 
   if (prompts.isLoading) return <ProductState variant="loading" />;
   if (prompts.isError) {
@@ -109,12 +112,8 @@ export function PromptManagementPanel() {
       promotion.request(action.prompt).catch((error) => toast.error(toApiError(error).message));
       return;
     }
-    if (
-      action.kind === 'delete' &&
-      !window.confirm(
-        t('settings.prompts.delete_confirm', { name: action.prompt.name }),
-      )
-    ) {
+    if (action.kind === 'delete') {
+      setDeleting(action.prompt);
       return;
     }
     rowAction.mutate(action);
@@ -241,6 +240,19 @@ export function PromptManagementPanel() {
         }
       />
       {promotion.dialog}
+      <ConfirmDialog
+        open={deleting !== null}
+        onOpenChange={(open) => !open && setDeleting(null)}
+        title={t('settings.prompts.delete_confirm_title', { name: deleting?.name ?? '' })}
+        description={t('settings.prompts.delete_confirm', { name: deleting?.name ?? '' })}
+        confirmLabel={t('settings.prompts.delete_action')}
+        destructive
+        busy={rowAction.isPending}
+        onConfirm={() => {
+          if (!deleting) return;
+          rowAction.mutate({ kind: 'delete', prompt: deleting }, { onSettled: () => setDeleting(null) });
+        }}
+      />
     </>
   );
 }

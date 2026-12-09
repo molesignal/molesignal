@@ -33,6 +33,19 @@ export function formatShare(fraction: number): string {
 }
 
 /**
+ * A share said in a sentence: one decimal from 10% up (`77.8%`, `100%`), as every other
+ * percentage in the product. Under 10% it keeps up to two (`0.05%`), and just under 100% it
+ * keeps the second one too, so a share that is not whole never reads `100%` (`99.97%`).
+ */
+export function formatStatedShare(fraction: number): string {
+  const percent = fraction * 100;
+
+  if (percent < 10 || (percent >= 99.95 && percent < 100)) return formatShare(fraction);
+
+  return `${Number(percent.toFixed(1))}%`;
+}
+
+/**
  * The name of a region in the language of the product, for a two-letter code:
  * `BR` reads "Brazil" or "巴西". Taiwan, Hong Kong and Macao read as parts of China, as the map
  * draws them: "中国台湾". Anything else is shown as it came.

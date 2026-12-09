@@ -274,7 +274,7 @@ test.describe('Query tabs', () => {
     await page.goto('/logs');
     await expect(tabs(page)).toHaveCount(1);
     // The only tab cannot be closed away.
-    await expect(page.getByRole('button', { name: /^Close / })).toHaveCount(0);
+    await expect(page.getByTitle(/^Close /)).toHaveCount(0);
 
     await page.getByRole('button', { name: 'New tab' }).click();
     await page.getByRole('button', { name: 'New tab' }).click();
@@ -286,7 +286,7 @@ test.describe('Query tabs', () => {
     await name.press('Enter');
     await expect(tabs(page).nth(2)).toHaveAccessibleName('Checkout errors');
 
-    await page.getByRole('button', { name: 'Close Checkout errors' }).click();
+    await page.getByTitle('Close Checkout errors').click();
     await expect(tabs(page)).toHaveCount(2);
     await expect(tabs(page).nth(1)).toHaveAttribute('aria-selected', 'true');
   });
@@ -380,7 +380,7 @@ test.describe('Query tabs', () => {
     await stripSettled(page);
 
     // The tab in front was measured beyond the end of the one that is left.
-    await page.getByRole('button', { name: 'Close Query 2' }).click();
+    await page.getByTitle('Close Query 2').click();
     await expect(tabs(page)).toHaveCount(1);
     await stripSettled(page);
     expect(await fades(page)).toEqual({ start: '0px', end: '0px' });

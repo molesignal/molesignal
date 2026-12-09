@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatDurationNs, formatShare, formatSize, regionName } from './_helpers';
+import { formatDurationNs, formatShare, formatSize, formatStatedShare, regionName } from './_helpers';
 
 describe('formatShare', () => {
   it('writes a share with the decimals it has, up to two', () => {
@@ -9,6 +9,17 @@ describe('formatShare', () => {
     expect(formatShare(0.5)).toBe('50%');
     expect(formatShare(1 / 3)).toBe('33.33%');
     expect(formatShare(0)).toBe('0%');
+  });
+});
+
+describe('formatStatedShare', () => {
+  it('keeps one decimal from 10% up, and never rounds a share that is not whole to 100%', () => {
+    expect(formatStatedShare(7 / 9)).toBe('77.8%');
+    expect(formatStatedShare(0.952)).toBe('95.2%');
+    expect(formatStatedShare(1)).toBe('100%');
+    expect(formatStatedShare(0.9997)).toBe('99.97%');
+    expect(formatStatedShare(0.0005)).toBe('0.05%');
+    expect(formatStatedShare(0)).toBe('0%');
   });
 });
 

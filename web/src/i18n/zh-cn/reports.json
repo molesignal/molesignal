@@ -149,7 +149,8 @@
     "toast_created": "自定义模板已创建",
     "toast_updated": "自定义模板已更新",
     "toast_deleted": "自定义模板已删除",
-    "confirm_delete": "确定删除模板“{{name}}”吗？使用该模板创建的既有报告不会受影响。",
+    "confirm_delete": "用这个模板创建的已有报告不受影响。",
+    "confirm_delete_title": "删除模板“{{name}}”？",
     "fields": {
       "name": "模板名称",
       "description": "模板说明",
@@ -284,7 +285,8 @@
     "recipient_exists": "该投递目标已存在"
   },
   "confirm": {
-    "delete": "确定删除“{{name}}”吗？已有生成历史不会从当前存储中恢复。"
+    "delete": "它的生成历史无法从当前存储中恢复。",
+    "delete_title": "删除计划“{{name}}”？"
   },
   "run_as": {
     "label": "运行身份",

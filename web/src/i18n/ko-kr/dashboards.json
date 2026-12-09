@@ -153,7 +153,7 @@
     "link_copied": "대시보드 단축 링크를 복사했습니다",
     "link_copy_failed": "대시보드 단축 링크를 생성하거나 복사하지 못했습니다",
     "more": "추가 작업",
-    "open_details": "대시보드 세부 정보 보기",
+    "open_details": "세부 정보 보기",
     "details_title": "대시보드 세부 정보",
     "panel_details": "패널 세부 정보",
     "panel_type": "시각화: {{type}}",

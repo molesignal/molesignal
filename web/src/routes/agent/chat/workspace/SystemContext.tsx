@@ -167,6 +167,7 @@ export function SystemContext({
                 className="inline-flex items-center gap-1.5 rounded-full bg-bg-2 px-2.5 py-1 type-micro text-tx-2"
               >
                 <span
+                  role="img"
                   aria-label={t(`workspace.connection_state.${connection.state}`)}
                   className={cn(
                     'h-1.5 w-1.5 rounded-full',
@@ -229,12 +230,14 @@ function ScopeRow({
   value: string;
 }) {
   return (
-    <div className="flex items-start gap-2.5">
-      <Icon aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-tx-3" />
-      <div className="min-w-0 flex-1">
-        <dt className="type-micro text-tx-3">{label}</dt>
-        <dd className="mt-0.5 truncate type-caption font-strong text-tx-1">{value}</dd>
-      </div>
+    // A `dl` holds its groups as `div`s of `dt` and `dd` alone: the icon is drawn inside the
+    // term, hung in the group's leading padding.
+    <div className="relative min-w-0 pl-6">
+      <dt className="type-micro text-tx-3">
+        <Icon aria-hidden="true" className="absolute left-0 top-0.5 h-3.5 w-3.5 text-tx-3" />
+        {label}
+      </dt>
+      <dd className="mt-0.5 truncate type-caption font-strong text-tx-1">{value}</dd>
     </div>
   );
 }
@@ -262,7 +265,7 @@ function ContextLink({
       <span className="min-w-0 flex-1 type-caption text-tx-2">{label}</span>
       <span
         className={cn(
-          'max-w-[112px] truncate font-mono type-label font-display-strong text-tx-0',
+          'max-w-[112px] truncate font-sans type-label font-strong tabular-nums text-tx-0',
           attention && 'text-[var(--orange-ink)]',
         )}
       >

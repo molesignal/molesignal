@@ -8,6 +8,7 @@ import { formatMeasure, groupLabel, rankedRows } from './answer';
 import type { VizFilters } from './labels';
 import { measureName, type RumVizSpec } from './spec';
 import { GRADE_TEXT, vitalGrade } from './tone';
+import { GradeMark } from '../../overview/GradeMark';
 
 const GROUP_TRACK = 'minmax(160px, 2fr)';
 const NUMBER_TRACK = 'minmax(96px, 1fr)';
@@ -120,6 +121,7 @@ export function RumAggregateTable({
             return (
               <span key={measureName(measure)} role="cell" className={cn('truncate text-right tabular-nums', grade ? GRADE_TEXT[grade] : 'text-tx-0')}>
                 {formatMeasure(raw, answer.measures[index]?.unit ?? 'none', language)}
+                {grade && <GradeMark grade={grade} />}
               </span>
             );
           })}

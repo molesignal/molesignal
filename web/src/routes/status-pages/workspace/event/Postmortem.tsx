@@ -104,7 +104,7 @@ export function PostmortemSection({
       ) : (
         <div className="min-h-[120px] rounded-md bg-bg-2 px-4 py-3">
           {trimmed ? (
-            <MarkdownMessage content={trimmed} className="text-sm" />
+            <MarkdownMessage content={trimmed} variant="article" />
           ) : (
             <p className="text-sm text-tx-3">{t('forms.postmortem.empty_preview')}</p>
           )}

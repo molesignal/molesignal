@@ -384,16 +384,22 @@ export function TimeRangeChip({
 
 /* ───────────────────────── QueryInput (single-line) ───────────────────────── */
 
+/**
+ * A search field with no visible label: its name for assistive technology is
+ * `label`, or the placeholder when no label is given.
+ */
 export function QueryInput({
   value,
   onChange,
   placeholder,
+  label,
   lang,
   className,
 }: {
   value: string;
   onChange?: (v: string) => void;
   placeholder?: string;
+  label?: string;
   lang?: 'sql' | 'promql' | 'text';
   className?: string;
 }) {
@@ -410,6 +416,7 @@ export function QueryInput({
         value={value}
         onChange={(e) => onChange?.(e.target.value)}
         placeholder={placeholder}
+        aria-label={label ?? placeholder}
         className="flex-1 bg-transparent text-tx-0 placeholder:text-tx-3 focus:outline-none"
       />
       {lang && (

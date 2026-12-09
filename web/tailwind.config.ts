@@ -216,6 +216,14 @@ const config: Config = {
         overlay: tokenColor('--overlay'),
         'overlay-soft': tokenColor('--overlay-soft'),
       },
+      /* Words and icons in the brand take its ink: on dark the brand blue itself is 3.5:1 on a
+       * card, under the 4.5:1 text needs; the ink is 7.2:1 there and the same blue on light.
+       * Fills and edges (`bg-indigo`, `border-indigo`) keep the brand blue. */
+      textColor: {
+        indigo: {
+          DEFAULT: tokenColor('--indigo-ink'),
+        },
+      },
       fontFamily: {
         sans: ['var(--font-sans)'],
         /* Code/data utilities intentionally share the global product family. */

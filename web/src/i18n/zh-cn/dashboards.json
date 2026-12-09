@@ -9,8 +9,8 @@
     "set_fullscreen": "NOC 大屏"
   },
   "list": {
-    "summary": "{{dashboards}} 个仪表盘 · {{folders}} 个文件夹 · 最近更新于 {{updated}}",
-    "summary_with_invalid": "{{dashboards}} 个仪表盘 · {{folders}} 个文件夹 · 最近更新于 {{updated}} · 已忽略 {{invalid}} 条不支持的记录",
+    "summary": "{{dashboardCount}} · {{folderCount}} · 最近更新于 {{updated}}",
+    "summary_with_invalid": "{{dashboardCount}} · {{folderCount}} · 最近更新于 {{updated}} · 已忽略 {{invalid}} 条不支持的记录",
     "default_folder": "默认",
     "all_folders": "全部",
     "search_placeholder": "过滤仪表盘…",
@@ -79,7 +79,12 @@
       "panels": "面板",
       "owner": "负责人",
       "updated": "更新时间"
-    }
+    },
+    "dashboard_count_one": "{{count}} 个仪表盘",
+    "dashboard_count_other": "{{count}} 个仪表盘",
+    "folder_count_one": "{{count}} 个文件夹",
+    "folder_count_other": "{{count}} 个文件夹",
+    "search_label": "过滤仪表盘"
   },
   "relative": {
     "unknown": "-",
@@ -153,7 +158,7 @@
     "link_copied": "仪表盘短链接已复制",
     "link_copy_failed": "无法生成或复制仪表盘短链接",
     "more": "更多操作",
-    "open_details": "查看仪表盘详情",
+    "open_details": "查看详情",
     "details_title": "仪表盘详情",
     "panel_details": "面板详情",
     "panel_type": "可视化类型：{{type}}",

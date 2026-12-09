@@ -154,7 +154,7 @@
     "link_copied": "Se copió el enlace corto del tablero",
     "link_copy_failed": "No se pudo crear o copiar el enlace corto del tablero",
     "more": "Más acciones",
-    "open_details": "Ver detalles del tablero",
+    "open_details": "Ver detalles",
     "details_title": "Detalles del tablero",
     "panel_details": "Detalles del panel",
     "panel_type": "Visualización: {{type}}",

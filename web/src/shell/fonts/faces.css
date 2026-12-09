@@ -1,0 +1,22 @@
+/*
+ * The product's faces, served with the app (README.md).
+ *
+ * MiSans sets text in both scripts, in its static cuts so each weight token draws the cut it
+ * names: 400 Regular (text, data, menus), 500 Medium (buttons, labels, table heads), 600 to 700
+ * Demibold (titles). Each cut is split by unicode-range, so a page fetches only the slices
+ * whose characters it shows.
+ *
+ * Geist Mono sets code and data in the monospace face: one variable file, 100 to 900, Latin
+ * only; other scripts fall through the rest of --font-mono.
+ */
+@import './misans/MiSans-Regular.css';
+@import './misans/MiSans-Medium.css';
+@import './misans/MiSans-Demibold.css';
+
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('./geist-mono/GeistMono-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}

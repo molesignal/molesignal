@@ -737,7 +737,7 @@ test.describe('Mole Agent settings ask for what the API of each section asks for
 
     await expect(surface(page).getByText('Credentials', { exact: true })).toBeVisible();
     await expect(surface(page).getByRole('link', { name: 'Manage API tokens' })).toHaveCount(0);
-    await expect(surface(page).getByRole('link', { name: 'Manage Service Accounts' })).toHaveCount(0);
+    await expect(surface(page).getByRole('link', { name: 'Manage service accounts' })).toHaveCount(0);
   });
 
   test('inbound MCP links to the credential page the reader may open', async ({ page, mockServer }) => {
@@ -751,7 +751,7 @@ test.describe('Mole Agent settings ask for what the API of each section asks for
       'href',
       '/iam/api-tokens',
     );
-    await expect(surface(page).getByRole('link', { name: 'Manage Service Accounts' })).toHaveCount(0);
+    await expect(surface(page).getByRole('link', { name: 'Manage service accounts' })).toHaveCount(0);
   });
 });
 

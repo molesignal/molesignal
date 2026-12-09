@@ -1,76 +1,50 @@
 # Product faces
 
 The interface is set in faces served with the app and declared in
-`../tokens.css`. Nothing is loaded from a font CDN at runtime.
+`faces.css` and `languages.css`. Nothing is loaded from a font CDN at runtime.
 
-The product face, `MoleSignal Sans`, picks its file by weight:
+- Text in both scripts is MiSans (`--font-sans`), in its static cuts so each
+  weight token draws the cut it names: 400 Regular for text, data and menus,
+  500 Medium for buttons, labels and table heads, 600 to 700 Demibold for
+  titles.
+- Code and data in the monospace face are Geist Mono (`--font-mono`,
+  `--font-code`, the code editors). Chinese inside code falls to MiSans.
 
-- 400, text, data and menus: Alibaba Sans Regular for Latin, Greek and
-  Cyrillic (W1G); Chinese falls to Alibaba PuHuiTi 3.0 Regular, the next
-  family in `--font-sans`.
-- 500, buttons, labels and table heads: Alibaba PuHuiTi 3.0 Regular, Latin
-  (W1G) and Chinese alike.
-- 600 to 700, titles, as Ant Design Pro sets them: Alibaba Sans Bold for
-  Latin; Chinese falls to Alibaba PuHuiTi 3.0 SemiBold.
+A page in Traditional Chinese, Japanese or Korean does not take MiSans's
+Chinese, whose forms are Simplified: `languages.css` gives those pages MiSans
+Latin (`MiSansLatin`) and the platform's face for the language, chosen by
+`<html lang>`.
 
-A page in Traditional Chinese, Japanese or Korean does not use PuHuiTi, whose
-subset is Simplified Chinese: `languages.css` gives those pages Alibaba Sans
-for Latin (`MoleSignal Latin`) and the platform's face for the language,
-chosen by `<html lang>`.
+Long text read as a page (postmortems, knowledge files) is set by
+`../polish/article.css`.
 
-## Alibaba Sans
+## MiSans
 
-`alibaba-sans-regular.woff2` and `alibaba-sans-bold.woff2` are Alibaba Sans
-1.02 Regular and Bold as published on https://www.alibabafonts.com/,
-unmodified (Latin W1G, tabular figures by default). The family has no
-SemiBold, so the titles' 600 is its Bold.
+`misans/` holds MiSans Regular, Medium and Demibold as packaged by the npm
+package `misans` 5.0.0 (`lib/Normal`), unmodified: each cut is split into
+woff2 slices by `unicode-range`, so a page fetches only the slices whose
+characters it shows. `MiSans-*.css` are the package's `MiSans-*.min.css`; the
+Demibold one answers `font-weight: 600 700` instead of `600`. The
+`MiSansLatin-*.woff2` files are the package's `lib/Latin` cuts of the same
+weights.
 
-## Alibaba PuHuiTi 3.0
+Not `MiSans VF`: measured by ink against the static cuts, its axis runs a step
+heavy (its 400 draws close to Demibold).
 
-`alibaba-puhuiti-3-regular.woff2` and `alibaba-puhuiti-3-semibold.woff2` are
-subsets of Alibaba PuHuiTi 3.0 (version 3.01) 55 Regular and 75 SemiBold from
-the same site, the Chinese companion of Alibaba Sans. Each holds:
+MiSans is Xiaomi's face, free for commercial use under the MiSans font
+license (https://hyperos.mi.com/font/). The npm packaging is Apache-2.0:
+`misans/LICENSE.txt`.
 
-- the 3,755 characters of GB2312 level 1, the common Chinese characters;
-- every character above U+2000 in `web/src`, `web/public` and
-  `web/index.html` when the subset was made;
-- Basic Latin, Latin-1, general punctuation, currency, letterlike, arrows,
-  mathematical operators, enclosed alphanumerics, geometric shapes,
-  miscellaneous symbols, CJK punctuation, vertical forms and full-width forms;
-- Regular only: the rest of Latin W1G (Latin Extended-A and -B, spacing
-  modifiers, combining marks, Latin Extended Additional), Greek and Cyrillic,
-  since buttons, labels and table heads take their Latin from it.
+- https://github.com/dsrkafuu/misans
 
-A character outside a subset falls through to the platform's Chinese face
-(`--font-sans`). To make the subsets again, collect those characters into a
-file and run, for each weight:
+## Geist Mono
 
-```
-pyftsubset AlibabaPuHuiTi-3-55-Regular.ttf --text-file=chars.txt \
-  --flavor=woff2 --no-hinting --layout-features='*' --name-IDs='*' \
-  --output-file=alibaba-puhuiti-3-regular.woff2
-```
+`geist-mono/GeistMono-Variable.woff2` is Geist Mono as packaged by the npm
+package `geist` 1.9.2 (`dist/fonts/geist-mono`): one variable file, weights
+100–900, upright only, Latin. Other scripts fall through the rest of the
+`--font-mono` stack.
 
-Alibaba Sans and Alibaba PuHuiTi are free for commercial and personal use;
-the terms are on https://www.alibabafonts.com/.
+Licensed under the SIL Open Font License 1.1: `geist-mono/OFL.txt`.
 
-## JetBrains Mono: code
-
-`jetbrains-mono-latin-wght-normal.woff2` is the product's monospace face
-(`--font-mono` and `--font-code`): the code editors, query syntax, JSON and
-log lines read on their own.
-Chrome cannot reach the platform's SF Mono, so the face is served with the
-app.
-
-- One variable file, weights 100–800, upright only.
-- Latin subset (Basic Latin, Latin-1, general punctuation and a few symbols);
-  other scripts fall through the rest of the `--font-mono` stack.
-- Its metrics match Menlo's (advance 0.6 em, x-height 0.55), so a column is as
-  wide whichever of the two draws it.
-
-Source: JetBrains Mono as packaged by `@fontsource-variable/jetbrains-mono`
-5.3.0 (`files/jetbrains-mono-latin-wght-normal.woff2`). Licensed under the SIL
-Open Font License 1.1: `JetBrainsMono-OFL.txt`.
-
-- https://www.jetbrains.com/lp/mono/
-- https://github.com/JetBrains/JetBrainsMono
+- https://vercel.com/font
+- https://github.com/vercel/geist-font

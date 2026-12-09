@@ -113,7 +113,7 @@ describe('PageHeader navigation hierarchy', () => {
     expect(screen.queryByRole('link', { name: 'Back' })).toBeNull();
   });
 
-  it('allows an isolated workspace to opt into a standalone Back link', () => {
+  it('leads back to the page above from the icon before the title, with no row of its own', () => {
     render(
       <MemoryRouter initialEntries={['/dashboards/dashboard-42']}>
         <PageHeader
@@ -124,7 +124,11 @@ describe('PageHeader navigation hierarchy', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole('link', { name: 'Back' })).toBeTruthy();
+    // Named after the page it leads to ("Back to Dashboards"); this test runs without translations.
+    const back = screen.getByRole('link', { name: /^Back/ });
+    expect(back).toHaveAttribute('href', '/dashboards');
+    expect(back).toHaveAttribute('data-page-header-back');
+    expect(screen.getByTestId('page-header')).toHaveAttribute('data-page-header-nav', 'false');
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
   });
 

@@ -40,7 +40,7 @@ test.describe('Author a dashboard', () => {
     await expect(page).toHaveURL(/\/dashboards\/dash-\d+$/);
     await expect(page.getByRole('heading', { level: 1, name: 'SLO overview' })).toBeVisible();
 
-    await page.getByRole('link', { name: 'Back', exact: true }).click();
+    await page.getByRole('link', { name: 'Back to Dashboards', exact: true }).click();
     await expect(page).toHaveURL(/\/dashboards$/);
     const dashboardRow = page.getByRole('row', { name: /SLO overview/ });
     await expect(dashboardRow).toBeVisible({

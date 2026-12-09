@@ -1,3 +1,5 @@
+import { prefixedRate, ratePrefix, shortUnit } from '@/viz/timeseries/units';
+
 import type {
   DataField,
   DataFrame,
@@ -146,6 +148,16 @@ function mapValue(
 
 function stringifyValue(value: unknown, config: FieldConfig): string {
   const numeric = numericValue(value);
+  const rate = prefixedRate(config.unit);
+  if (numeric !== undefined && rate) {
+    // A rate of bytes or bits takes the prefix its size reads best in: 12.5 MB/s, not 12,500,000 B/s.
+    const { factor, prefix } = ratePrefix(numeric, rate);
+    const scaled = (numeric * factor).toLocaleString(undefined, {
+      maximumFractionDigits: config.decimals ?? 2,
+      minimumFractionDigits: config.decimals,
+    });
+    return `${scaled} ${prefix}${rate.symbol}`;
+  }
   if (numeric !== undefined) {
     const formatted = numeric.toLocaleString(undefined, {
       maximumFractionDigits: config.decimals ?? 3,
@@ -167,9 +179,9 @@ function appendUnit(value: string, unit?: string): string {
     seconds: ' s',
     s: ' s',
     bytes: ' B',
-    requests_per_second: ' req/s',
   };
-  return `${value}${suffixes[unit] ?? ` ${unit}`}`;
+  const short = shortUnit(unit);
+  return `${value}${suffixes[unit] ?? (short ? ` ${short}` : '')}`;
 }
 
 function numericValue(value: unknown): number | undefined {

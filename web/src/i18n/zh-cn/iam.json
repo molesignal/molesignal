@@ -33,7 +33,7 @@
   },
   "users": {
     "title": "用户",
-    "subtitle": "管理当前工作区的成员、角色与访问状态。",
+    "subtitle": "能登录这个组织的每个人，以及他们的角色、登录方式和最近活动。",
     "invite": "邀请用户",
     "invite_subtitle": "发送邀请并为新成员指定初始角色。",
     "summary": "{{total}} 个用户 · {{active}} 个活跃 · {{pending}} 个待审批",

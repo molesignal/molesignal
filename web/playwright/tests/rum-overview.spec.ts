@@ -18,7 +18,13 @@ function p75(values: number[]): number {
   return sorted[Math.max(1, Math.ceil(sorted.length * 0.75)) - 1] as number;
 }
 
-const share = (fraction: number) => `${Number((fraction * 100).toFixed(2))}%`;
+/** A share as the statement says it: one decimal from 10% up, two just under 100% and under 10%. */
+const share = (fraction: number) => {
+  const percent = fraction * 100;
+  const decimals = percent < 10 || (percent >= 99.95 && percent < 100) ? 2 : 1;
+
+  return `${Number(percent.toFixed(decimals))}%`;
+};
 
 /**
  * Opens the page and waits for the time range the page puts in the address, as it does 80 ms after
@@ -97,6 +103,10 @@ test.describe('RUM overview', () => {
     await expect(rows.first()).toContainText(String(first[1]));
     await expect(page.locator('[data-rum-page="/checkout"] [data-rum-grade="needs_improvement"]')).toHaveCount(3);
     await expect(page.locator('[data-rum-page="/"] [data-rum-grade="good"]')).toHaveCount(3);
+    // The colour is not the only sign: a slow number carries a mark, and its grade is said in words.
+    await expect(page.locator('[data-rum-page="/checkout"] [data-rum-grade-mark="needs_improvement"]')).toHaveCount(3);
+    await expect(page.locator('[data-rum-page="/"] [data-rum-grade-mark]')).toHaveCount(0);
+    await expect(page.locator('[data-rum-page="/checkout"] [data-rum-grade="needs_improvement"]').first()).toHaveAttribute('title', 'Needs improvement');
 
     await rows.first().getByRole('link').click();
     await expect(page).toHaveURL(/\/rum\/explorer\?type=views&q=/);

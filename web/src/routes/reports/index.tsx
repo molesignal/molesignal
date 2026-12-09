@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 
 import { ClearFiltersButton } from '@/admin';
+import { ConfirmDialog } from '@/admin/ConfirmDialog';
 import * as dashboardsApi from '@/api/dashboards';
 import * as reportsApi from '@/api/reports';
 import * as reportTemplatesApi from '@/api/reports/templates';
@@ -756,18 +757,25 @@ function TemplateEditorDialog({
     saveMutation.mutate();
   };
 
+  const [confirmingDelete, setConfirmingDelete] = React.useState(false);
   const removeTemplate = () => {
-    if (
-      !deleteAccess.allowed ||
-      !template?.serverId ||
-      !window.confirm(t('templates.confirm_delete', { name: template.name }))
-    ) {
-      return;
-    }
-    deleteMutation.mutate();
+    if (!deleteAccess.allowed || !template?.serverId) return;
+    setConfirmingDelete(true);
   };
 
   return (
+    <>
+    <ConfirmDialog
+      open={confirmingDelete}
+      onOpenChange={setConfirmingDelete}
+      title={t('templates.confirm_delete_title', { name: template?.name ?? '' })}
+      description={t('templates.confirm_delete', { name: template?.name ?? '' })}
+      confirmLabel={t('templates.delete_template')}
+      cancelLabel={t('actions.cancel')}
+      destructive
+      busy={deleteMutation.isPending}
+      onConfirm={() => deleteMutation.mutate(undefined, { onSettled: () => setConfirmingDelete(false) })}
+    />
     <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogContent className="flex max-h-[min(820px,calc(100vh-16px))] w-[min(720px,calc(100vw-16px))] max-w-none flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b border-bd-0 px-6 py-5">
@@ -1002,6 +1010,7 @@ function TemplateEditorDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    </>
   );
 }
 
@@ -1122,18 +1131,25 @@ function ReportWorkbench({
     saveMutation.mutate();
   };
 
+  const [confirmingDelete, setConfirmingDelete] = React.useState(false);
   const removeReport = () => {
-    if (
-      !deleteAccess.allowed ||
-      !report ||
-      !window.confirm(t('confirm.delete', { name: report.title }))
-    ) {
-      return;
-    }
-    deleteMutation.mutate();
+    if (!deleteAccess.allowed || !report) return;
+    setConfirmingDelete(true);
   };
 
   return (
+    <>
+    <ConfirmDialog
+      open={confirmingDelete}
+      onOpenChange={setConfirmingDelete}
+      title={t('confirm.delete_title', { name: report?.title ?? '' })}
+      description={t('confirm.delete', { name: report?.title ?? '' })}
+      confirmLabel={t('actions.delete')}
+      cancelLabel={t('actions.cancel')}
+      destructive
+      busy={deleteMutation.isPending}
+      onConfirm={() => deleteMutation.mutate(undefined, { onSettled: () => setConfirmingDelete(false) })}
+    />
     <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogContent
         hideClose
@@ -1520,6 +1536,7 @@ function ReportWorkbench({
         />
       </DialogContent>
     </Dialog>
+    </>
   );
 }
 

@@ -1,0 +1,66 @@
+/*
+ * Keyboard focus.
+ *
+ * The product draws no ring or frame around a focused control (AGENTS.md): focus speaks through
+ * fill, words and icon. The grey a hovered control takes was 1.06:1 against the panel and read
+ * as no focus at all, so a control reached from the keyboard takes the brand instead: a blue
+ * fill under it and its words and leading icon in the brand's ink, as the top bar's icon buttons
+ * already showed it. `:focus-visible` only: a pointer click leaves a control as it was.
+ *
+ * Filled buttons, and a checked box or switch, are blue already; they darken. A control that
+ * already takes a brand fill under the keyboard (the top bar's icons, a selected span) keeps its
+ * own. Form fields keep the field ring of edges.css.
+ * Menu rows and options keep their own highlight (the row under the keyboard is the current one).
+ */
+:root,
+[data-theme='dark'] {
+  --focus-surface: rgba(104, 160, 235, 0.2);
+  --focus-ink: var(--indigo-ink);
+}
+
+[data-theme='light'] {
+  --focus-surface: rgba(0, 100, 200, 0.12);
+  --focus-ink: var(--indigo);
+}
+
+:is(
+  a[href],
+  button,
+  summary,
+  [role='button'],
+  [role='tab'],
+  [role='checkbox'],
+  [role='switch'],
+  [role='radio']
+):focus-visible:not(
+  :disabled,
+  [aria-disabled='true'],
+  [role='combobox'],
+  [data-state='checked'],
+  [data-state='indeterminate'],
+  [class*='focus-visible:bg-indigo'],
+  .bg-indigo,
+  .bg-primary,
+  .bg-destructive,
+  .auth-primary-button
+) {
+  /* Laid over the control's own fill, not in its place: an opaque card stays opaque. */
+  background-image: linear-gradient(var(--focus-surface), var(--focus-surface)) !important;
+  color: var(--focus-ink) !important;
+}
+
+:is(a[href], button, summary, [role='button'], [role='tab']):focus-visible:not(
+  :disabled,
+  [aria-disabled='true'],
+  .bg-indigo,
+  .bg-primary,
+  .bg-destructive,
+  .auth-primary-button
+) > svg {
+  color: var(--focus-ink) !important;
+}
+
+:is(button, a[href], [role='button']):is(.bg-indigo, .bg-primary, .bg-destructive, .auth-primary-button):focus-visible:not(:disabled, [aria-disabled='true']),
+:is([role='checkbox'], [role='switch'], [role='radio']):is([data-state='checked'], [data-state='indeterminate']):focus-visible:not(:disabled, [aria-disabled='true']) {
+  filter: brightness(0.82);
+}

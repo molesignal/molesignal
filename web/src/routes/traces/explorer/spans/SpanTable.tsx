@@ -76,7 +76,7 @@ export function SpanTable({
         aria-label={said}
         title={said}
         data-sort={direction ?? undefined}
-        className={cn('inline-flex min-w-0 items-center gap-1 rounded-sm text-left hover:text-tx-0 focus-visible:text-tx-0 focus-visible:outline-none', direction && 'text-tx-0')}
+        className={cn('relative inline-flex min-w-0 items-center gap-1 rounded-sm text-left after:absolute after:-inset-y-[3px] after:inset-x-0 after:content-[""] hover:text-tx-0 focus-visible:text-tx-0 focus-visible:outline-none', direction && 'text-tx-0')}
       >
         <span className="truncate">{label}</span>
         {direction === 'descending' && <ArrowDown aria-hidden="true" className="h-3 w-3 shrink-0" />}

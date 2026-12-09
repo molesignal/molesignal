@@ -3,7 +3,7 @@
     "org_switcher": "Switch organization",
     "user_menu": "User menu",
     "command_palette": "Open command palette",
-    "toggle_theme": "Toggle theme",
+    "theme": "Theme: {{current}}",
     "workspace_settings": "Workspace settings",
     "cycle_palette": "Cycle color palette (current: {{current}})",
     "select_palette": "Select color palette (current: {{current}})",
@@ -78,7 +78,8 @@
   },
   "theme": {
     "dark": "Dark",
-    "light": "Light"
+    "light": "Light",
+    "system": "System"
   },
   "palette": {
     "default": "Default",

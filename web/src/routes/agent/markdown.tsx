@@ -150,9 +150,10 @@ export function parseMarkdownBlocks(content: string): MarkdownBlock[] {
 /**
  * How Markdown is set: `answer` is a Mole Agent answer in the chat, every line
  * 25px apart, the items of a list too, 40px from one block to the next, headings a
- * step larger than the text, bold and a tone darker.
+ * step larger than the text, bold and a tone darker. `article` is long text read as
+ * a page: its blocks are bare, set by `.ms-article` (shell/polish/article.css).
  */
-export type MarkdownVariant = 'default' | 'answer';
+export type MarkdownVariant = 'default' | 'answer' | 'article';
 
 export function MarkdownMessage({
   content,
@@ -172,8 +173,9 @@ export function MarkdownMessage({
   return (
     <div
       className={cn(
-        'flex flex-col',
-        variant === 'answer' ? 'gap-[15px] leading-[25px] text-tx-1' : 'gap-2.5 leading-relaxed',
+        variant === 'article' && 'ms-article',
+        variant === 'answer' && 'flex flex-col gap-[15px] leading-[25px] text-tx-1',
+        variant === 'default' && 'flex flex-col gap-2.5 leading-relaxed',
         className,
       )}
     >
@@ -311,10 +313,11 @@ function renderBlock(
   variant: MarkdownVariant = 'default',
 ): React.ReactNode {
   const answer = variant === 'answer';
+  const article = variant === 'article';
   const inline = (text: string) => (ink ? bleedInk(renderInline(text), ink) : renderInline(text));
   switch (block.type) {
     case 'heading': {
-      const className = cn(
+      const className = article ? undefined : cn(
         'font-sans font-display-strong tracking-normal text-tx-0',
         answer && 'text-md',
         !answer && block.level === 1 && 'text-lg',
@@ -331,10 +334,7 @@ function renderBlock(
       return (
         <p
           key={index}
-          className={cn(
-            'whitespace-pre-wrap break-words',
-            'text-tx-1',
-          )}
+          className={cn('whitespace-pre-wrap break-words', !article && 'text-tx-1')}
         >
           {inline(block.text)}
         </p>
@@ -344,14 +344,14 @@ function renderBlock(
       return (
         <ListTag
           key={index}
-          className={cn(
+          className={article ? undefined : cn(
             'pl-5',
             answer ? 'text-tx-1' : 'space-y-1 text-tx-1',
             block.ordered ? 'list-decimal' : 'list-disc',
           )}
         >
           {block.items.map((item, itemIndex) => (
-            <li key={`${index}-${itemIndex}`} className="pl-0.5">
+            <li key={`${index}-${itemIndex}`} className={article ? undefined : 'pl-0.5'}>
               {itemIndex === block.items.length - 1 ? inline(item) : renderInline(item)}
             </li>
           ))}
@@ -373,7 +373,7 @@ function renderBlock(
       );
     case 'quote':
       return (
-        <blockquote key={index} className="border-l-2 border-indigo/50 pl-3 text-tx-2">
+        <blockquote key={index} className={article ? undefined : 'border-l-2 border-indigo/50 pl-3 text-tx-2'}>
           {inline(block.text)}
         </blockquote>
       );

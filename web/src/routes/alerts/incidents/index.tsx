@@ -303,8 +303,13 @@ export function AlertIncidentsPage() {
               key: 'actions',
               header: t('center.incidents.columns.actions'),
               width: 210,
-              className: 'overflow-visible text-right',
-              headerClassName: 'text-right',
+              // Narrower than the columns, the table scrolls sideways; the actions stay at its
+              // right edge so they never scroll out of reach, a hairline parting them from the
+              // columns that pass under them.
+              className:
+                'overflow-visible text-right max-lg:sticky max-lg:right-0 max-lg:z-[1] max-lg:bg-[var(--panel-surface)] max-lg:[box-shadow:inset_1px_0_0_var(--bd-0)]',
+              headerClassName:
+                'text-right max-lg:sticky max-lg:right-0 max-lg:z-[1] max-lg:bg-[var(--table-head-surface)] max-lg:[box-shadow:inset_1px_0_0_var(--bd-0)]',
               cell: (incident) => {
                 const runbook = incidentRunbook(incident, ruleById.get(incident.ruleId)?.annotations);
                 const acknowledgeHere = restrictActionAccess(

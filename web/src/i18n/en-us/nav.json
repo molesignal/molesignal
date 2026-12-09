@@ -58,6 +58,7 @@
   },
   "breadcrumbs": {
     "back": "Back",
+    "back_to": "Back to {{page}}",
     "label": "Breadcrumb",
     "dashboard_detail": "Dashboard detail",
     "dashboard_edit": "Edit dashboard",

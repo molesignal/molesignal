@@ -9,8 +9,8 @@
     "set_fullscreen": "NOC display"
   },
   "list": {
-    "summary": "{{dashboards}} dashboards · {{folders}} folders · updated {{updated}}",
-    "summary_with_invalid": "{{dashboards}} dashboards · {{folders}} folders · updated {{updated}} · {{invalid}} unsupported records ignored",
+    "summary": "{{dashboardCount}} · {{folderCount}} · updated {{updated}}",
+    "summary_with_invalid": "{{dashboardCount}} · {{folderCount}} · updated {{updated}} · {{invalid}} unsupported records ignored",
     "default_folder": "Default",
     "all_folders": "All",
     "search_placeholder": "Filter dashboards…",
@@ -79,7 +79,12 @@
       "panels": "Panels",
       "owner": "Owner",
       "updated": "Updated"
-    }
+    },
+    "dashboard_count_one": "{{count}} dashboard",
+    "dashboard_count_other": "{{count}} dashboards",
+    "folder_count_one": "{{count}} folder",
+    "folder_count_other": "{{count}} folders",
+    "search_label": "Filter dashboards"
   },
   "relative": {
     "unknown": "-",
@@ -153,7 +158,7 @@
     "link_copied": "Dashboard short link copied",
     "link_copy_failed": "Could not create or copy the dashboard short link",
     "more": "More actions",
-    "open_details": "View dashboard details",
+    "open_details": "View details",
     "details_title": "Dashboard details",
     "panel_details": "Panel details",
     "panel_type": "Visualization: {{type}}",

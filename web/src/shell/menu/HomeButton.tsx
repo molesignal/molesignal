@@ -7,8 +7,9 @@ import { cn } from '@/shell/lib/cn';
 
 /**
  * The way back to the reader's home page, beside the menu button. It is a link, so a ⌘/Ctrl
- * click opens home in a new tab; on the home page itself it stands in the brand's tint, as the
- * menu's current entry does.
+ * click opens home in a new tab. On the home page itself it looks as anywhere else: the page's
+ * title already says where one is, and a lit button there read as a control left switched on.
+ * Assistive technology still hears it as the current page.
  */
 export function HomeButton({ to }: { to: string }) {
   const { t } = useTranslation('nav');
@@ -26,9 +27,7 @@ export function HomeButton({ to }: { to: string }) {
       className={cn(
         'ms-press relative flex shrink-0 items-center justify-center rounded-md transition-colors duration-fast',
         chromeIconButtonSizeClass,
-        current
-          ? 'bg-[var(--nav-current-surface)] text-[var(--nav-current-ink)]'
-          : 'text-tx-2 hover:bg-bg-3 hover:text-tx-0',
+        'text-tx-2 hover:bg-bg-3 hover:text-tx-0',
         'focus-visible:bg-indigo-dim focus-visible:text-indigo focus-visible:outline-none',
       )}
     >

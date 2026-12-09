@@ -230,10 +230,18 @@ function QueryTabPill({
               title={name}
               onClick={() => onSelect(tab.id)}
               onDoubleClick={() => onRenameStart(tab.id)}
+              aria-keyshortcuts={closable ? 'Delete' : undefined}
               onKeyDown={(event) => {
                 if (event.key === 'F2') {
                   event.preventDefault();
                   onRenameStart(tab.id);
+                }
+
+                // The close button is for the pointer: a tab list holds tabs alone, so the
+                // keyboard closes a tab from the tab itself.
+                if (event.key === 'Delete' && closable) {
+                  event.preventDefault();
+                  onClose(tab.id);
                 }
               }}
               className={cn(
@@ -270,17 +278,21 @@ function QueryTabPill({
             </button>
           )}
           {closable && !renaming && (
+            // Out of the accessibility tree: a tab list may hold nothing but tabs. Delete on
+            // the tab and the context menu close it without a pointer.
             <button
               type="button"
-              aria-label={t('query_tabs.close', { name })}
-              tabIndex={active ? 0 : -1}
+              data-query-tab-close
+              aria-hidden="true"
+              title={t('query_tabs.close', { name })}
+              tabIndex={-1}
               onClick={() => onClose(tab.id)}
               className={cn(
-                'mr-[3px] grid h-[18px] w-[18px] shrink-0 place-items-center rounded text-current outline-none transition-[opacity,color,background-color] duration-fast hover:bg-bg-4 hover:text-tx-0 focus-visible:bg-bg-4 focus-visible:text-tx-0',
+                'relative mr-[3px] grid h-[18px] w-[18px] shrink-0 place-items-center rounded before:absolute before:-inset-[3px] before:content-[""] text-current outline-none transition-[opacity,color,background-color] duration-fast hover:bg-bg-4 hover:text-tx-0 focus-visible:bg-bg-4 focus-visible:text-tx-0',
                 // Always there for the selected tab; the others show it when approached.
                 active
                   ? 'opacity-100'
-                  : 'opacity-0 focus-visible:opacity-100 group-hover/qtab:opacity-100',
+                  : 'opacity-0 group-hover/qtab:opacity-100',
               )}
             >
               <X className="h-[12px] w-[12px]" aria-hidden="true" />

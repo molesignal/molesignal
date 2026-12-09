@@ -273,6 +273,9 @@ export function ServiceTopology({
         maxZoom={1.75}
         nodesDraggable
         nodesConnectable={false}
+        // A node is not a stop of its own: the reference naming its service is the control
+        // inside it, and a focusable button around a focusable reference nests one in the other.
+        nodesFocusable={false}
         nodeDragThreshold={2}
         // A click on the reference that names a service is the reference's, not the node's.
         onNodeClick={(event, n) => {

@@ -97,10 +97,7 @@ import {
   type DashboardVariableValues,
   type RuntimeDashboardElement,
 } from './variables';
-import {
-  VisualizationRenderer,
-  visualizationRegistry,
-} from './visualizations';
+import { VisualizationRenderer } from './visualizations';
 
 export interface DashboardRendererProps {
   dashboard: DashboardDefinition;
@@ -381,7 +378,9 @@ function DashboardGrid({
   editMode?: DashboardGridEditingConfig;
 }) {
   return (
-    <div className={cn('overflow-x-auto', nested && 'h-full')}>
+    // A panel's hairline is drawn just outside it; the pixel of padding keeps the hairline of the
+    // panels on the grid's edges inside this box, which clips what overflows it.
+    <div className={cn('overflow-x-auto p-px', nested && 'h-full')}>
       <div
         data-dashboard-editor-grid={editMode ? '' : undefined}
         className="grid min-w-[720px] items-stretch"
@@ -559,8 +558,10 @@ function DashboardPanelCard({
       <section
         ref={panelRef}
         className={cn(
-          'group relative flex h-full min-h-0 flex-col overflow-hidden border border-bd-0 bg-bg-1',
-          panel.transparent ? 'border-transparent bg-transparent' : 'rounded-md',
+          'group relative flex h-full min-h-0 flex-col overflow-hidden',
+          // A panel is a card on the page, as cards are elsewhere: white on light, parted from the
+          // page by a hairline. The grey it had was the page's own and the two ran together.
+          panel.transparent ? 'bg-transparent' : 'rounded-md bg-[var(--functional-surface)] [box-shadow:var(--shadow-functional-surface)]',
         )}
         aria-label={title}
       >
@@ -595,14 +596,6 @@ function DashboardPanelCard({
               <RefreshCw aria-hidden="true" className="h-3 w-3 animate-spin" />
             </span>
           )}
-          <span
-            className={cn(
-              'rounded-sm border border-bd-0 px-1.5 py-0.5 font-mono text-type-micro tracking-normal text-tx-3 opacity-100 transition-opacity group-hover:opacity-0 group-focus-within:opacity-0',
-              data.state !== 'streaming' && 'ml-auto',
-            )}
-          >
-            {tr(visualizationRegistry.get(panel.visualization.type).name)}
-          </span>
           <div className="absolute right-1.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>{menuButton}</DropdownMenuTrigger>
@@ -809,7 +802,7 @@ function DashboardTextCard({ element }: { element: DashboardTextElement }) {
     <section
       className={cn(
         'h-full overflow-auto p-3',
-        !element.transparent && 'rounded-md border border-bd-0 bg-bg-1',
+        !element.transparent && 'rounded-md bg-[var(--functional-surface)] [box-shadow:var(--shadow-functional-surface)]',
       )}
     >
       {element.title && (
@@ -877,7 +870,7 @@ function DashboardContainerCard({
     );
 
   return (
-    <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-md border border-bd-0 bg-bg-1">
+    <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-md bg-[var(--functional-surface)] [box-shadow:var(--shadow-functional-surface)]">
       {heading}
       {!collapsed && (
         <div className="min-h-0 flex-1 overflow-auto p-2">
@@ -912,7 +905,7 @@ function DashboardTabCard({
   const defaultValue =
     element.defaultTabId ?? element.tabs[0]?.id ?? '';
   return (
-    <section className="h-full min-h-0 overflow-hidden rounded-md border border-bd-0 bg-bg-1 p-2">
+    <section className="h-full min-h-0 overflow-hidden rounded-md bg-[var(--functional-surface)] [box-shadow:var(--shadow-functional-surface)] p-2">
       <Tabs
         defaultValue={defaultValue}
         className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)]"

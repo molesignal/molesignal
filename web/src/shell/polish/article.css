@@ -1,0 +1,169 @@
+/*
+ * Articles: long text read as a page (a postmortem, a knowledge file), not the dense 14/13/12
+ * of the console. One 768px column (about 65-72 characters) of 16/28 running text, the title
+ * ruled off under it, a short first paragraph, and headings set apart by their margins.
+ *
+ * `MarkdownMessage variant="article"` sets its blocks bare inside `.ms-article`; the rules here
+ * give them their sizes and spaces. The faces are the product's: MiSans, Geist Mono for code.
+ */
+.ms-article {
+  --article-tracking: -0.025em;
+  --article-rule: var(--bd-0);
+  --article-link-rule: color-mix(in srgb, var(--primary) 20%, transparent);
+
+  /* In pixels: the console's root size is 14px, so 48rem would be 672. */
+  max-width: 768px;
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.75;
+  color: var(--tx-1);
+}
+
+/* Running blocks, a code block and a table among them: 1.25em (20px) above and below,
+ * collapsing between them. */
+.ms-article > p,
+.ms-article > ul,
+.ms-article > ol,
+.ms-article > blockquote,
+.ms-article > div {
+  margin-block: 1.25em;
+}
+
+/* The page title keeps its 8px above it. */
+.ms-article > :first-child:not(h1) {
+  margin-top: 0;
+}
+
+.ms-article > :last-child {
+  margin-bottom: 0;
+}
+
+.ms-article h1,
+.ms-article h2,
+.ms-article h3,
+.ms-article h4,
+.ms-article h5,
+.ms-article h6 {
+  font-weight: 500;
+  letter-spacing: var(--article-tracking);
+  color: var(--title-ink);
+}
+
+/* Page title: 24/32, 32/40 from 640px, ruled off 16px under the text. */
+.ms-article h1 {
+  margin: 8px 0 0;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--article-rule);
+  font-size: 24px;
+  line-height: 32px;
+}
+
+@media (min-width: 640px) {
+  .ms-article h1 {
+    font-size: 32px;
+    line-height: 40px;
+  }
+}
+
+.ms-article h2 {
+  margin: 48px 0 24px;
+  font-size: 24px;
+  line-height: 32px;
+}
+
+.ms-article h3 {
+  margin: 40px 0 12px;
+  font-size: 20px;
+  line-height: 28px;
+}
+
+.ms-article h4,
+.ms-article h5,
+.ms-article h6 {
+  margin: 24px 0 8px;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+/* First paragraph, the one under the title: 14/24 at 500, held to 420px. */
+.ms-article h1 + p {
+  max-width: 420px;
+  margin: 23px 0 48px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 24px;
+  color: var(--tx-2);
+}
+
+@media (min-width: 640px) {
+  .ms-article h1 + p {
+    margin-bottom: 64px;
+  }
+}
+
+.ms-article ul,
+.ms-article ol {
+  padding-left: 1.5em;
+}
+
+.ms-article ul {
+  list-style: disc;
+}
+
+.ms-article ol {
+  list-style: decimal;
+}
+
+.ms-article li + li {
+  margin-top: 0.5em;
+}
+
+.ms-article li::marker {
+  color: var(--tx-3);
+}
+
+/* Links: no underline, a 1px rule under them in the brand at a fifth. */
+.ms-article a {
+  color: var(--primary);
+  text-decoration: none;
+  border-bottom: 1px solid var(--article-link-rule);
+  transition: border-color var(--duration-fast) var(--easing-default);
+}
+
+.ms-article a:hover {
+  text-decoration: none;
+  border-bottom-color: currentColor;
+}
+
+.ms-article strong,
+.ms-article b {
+  font-weight: 500;
+  color: var(--tx-0);
+}
+
+.ms-article code {
+  font-family: var(--font-code);
+  font-size: 0.9em;
+}
+
+/* A code block reads at the size of a table, under the running text. */
+.ms-article pre {
+  font-family: var(--font-code);
+  font-size: 14px;
+  line-height: 24px;
+}
+
+.ms-article pre code {
+  font-size: inherit;
+}
+
+.ms-article blockquote {
+  padding-left: 24px;
+  border-left: 1px solid var(--article-rule);
+}
+
+.ms-article table {
+  font-size: 14px;
+  line-height: 24px;
+}

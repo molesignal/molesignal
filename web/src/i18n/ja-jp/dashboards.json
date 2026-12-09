@@ -153,7 +153,7 @@
     "link_copied": "ダッシュボードの短縮リンクをコピーしました",
     "link_copy_failed": "ダッシュボードの短縮リンクを作成またはコピーできませんでした",
     "more": "その他の操作",
-    "open_details": "ダッシュボードの詳細を表示",
+    "open_details": "詳細を表示",
     "details_title": "ダッシュボードの詳細",
     "panel_details": "パネルの詳細",
     "panel_type": "可視化: {{type}}",

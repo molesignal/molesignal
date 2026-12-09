@@ -56,11 +56,7 @@
   },
   "general": {
     "title": "通用",
-    "subtitle": "管理当前组织的基本信息、稳定标识和访问策略。",
-    "organization_information": {
-      "title": "组织信息",
-      "subtitle": "管理组织的显示名称和不可变系统标识。"
-    },
+    "subtitle": "组织的名称、标识和访问策略。",
     "basic_information": {
       "title": "基本信息",
       "subtitle": "配置组织在 MoleSignal 中的显示名称。"

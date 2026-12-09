@@ -11,7 +11,7 @@ const Checkbox = React.forwardRef<
   <CheckboxPrimitive.Root
     ref={ref}
     className={cn(
-      'ms-press peer grid h-4 w-4 shrink-0 place-content-center rounded-[4px] border border-bd-2 bg-bg-1 text-white shadow-none',
+      'ms-press peer relative grid h-4 w-4 shrink-0 place-content-center rounded-[4px] before:absolute before:-inset-1 before:content-[""] border border-bd-2 bg-bg-1 text-white shadow-none',
       'disabled:cursor-not-allowed disabled:border-transparent disabled:bg-bg-3',
       'data-[state=checked]:border-indigo data-[state=checked]:bg-indigo data-[state=checked]:text-white',
       'data-[state=indeterminate]:border-indigo data-[state=indeterminate]:bg-indigo data-[state=indeterminate]:text-white',

@@ -7,6 +7,7 @@ import { cn } from '@/shell/lib/cn';
 
 import { formatShare } from '../_helpers';
 import { formatCount } from './format';
+import { GradeMark } from './GradeMark';
 import {
   clause,
   explorerPath,
@@ -33,7 +34,7 @@ const ROW = 'relative grid h-8 items-center gap-3 border-b border-[var(--row-rul
 /**
  * The most viewed pages of a browser application, or the screens of an app: how many views each
  * had, how fast the browser painted, answered and held still (the 75th percentile of each vital,
- * graded in the colour of its word), and how many of its views met an error. A row opens the
+ * graded in the colour of its word, with a mark for whoever cannot tell the colours), and how many of its views met an error. A row opens the
  * explorer on the views of that page.
  */
 export function PagesCard({
@@ -116,6 +117,8 @@ function VitalCells({ row }: { row: PageRow }) {
 }
 
 function VitalCell({ vital, value }: { vital: Vital; value: number | null }) {
+  const { t } = useTranslation('rum');
+
   if (value === null) {
     return (
       <span role="cell" className="text-right text-tx-4">
@@ -124,9 +127,17 @@ function VitalCell({ vital, value }: { vital: Vital; value: number | null }) {
     );
   }
 
+  const grade = gradeOf(vital, value);
+
   return (
-    <span role="cell" data-rum-grade={gradeOf(vital, value)} className={cn('text-right font-strong tabular-nums', GRADE_TEXT[gradeOf(vital, value)])}>
+    <span
+      role="cell"
+      data-rum-grade={grade}
+      title={t(`overview.vitals.grade.${grade}`)}
+      className={cn('text-right font-strong tabular-nums', GRADE_TEXT[grade])}
+    >
       {formatVital(vital, value)}
+      <GradeMark grade={grade} />
     </span>
   );
 }
