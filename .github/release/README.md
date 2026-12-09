@@ -31,7 +31,7 @@ prints the exact file list; the release job refuses to publish anything else.
 
 ## The Node Agent source
 
-The agent lives in the private `molesignal/molesignal-node-agent` repository.
+The agent lives in the public `molesignal/molesignal-node-agent` repository.
 [`node-agent.toml`](node-agent.toml) pins the commit a release builds:
 
 1. Land the agent change on the agent's `main` and wait for its CI.
@@ -39,8 +39,7 @@ The agent lives in the private `molesignal/molesignal-node-agent` repository.
    `control_protocol` if it changed). It merges like any change; the next tag ships it.
 3. The `node-agent` job refuses a commit that is not on the agent's `main`.
 
-The job reads the repository with the `NODE_AGENT_REPO_TOKEN` secret: a fine-grained token
-or GitHub App installation token with read access to the agent repository's contents.
+The repository is public, so the job checks it out without a token.
 
 ### What the release expects from the agent
 

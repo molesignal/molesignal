@@ -358,13 +358,12 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      # The agent repository is private: NODE_AGENT_REPO_TOKEN reads its contents.
+      # The agent repository is public: no token is needed to read it.
       - name: check out the pinned Node Agent source
         uses: actions/checkout@v6
         with:
           repository: ${{ needs.release-version.outputs.node_agent_repository }}
           ref: ${{ needs.release-version.outputs.node_agent_ref }}
-          token: ${{ secrets.NODE_AGENT_REPO_TOKEN }}
           path: ${{ env.AGENT_SOURCE }}
           fetch-depth: 0
           persist-credentials: false
