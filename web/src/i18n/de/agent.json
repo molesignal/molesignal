@@ -839,7 +839,7 @@
       "skills": "Skills"
     },
     "inbound_mcp": {
-      "title": "MCP-Server für eingehende Anfragen",
+      "title": "Eingehender MCP-Server",
       "description": "Erlauben Sie externen KI-Clients, diese Organisation über den MCP-Endpunkt von MoleSignal zu verwalten. Der Endpunkt erfordert eine Authentifizierung und setzt Richtlinien durch.",
       "enabled": "Aktiviert",
       "endpoint": "Endpunkt",
@@ -1134,7 +1134,9 @@
       "set_default": "Als Standard festlegen",
       "restore": "Integrierten Prompt wiederherstellen",
       "delete": "Löschen",
-      "delete_confirm": "„{{name}}“ löschen? In früheren Nachrichten bleibt die jeweils verwendete Prompt-Version erhalten.",
+      "delete_confirm": "Historische Nachrichten behalten die jeweils verwendete Prompt-Version.",
+      "delete_confirm_title": "Prompt „{{name}}“ löschen?",
+      "delete_action": "Prompt löschen",
       "effective": "Aktuell gültig",
       "version": "v{{version}}",
       "search_label": "Prompts suchen",
@@ -1267,14 +1269,14 @@
     },
     "tools": {
       "title": "Tools und Funktionen",
-      "description": "Verwalten Sie die Tools und MCP-Server, die Mole Agent aufrufen kann, sowie deren Ausführungsberechtigungen und Genehmigungsrichtlinien.",
+      "description": "Verwalten Sie die Tools und MCP-Server, die Mole Agent aufrufen kann, einschließlich Ausführungsberechtigungen und Genehmigungsrichtlinien.",
       "search_label": "Tools suchen",
       "search_placeholder": "Nach Tool-Name, Anzeigename oder Beschreibung suchen…",
       "loading": "Tools werden geladen…",
       "load_error": "Die Tool-Liste konnte nicht geladen werden",
       "retry": "Neu laden",
       "empty_title": "Keine Agent-Tools konfiguriert",
-      "empty_description": "Fügen Sie einen MCP-Server hinzu oder aktivieren Sie integrierte Tools, damit Mole Agent Daten abfragen und Aufgaben ausführen kann.",
+      "empty_description": "Fügen Sie einen MCP-Server hinzu oder aktivieren Sie integrierte Tools, bevor Mole Agent Daten abfragen und Aufgaben ausführen kann.",
       "empty_filter_title": "Keine passenden Tools",
       "empty_filter_description": "Ändern Sie die Suche oder setzen Sie die Filter zurück und versuchen Sie es erneut.",
       "profile_restricted": "Dieses Tool ist aktiviert, aber nicht für das Standard-Agent-Profil freigegeben. Daher kann Mole Agent es nicht finden.",
@@ -1314,7 +1316,7 @@
         "none": "Keine Gruppierung",
         "all_tools": "Alle Tools",
         "builtin_description": "Tools, die vom MoleSignal-Server registriert und verwaltet werden",
-        "mcp_description": "Tools, die von MCP-Servern synchronisiert und ausdrücklich freigegeben werden"
+        "mcp_description": "Von MCP-Servern synchronisierte und explizit autorisierte Tools"
       },
       "domains": {
         "observability": {
@@ -1467,7 +1469,7 @@
         "no_parameters": "Dieses Tool erwartet keine Parameter.",
         "validate": "Parameter validieren",
         "execute": "Test ausführen",
-        "dry_run": "Dry Run ausführen",
+        "dry_run": "Testlauf",
         "result": "Testergebnis",
         "success": "Test erfolgreich",
         "failed": "Test fehlgeschlagen",

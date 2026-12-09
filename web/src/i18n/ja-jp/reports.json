@@ -149,7 +149,8 @@
     "toast_created": "カスタムテンプレートを作成しました",
     "toast_updated": "カスタムテンプレートを更新しました",
     "toast_deleted": "カスタムテンプレートを削除しました",
-    "confirm_delete": "「{{name}}」を削除しますか？このテンプレートから作成済みのレポートには影響しません。",
+    "confirm_delete": "すでに作成済みのレポートには影響しません。",
+    "confirm_delete_title": "テンプレート「{{name}}」を削除しますか？",
     "fields": {
       "name": "テンプレート名",
       "description": "説明",
@@ -284,7 +285,8 @@
     "recipient_exists": "その配信先はすでに登録されています"
   },
   "confirm": {
-    "delete": "「{{name}}」を削除しますか？既存の生成履歴はこのストレージから復元できません。"
+    "delete": "このストレージから生成履歴を復元することはできません。",
+    "delete_title": "スケジュール「{{name}}」を削除しますか？"
   },
   "run_as": {
     "label": "実行ユーザー",

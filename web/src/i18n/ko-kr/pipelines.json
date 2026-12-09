@@ -160,7 +160,6 @@
       "toast_created": "파이프라인을 만들었습니다"
     },
     "edit": {
-      "back": "뒤로",
       "history": "기록",
       "backfill": "백필",
       "delete": "삭제",

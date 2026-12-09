@@ -3,7 +3,7 @@
     "org_switcher": "Trocar de organização",
     "user_menu": "Menu do usuário",
     "command_palette": "Abrir paleta de comandos",
-    "toggle_theme": "Alternar tema",
+    "theme": "Tema: {{current}}",
     "workspace_settings": "Configurações do espaço de trabalho",
     "cycle_palette": "Alternar paleta de cores (atual: {{current}})",
     "select_palette": "Selecionar paleta de cores (atual: {{current}})",
@@ -79,7 +79,8 @@
   },
   "theme": {
     "dark": "Escuro",
-    "light": "Claro"
+    "light": "Claro",
+    "system": "Sistema"
   },
   "palette": {
     "default": "Padrão",

@@ -58,6 +58,7 @@
   },
   "breadcrumbs": {
     "back": "Zurück",
+    "back_to": "Zurück zu {{page}}",
     "label": "Navigationspfad",
     "dashboard_detail": "Dashboard-Details",
     "dashboard_edit": "Dashboard bearbeiten",

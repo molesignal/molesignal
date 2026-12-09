@@ -9,8 +9,8 @@
     "set_fullscreen": "NOC-Anzeige"
   },
   "list": {
-    "summary": "{{dashboards}} Dashboards · {{folders}} Ordner · aktualisiert: {{updated}}",
-    "summary_with_invalid": "{{dashboards}} Dashboards · {{folders}} Ordner · aktualisiert: {{updated}} · {{invalid}} nicht unterstützte Datensätze ignoriert",
+    "summary": "{{dashboardCount}} · {{folderCount}} · aktualisiert {{updated}}",
+    "summary_with_invalid": "{{dashboardCount}} · {{folderCount}} · aktualisiert {{updated}} · {{invalid}} nicht unterstützte Datensätze ignoriert",
     "default_folder": "Standard",
     "all_folders": "Alle",
     "search_placeholder": "Dashboards filtern…",
@@ -79,7 +79,12 @@
       "panels": "Panels",
       "owner": "Eigentümer",
       "updated": "Aktualisiert"
-    }
+    },
+    "dashboard_count_one": "{{count}} Dashboard",
+    "dashboard_count_other": "{{count}} Dashboards",
+    "folder_count_one": "{{count}} Ordner",
+    "folder_count_other": "{{count}} Ordner",
+    "search_label": "Dashboards filtern"
   },
   "relative": {
     "unknown": "-",

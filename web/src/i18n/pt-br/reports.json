@@ -149,7 +149,8 @@
     "toast_created": "Modelo personalizado criado",
     "toast_updated": "Modelo personalizado atualizado",
     "toast_deleted": "Modelo personalizado excluído",
-    "confirm_delete": "Excluir “{{name}}”? Os relatórios já criados com esse modelo não serão afetados.",
+    "confirm_delete": "Os relatórios já criados a partir dele não são afetados.",
+    "confirm_delete_title": "Excluir o modelo “{{name}}”?",
     "fields": {
       "name": "Nome do modelo",
       "description": "Descrição",
@@ -284,7 +285,8 @@
     "recipient_exists": "Esse destino de envio já existe"
   },
   "confirm": {
-    "delete": "Excluir “{{name}}”? O histórico de geração existente não pode ser restaurado a partir deste armazenamento."
+    "delete": "O histórico de gerações não pode ser restaurado deste armazenamento.",
+    "delete_title": "Excluir a programação “{{name}}”?"
   },
   "run_as": {
     "label": "Executado como",

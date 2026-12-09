@@ -149,7 +149,8 @@
     "toast_created": "Se creó la plantilla personalizada",
     "toast_updated": "Se actualizó la plantilla personalizada",
     "toast_deleted": "Se eliminó la plantilla personalizada",
-    "confirm_delete": "¿Eliminar «{{name}}»? Los informes ya creados a partir de esta plantilla no se verán afectados.",
+    "confirm_delete": "Los informes ya creados a partir de ella no se ven afectados.",
+    "confirm_delete_title": "¿Eliminar la plantilla “{{name}}”?",
     "fields": {
       "name": "Nombre de la plantilla",
       "description": "Descripción",
@@ -284,7 +285,8 @@
     "recipient_exists": "Ese destino de envío ya existe"
   },
   "confirm": {
-    "delete": "¿Eliminar «{{name}}»? El historial de generación existente no se puede restaurar desde este almacenamiento."
+    "delete": "Su historial de generación no se puede restaurar desde este almacenamiento.",
+    "delete_title": "¿Eliminar la programación “{{name}}”?"
   },
   "run_as": {
     "label": "Se ejecuta como",

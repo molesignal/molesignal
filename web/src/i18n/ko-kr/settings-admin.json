@@ -56,11 +56,7 @@
   },
   "general": {
     "title": "일반",
-    "subtitle": "현재 조직의 기본 정보, 고정 식별자 및 액세스 정책을 관리합니다.",
-    "organization_information": {
-      "title": "조직 정보",
-      "subtitle": "조직의 표시 이름과 변경할 수 없는 시스템 식별자를 관리합니다."
-    },
+    "subtitle": "조직의 이름, 식별자 및 접근 정책입니다.",
     "basic_information": {
       "title": "기본 정보",
       "subtitle": "MoleSignal에서 이 조직이 표시되는 방식을 설정합니다."

@@ -3,7 +3,7 @@
     "org_switcher": "切換組織",
     "user_menu": "使用者選單",
     "command_palette": "開啟命令面板",
-    "toggle_theme": "切換主題",
+    "theme": "主題：{{current}}",
     "workspace_settings": "工作區設定",
     "cycle_palette": "切換配色（目前：{{current}}）",
     "select_palette": "選擇配色（目前：{{current}}）",
@@ -78,7 +78,8 @@
   },
   "theme": {
     "dark": "深色",
-    "light": "淺色"
+    "light": "淺色",
+    "system": "跟隨系統"
   },
   "palette": {
     "default": "預設",

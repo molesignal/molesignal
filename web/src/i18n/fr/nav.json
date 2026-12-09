@@ -58,6 +58,7 @@
   },
   "breadcrumbs": {
     "back": "Retour",
+    "back_to": "Retour à {{page}}",
     "label": "Fil d’Ariane",
     "dashboard_detail": "Détails du tableau de bord",
     "dashboard_edit": "Modifier le tableau de bord",

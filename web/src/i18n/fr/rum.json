@@ -1383,7 +1383,7 @@
       "matched_errors": "Erreurs associées"
     },
     "kinds": {
-      "javascript_sourcemap": "Carte source JavaScript",
+      "javascript_sourcemap": "Source map JavaScript",
       "flutter_symbols": "Symboles Flutter",
       "android_mapping": "mapping.txt Android",
       "android_native_symbols": "Symboles natifs Android",

@@ -839,7 +839,7 @@
       "skills": "スキル"
     },
     "inbound_mcp": {
-      "title": "インバウンド MCP サーバー",
+      "title": "インバウンドMCPサーバー",
       "description": "外部 AI クライアントが、認証とポリシーによるアクセス制御が適用された MoleSignal の MCP エンドポイントを通じて、この組織を管理できるようにします。",
       "enabled": "有効",
       "endpoint": "エンドポイント",
@@ -1134,7 +1134,9 @@
       "set_default": "デフォルトに設定",
       "restore": "組み込みプロンプトに戻す",
       "delete": "削除",
-      "delete_confirm": "「{{name}}」を削除しますか？過去のメッセージには、使用時のプロンプトのバージョンが保持されます。",
+      "delete_confirm": "過去のメッセージは、使用時のプロンプトバージョンを保持します。",
+      "delete_confirm_title": "プロンプト「{{name}}」を削除しますか？",
+      "delete_action": "プロンプトを削除",
       "effective": "適用中",
       "version": "v{{version}}",
       "search_label": "プロンプトを検索",
@@ -1267,32 +1269,32 @@
     },
     "tools": {
       "title": "ツールと機能",
-      "description": "Mole Agentが呼び出せるツールとMCPサーバーを管理します。実行権限や承認ポリシーも設定できます。",
+      "description": "Mole Agentが呼び出せるツールとMCPサーバーを管理します。実行権限や承認ポリシーも含まれます。",
       "search_label": "ツールを検索",
       "search_placeholder": "ツール名、表示名、説明で検索…",
       "loading": "ツールを読み込んでいます…",
       "load_error": "ツール一覧を読み込めませんでした",
       "retry": "再読み込み",
       "empty_title": "エージェントツールが未設定",
-      "empty_description": "Mole Agent がデータのクエリやタスクの実行を行えるようにするには、MCP サーバーを追加するか、組み込みツールを有効にしてください。",
+      "empty_description": "Mole Agentがデータをクエリしてタスクを実行するには、MCPサーバーを追加するか、組み込みツールを有効にしてください。",
       "empty_filter_title": "一致するツールなし",
       "empty_filter_description": "検索条件を変更するか、フィルターをクリアして、もう一度お試しください。",
       "profile_restricted": "このツールは有効ですが、デフォルトのエージェントプロファイルに使用権限が付与されていないため、Mole Agent はこのツールを検出できません。",
       "summary": {
-        "mcp": "MCP サーバー",
+        "mcp": "MCPサーバー",
         "mcp_healthy": "接続済み: {{count}} 台",
         "mcp_unhealthy": "正常: {{healthy}} 台 · 異常: {{unhealthy}} 台"
       },
       "actions": {
         "configure_policy": "ツールポリシーの設定",
-        "add_mcp": "MCP サーバーの追加",
+        "add_mcp": "MCPサーバーを追加",
         "details": "詳細を表示",
         "test": "ツールをテスト",
         "calls": "呼び出し履歴を表示",
         "edit_policy": "ポリシーを編集",
         "dependencies": "依存関係を表示",
         "copy_definition": "ツール定義をコピー",
-        "view_mcp": "MCP サーバーを表示",
+        "view_mcp": "MCPサーバーを表示",
         "disable": "ツールを無効化",
         "enable": "ツールを有効化",
         "toggle": "{{name}} の有効・無効を切り替え",
@@ -1310,11 +1312,11 @@
       "grouping": {
         "label": "ツールのグループ化",
         "domain": "ドメイン別",
-        "mcp": "MCP サーバー別",
+        "mcp": "MCPサーバーでグループ化",
         "none": "グループ化なし",
         "all_tools": "すべてのツール",
         "builtin_description": "MoleSignal サーバーが登録・管理するツール",
-        "mcp_description": "MCP サーバーから同期され、明示的に使用を許可されたツール"
+        "mcp_description": "MCPサーバーから同期され、明示的に承認されたツール"
       },
       "domains": {
         "observability": {
@@ -1467,7 +1469,7 @@
         "no_parameters": "このツールにパラメーターはありません。",
         "validate": "パラメーターの検証",
         "execute": "テストを実行",
-        "dry_run": "ドライランを実行",
+        "dry_run": "ドライラン",
         "result": "テスト結果",
         "success": "テストに成功しました",
         "failed": "テストに失敗しました",
@@ -1501,9 +1503,9 @@
         }
       },
       "mcp": {
-        "title": "MCP サーバー",
+        "title": "MCPサーバー",
         "description": "接続先を制限した MCP 接続、認証情報、ネットワーク境界、同期済みのツールを管理します。",
-        "empty_title": "MCP サーバーがありません",
+        "empty_title": "MCPサーバーがありません",
         "empty_description": "サーバーを追加し、接続テストが成功したら、インポートするツールを選択します。",
         "tool_count": "ツール {{count}} 件",
         "test_connection": "接続テスト",
@@ -1511,7 +1513,7 @@
         "remove_drawer": {
           "title": "{{name}} を削除しますか？",
           "description": "サーバーを削除するには、そのツールをすべて無効にし、すべての依存関係を置き換える必要があります。",
-          "confirm": "MCP サーバーを削除",
+          "confirm": "MCPサーバーを削除",
           "safe": "有効なツールや使用中の依存関係は見つかりませんでした。",
           "blocked": "有効なツールが {{enabled}} 件、使用中の依存関係が {{dependencies}} 件残っています。",
           "tools_title": "インポート済みツールと依存関係",
@@ -1545,18 +1547,18 @@
           "unavailable": "利用不可"
         },
         "feedback": {
-          "created": "MCP サーバーを追加しました",
-          "updated": "MCP サーバーを更新しました",
-          "deleted": "MCP サーバーを削除しました",
+          "created": "MCPサーバーを追加しました",
+          "updated": "MCPサーバーを更新しました",
+          "deleted": "MCPサーバーを削除しました",
           "test_success": "接続に成功し、ツールが {{count}} 件見つかりました",
-          "test_failed": "MCP サーバーへの接続に失敗しました",
+          "test_failed": "MCPサーバーへの接続に失敗しました",
           "sync_success": "ツールを {{count}} 件同期しました",
           "enabled": "サーバーを有効にしました",
           "disabled": "サーバーを無効にしました"
         },
         "editor": {
-          "create_title": "MCP サーバーの追加",
-          "edit_title": "MCP サーバーの編集",
+          "create_title": "MCPサーバーを追加",
+          "edit_title": "MCPサーバーを編集",
           "description": "認証情報は書き込み専用で、保存時に暗号化されます。API や UI で取得することはできません。",
           "basic": "基本情報",
           "authentication": "認証",

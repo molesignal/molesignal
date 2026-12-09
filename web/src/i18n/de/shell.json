@@ -3,7 +3,7 @@
     "org_switcher": "Organisation wechseln",
     "user_menu": "Benutzermenü",
     "command_palette": "Befehlspalette öffnen",
-    "toggle_theme": "Design wechseln",
+    "theme": "Design: {{current}}",
     "workspace_settings": "Arbeitsbereichseinstellungen",
     "cycle_palette": "Zur nächsten Farbpalette wechseln (aktuell: {{current}})",
     "select_palette": "Farbpalette auswählen (aktuell: {{current}})",
@@ -78,7 +78,8 @@
   },
   "theme": {
     "dark": "Dunkel",
-    "light": "Hell"
+    "light": "Hell",
+    "system": "System"
   },
   "palette": {
     "default": "Standard",

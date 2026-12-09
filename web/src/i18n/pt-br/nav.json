@@ -58,6 +58,7 @@
   },
   "breadcrumbs": {
     "back": "Voltar",
+    "back_to": "Voltar para {{page}}",
     "label": "Trilha de navegação",
     "dashboard_detail": "Detalhes do dashboard",
     "dashboard_edit": "Editar dashboard",

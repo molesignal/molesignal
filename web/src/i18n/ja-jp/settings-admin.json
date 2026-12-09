@@ -56,11 +56,7 @@
   },
   "general": {
     "title": "一般",
-    "subtitle": "現在の組織の基本情報、固定識別子、アクセスポリシーを管理します。",
-    "organization_information": {
-      "title": "組織情報",
-      "subtitle": "組織の表示名と変更できないシステム識別子を管理します。"
-    },
+    "subtitle": "組織の名前、識別子、アクセスポリシー。",
     "basic_information": {
       "title": "基本情報",
       "subtitle": "MoleSignal での組織の表示を設定します。"

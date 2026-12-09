@@ -9,8 +9,8 @@
     "set_fullscreen": "NOC表示"
   },
   "list": {
-    "summary": "ダッシュボード {{dashboards}} 件 · フォルダー {{folders}} 件 · 更新: {{updated}}",
-    "summary_with_invalid": "ダッシュボード {{dashboards}} 件 · フォルダー {{folders}} 件 · 更新: {{updated}} · 未対応のレコード {{invalid}} 件を除外",
+    "summary": "{{dashboardCount}} · {{folderCount}} · {{updated}} 更新",
+    "summary_with_invalid": "{{dashboardCount}} · {{folderCount}} · {{updated}} 更新 · 未対応のレコード {{invalid}} 件を無視しました",
     "default_folder": "デフォルト",
     "all_folders": "すべて",
     "search_placeholder": "ダッシュボードを絞り込み…",
@@ -79,7 +79,12 @@
       "panels": "パネル",
       "owner": "オーナー",
       "updated": "更新日時"
-    }
+    },
+    "dashboard_count_one": "ダッシュボード {{count}} 件",
+    "dashboard_count_other": "ダッシュボード {{count}} 件",
+    "folder_count_one": "フォルダ {{count}} 件",
+    "folder_count_other": "フォルダ {{count}} 件",
+    "search_label": "ダッシュボードを絞り込む"
   },
   "relative": {
     "unknown": "-",

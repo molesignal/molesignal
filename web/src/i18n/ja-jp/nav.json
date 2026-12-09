@@ -58,6 +58,7 @@
   },
   "breadcrumbs": {
     "back": "戻る",
+    "back_to": "{{page}}に戻る",
     "label": "パンくずリスト",
     "dashboard_detail": "ダッシュボードの詳細",
     "dashboard_edit": "ダッシュボードの編集",

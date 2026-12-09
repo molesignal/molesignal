@@ -33,7 +33,7 @@
   },
   "users": {
     "title": "使用者",
-    "subtitle": "管理目前工作區的成員、角色與存取狀態。",
+    "subtitle": "能登入這個組織的每個人，以及他們的角色、登入方式和最近活動。",
     "invite": "邀請使用者",
     "invite_subtitle": "傳送邀請並為新成員指定初始角色。",
     "summary": "{{total}} 位使用者 · {{active}} 位活躍 · {{pending}} 位待審核",

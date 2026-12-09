@@ -855,7 +855,7 @@
       "skills": "Habilidades"
     },
     "inbound_mcp": {
-      "title": "Servidor MCP entrante",
+      "title": "Servidor MCP de entrada",
       "description": "Permite que los clientes de IA externos administren esta organización a través del endpoint MCP de MoleSignal, protegido por autenticación y sujeto a políticas.",
       "enabled": "Habilitado",
       "endpoint": "Endpoint",
@@ -875,7 +875,7 @@
         "title": "Credenciales",
         "description": "Usa un token de API personal, un token de API de una cuenta de servicio u OAuth 2.1. El servidor MCP entrante nunca devuelve tokens de API en texto plano.",
         "api_tokens": "Administrar tokens de API",
-        "service_accounts": "Administrar cuentas de servicio"
+        "service_accounts": "Gestionar cuentas de servicio"
       },
       "runtime": {
         "title": "Límites de ejecución por solicitud",
@@ -1150,7 +1150,9 @@
       "set_default": "Establecer como predeterminado",
       "restore": "Restaurar el prompt integrado",
       "delete": "Eliminar",
-      "delete_confirm": "¿Eliminar «{{name}}»? Los mensajes anteriores conservan la versión del prompt que se usó.",
+      "delete_confirm": "Los mensajes históricos conservan la versión del prompt que usaron.",
+      "delete_confirm_title": "¿Eliminar el prompt “{{name}}”?",
+      "delete_action": "Eliminar prompt",
       "effective": "En vigor",
       "version": "v{{version}}",
       "search_label": "Buscar prompts",
@@ -1287,14 +1289,14 @@
     },
     "tools": {
       "title": "Herramientas y capacidades",
-      "description": "Administra las herramientas y los servidores MCP que Mole Agent puede usar, así como los permisos de ejecución y las políticas de aprobación.",
+      "description": "Gestiona las herramientas y los servidores MCP que Mole Agent puede invocar, incluidos los permisos de ejecución y las políticas de aprobación.",
       "search_label": "Buscar herramientas",
       "search_placeholder": "Buscar por nombre de herramienta, nombre visible o descripción…",
       "loading": "Cargando herramientas…",
       "load_error": "No se pudo cargar la lista de herramientas",
       "retry": "Volver a cargar",
       "empty_title": "No hay herramientas del agente configuradas",
-      "empty_description": "Agrega un servidor MCP o habilita las herramientas integradas para que Mole Agent pueda consultar datos y realizar tareas.",
+      "empty_description": "Agrega un servidor MCP o habilita las herramientas integradas antes de que Mole Agent pueda consultar datos y realizar tareas.",
       "empty_filter_title": "No hay herramientas que coincidan",
       "empty_filter_description": "Cambia la búsqueda o borra los filtros y vuelve a intentarlo.",
       "profile_restricted": "Esta herramienta está habilitada, pero el perfil de agente predeterminado no tiene acceso a ella, por lo que Mole Agent no puede detectarla.",
@@ -1487,7 +1489,7 @@
         "no_parameters": "Esta herramienta no acepta parámetros.",
         "validate": "Validar parámetros",
         "execute": "Ejecutar prueba",
-        "dry_run": "Simular ejecución",
+        "dry_run": "Simulación",
         "result": "Resultado de la prueba",
         "success": "Prueba exitosa",
         "failed": "La prueba falló",
@@ -1569,7 +1571,7 @@
           "updated": "Servidor MCP actualizado",
           "deleted": "Servidor MCP eliminado",
           "test_success": "Conexión establecida; {{count}} herramientas detectadas",
-          "test_failed": "No se pudo conectar al servidor MCP",
+          "test_failed": "Falló la conexión con el servidor MCP",
           "sync_success": "{{count}} herramientas sincronizadas",
           "enabled": "Servidor habilitado",
           "disabled": "Servidor deshabilitado"
@@ -2063,7 +2065,7 @@
     "tool_limit": "Límite de llamadas a herramientas",
     "minutes": "{{count}} min",
     "calls": "{{count}} llamadas",
-    "manage_profile": "Administrar perfiles del agente"
+    "manage_profile": "Gestionar perfiles de agentes"
   },
   "composer_label": "Pregunta sobre incidentes, servicios o tareas operativas…",
   "composer_placeholder": "Pregunta sobre incidentes, servicios o tareas operativas… Escribe / para ver los comandos",

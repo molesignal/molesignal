@@ -1134,7 +1134,9 @@
       "set_default": "기본값으로 설정",
       "restore": "기본 제공 프롬프트 복원",
       "delete": "삭제",
-      "delete_confirm": "‘{{name}}’을(를) 삭제하시겠습니까? 이전 메시지에는 당시 사용한 프롬프트 버전이 유지됩니다.",
+      "delete_confirm": "기존 메시지는 사용 당시의 프롬프트 버전을 유지합니다.",
+      "delete_confirm_title": "프롬프트 “{{name}}”을(를) 삭제하시겠습니까?",
+      "delete_action": "프롬프트 삭제",
       "effective": "적용 중",
       "version": "v{{version}}",
       "search_label": "프롬프트 검색",
@@ -1267,14 +1269,14 @@
     },
     "tools": {
       "title": "도구 및 기능",
-      "description": "Mole Agent가 호출할 수 있는 도구와 MCP 서버를 관리하고, 실행 권한과 승인 정책을 설정합니다.",
+      "description": "Mole Agent가 호출할 수 있는 도구와 MCP 서버를 관리합니다. 실행 권한과 승인 정책도 포함됩니다.",
       "search_label": "도구 검색",
       "search_placeholder": "도구 이름, 표시 이름 또는 설명으로 검색…",
       "loading": "도구 로드 중…",
       "load_error": "도구 목록을 불러오지 못했습니다",
       "retry": "다시 불러오기",
       "empty_title": "설정된 에이전트 도구 없음",
-      "empty_description": "Mole Agent가 데이터를 쿼리하고 작업을 수행하려면 MCP 서버를 추가하거나 기본 제공 도구를 활성화해야 합니다.",
+      "empty_description": "Mole Agent가 데이터를 조회하고 작업을 수행하려면 먼저 MCP 서버를 추가하거나 기본 제공 도구를 활성화해야 합니다.",
       "empty_filter_title": "일치하는 도구 없음",
       "empty_filter_description": "검색어를 변경하거나 필터를 초기화한 후 다시 시도해 주세요.",
       "profile_restricted": "이 도구는 활성화되어 있지만 기본 에이전트 프로필에 사용 권한이 부여되지 않아 Mole Agent가 도구를 찾을 수 없습니다.",
@@ -1310,11 +1312,11 @@
       "grouping": {
         "label": "도구 그룹화",
         "domain": "도메인별 그룹화",
-        "mcp": "MCP 서버별 그룹화",
+        "mcp": "MCP 서버별로 그룹화",
         "none": "그룹화 없음",
         "all_tools": "모든 도구",
         "builtin_description": "MoleSignal 서버에서 등록하고 관리하는 도구",
-        "mcp_description": "MCP 서버에서 동기화되었으며 사용 권한이 명시적으로 부여된 도구"
+        "mcp_description": "MCP 서버에서 동기화되고 명시적으로 승인된 도구"
       },
       "domains": {
         "observability": {
@@ -1467,7 +1469,7 @@
         "no_parameters": "이 도구는 매개변수를 받지 않습니다.",
         "validate": "매개변수 유효성 검사",
         "execute": "테스트 실행",
-        "dry_run": "드라이런 실행",
+        "dry_run": "모의 실행",
         "result": "테스트 결과",
         "success": "테스트에 성공했습니다.",
         "failed": "테스트에 실패했습니다.",
@@ -1545,11 +1547,11 @@
           "unavailable": "사용할 수 없음"
         },
         "feedback": {
-          "created": "MCP 서버를 추가했습니다.",
-          "updated": "MCP 서버를 업데이트했습니다.",
-          "deleted": "MCP 서버를 제거했습니다.",
+          "created": "MCP 서버가 추가되었습니다",
+          "updated": "MCP 서버가 업데이트되었습니다",
+          "deleted": "MCP 서버가 제거되었습니다",
           "test_success": "연결에 성공했으며 도구 {{count}}개를 발견했습니다.",
-          "test_failed": "MCP 서버에 연결하지 못했습니다.",
+          "test_failed": "MCP 서버 연결에 실패했습니다",
           "sync_success": "도구 {{count}}개를 동기화했습니다.",
           "enabled": "서버를 활성화했습니다",
           "disabled": "서버를 비활성화했습니다"

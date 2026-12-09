@@ -58,6 +58,7 @@
   },
   "breadcrumbs": {
     "back": "뒤로",
+    "back_to": "{{page}}(으)로 돌아가기",
     "label": "탐색 경로",
     "dashboard_detail": "대시보드 세부 정보",
     "dashboard_edit": "대시보드 편집",

@@ -149,7 +149,8 @@
     "toast_created": "Modèle personnalisé créé",
     "toast_updated": "Modèle personnalisé mis à jour",
     "toast_deleted": "Modèle personnalisé supprimé",
-    "confirm_delete": "Supprimer « {{name}} » ? Les rapports déjà créés à partir de ce modèle ne seront pas affectés.",
+    "confirm_delete": "Les rapports déjà créés à partir de ce modèle ne sont pas affectés.",
+    "confirm_delete_title": "Supprimer le modèle « {{name}} » ?",
     "fields": {
       "name": "Nom du modèle",
       "description": "Description",
@@ -284,7 +285,8 @@
     "recipient_exists": "Cette destination d’envoi existe déjà"
   },
   "confirm": {
-    "delete": "Supprimer « {{name}} » ? L’historique de génération du rapport ne pourra pas être restauré depuis cet espace de stockage."
+    "delete": "Son historique de génération ne peut pas être restauré depuis ce stockage.",
+    "delete_title": "Supprimer la planification « {{name}} » ?"
   },
   "run_as": {
     "label": "Exécuté en tant que",

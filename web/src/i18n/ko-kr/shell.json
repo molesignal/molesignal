@@ -3,7 +3,7 @@
     "org_switcher": "조직 전환",
     "user_menu": "사용자 메뉴",
     "command_palette": "명령 팔레트 열기",
-    "toggle_theme": "테마 전환",
+    "theme": "테마: {{current}}",
     "workspace_settings": "워크스페이스 설정",
     "cycle_palette": "다음 색상 팔레트로 전환 (현재: {{current}})",
     "select_palette": "색상 팔레트 선택 (현재: {{current}})",
@@ -78,7 +78,8 @@
   },
   "theme": {
     "dark": "다크",
-    "light": "라이트"
+    "light": "라이트",
+    "system": "시스템"
   },
   "palette": {
     "default": "기본",

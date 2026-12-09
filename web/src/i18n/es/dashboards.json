@@ -9,8 +9,8 @@
     "set_fullscreen": "Vista NOC"
   },
   "list": {
-    "summary": "{{dashboards}} paneles · {{folders}} carpetas · última actualización: {{updated}}",
-    "summary_with_invalid": "{{dashboards}} paneles · {{folders}} carpetas · última actualización: {{updated}} · {{invalid}} registros no compatibles omitidos",
+    "summary": "{{dashboardCount}} · {{folderCount}} · actualizado {{updated}}",
+    "summary_with_invalid": "{{dashboardCount}} · {{folderCount}} · actualizado {{updated}} · {{invalid}} registros no compatibles ignorados",
     "default_folder": "Predeterminada",
     "all_folders": "Todas",
     "search_placeholder": "Filtrar paneles…",
@@ -80,7 +80,14 @@
       "panels": "Paneles",
       "owner": "Propietario",
       "updated": "Última actualización"
-    }
+    },
+    "dashboard_count_one": "{{count}} panel",
+    "dashboard_count_other": "{{count}} paneles",
+    "dashboard_count_many": "{{count}} paneles",
+    "folder_count_one": "{{count}} carpeta",
+    "folder_count_other": "{{count}} carpetas",
+    "folder_count_many": "{{count}} carpetas",
+    "search_label": "Filtrar paneles"
   },
   "relative": {
     "unknown": "-",

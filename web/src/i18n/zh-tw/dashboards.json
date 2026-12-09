@@ -9,8 +9,8 @@
     "set_fullscreen": "NOC 大螢幕"
   },
   "list": {
-    "summary": "{{dashboards}} 個儀表板 · {{folders}} 個資料夾 · 最近更新於 {{updated}}",
-    "summary_with_invalid": "{{dashboards}} 個儀表板 · {{folders}} 個資料夾 · 最近更新於 {{updated}} · 已略過 {{invalid}} 筆不支援的記錄",
+    "summary": "{{dashboardCount}} · {{folderCount}} · 最近更新於 {{updated}}",
+    "summary_with_invalid": "{{dashboardCount}} · {{folderCount}} · 最近更新於 {{updated}} · 已忽略 {{invalid}} 筆不支援的記錄",
     "default_folder": "預設",
     "all_folders": "全部",
     "search_placeholder": "篩選儀表板…",
@@ -79,7 +79,12 @@
       "panels": "面板",
       "owner": "負責人",
       "updated": "更新時間"
-    }
+    },
+    "dashboard_count_one": "{{count}} 個儀表板",
+    "dashboard_count_other": "{{count}} 個儀表板",
+    "folder_count_one": "{{count}} 個資料夾",
+    "folder_count_other": "{{count}} 個資料夾",
+    "search_label": "篩選儀表板"
   },
   "relative": {
     "unknown": "-",
@@ -153,7 +158,7 @@
     "link_copied": "已複製儀表板短連結",
     "link_copy_failed": "無法產生或複製儀表板短連結",
     "more": "更多操作",
-    "open_details": "查看詳細資料",
+    "open_details": "檢視詳細資料",
     "details_title": "儀表板詳細資料",
     "panel_details": "面板詳細資料",
     "panel_type": "視覺化類型：{{type}}",

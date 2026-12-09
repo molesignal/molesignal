@@ -9,8 +9,8 @@
     "set_fullscreen": "Affichage NOC"
   },
   "list": {
-    "summary": "{{dashboards}} tableaux de bord · {{folders}} dossiers · dernière mise à jour : {{updated}}",
-    "summary_with_invalid": "{{dashboards}} tableaux de bord · {{folders}} dossiers · dernière mise à jour : {{updated}} · {{invalid}} enregistrements non pris en charge ignorés",
+    "summary": "{{dashboardCount}} · {{folderCount}} · mis à jour {{updated}}",
+    "summary_with_invalid": "{{dashboardCount}} · {{folderCount}} · mis à jour {{updated}} · {{invalid}} enregistrements non pris en charge ignorés",
     "default_folder": "Par défaut",
     "all_folders": "Tous",
     "search_placeholder": "Filtrer les tableaux de bord…",
@@ -80,7 +80,14 @@
       "panels": "Panneaux",
       "owner": "Propriétaire",
       "updated": "Dernière mise à jour"
-    }
+    },
+    "dashboard_count_one": "{{count}} tableau de bord",
+    "dashboard_count_other": "{{count}} tableaux de bord",
+    "dashboard_count_many": "{{count}} de tableaux de bord",
+    "folder_count_one": "{{count}} dossier",
+    "folder_count_other": "{{count}} dossiers",
+    "folder_count_many": "{{count}} de dossiers",
+    "search_label": "Filtrer les tableaux de bord"
   },
   "relative": {
     "unknown": "-",
@@ -154,7 +161,7 @@
     "link_copied": "Lien court du tableau de bord copié",
     "link_copy_failed": "Impossible de créer ou de copier le lien court du tableau de bord",
     "more": "Plus d’actions",
-    "open_details": "Afficher les détails",
+    "open_details": "Voir les détails",
     "details_title": "Détails du tableau de bord",
     "panel_details": "Détails du panneau",
     "panel_type": "Visualisation : {{type}}",

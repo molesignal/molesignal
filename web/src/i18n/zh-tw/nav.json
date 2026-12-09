@@ -58,6 +58,7 @@
   },
   "breadcrumbs": {
     "back": "返回",
+    "back_to": "返回{{page}}",
     "label": "導覽路徑",
     "dashboard_detail": "儀表板詳細資料",
     "dashboard_edit": "編輯儀表板",

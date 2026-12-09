@@ -56,11 +56,7 @@
   },
   "general": {
     "title": "Allgemein",
-    "subtitle": "Verwalten Sie die Basisinformationen, dauerhaften Kennungen und Zugriffsrichtlinien der aktuellen Organisation.",
-    "organization_information": {
-      "title": "Organisationsinformationen",
-      "subtitle": "Verwalten Sie den Anzeigenamen und die unveränderlichen Systemkennungen der Organisation."
-    },
+    "subtitle": "Name, Kennungen und Zugriffsrichtlinien der Organisation.",
     "basic_information": {
       "title": "Basisinformationen",
       "subtitle": "Legen Sie fest, wie diese Organisation in MoleSignal angezeigt wird."

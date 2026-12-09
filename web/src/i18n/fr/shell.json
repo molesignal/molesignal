@@ -3,7 +3,7 @@
     "org_switcher": "Changer d’organisation",
     "user_menu": "Menu utilisateur",
     "command_palette": "Ouvrir la palette de commandes",
-    "toggle_theme": "Changer de thème",
+    "theme": "Thème : {{current}}",
     "workspace_settings": "Paramètres de l’espace de travail",
     "cycle_palette": "Passer à la palette de couleurs suivante (palette actuelle : {{current}})",
     "select_palette": "Choisir une palette de couleurs (palette actuelle : {{current}})",
@@ -79,7 +79,8 @@
   },
   "theme": {
     "dark": "Sombre",
-    "light": "Clair"
+    "light": "Clair",
+    "system": "Système"
   },
   "palette": {
     "default": "Par défaut",

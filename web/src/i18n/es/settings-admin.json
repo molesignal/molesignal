@@ -56,11 +56,7 @@
   },
   "general": {
     "title": "General",
-    "subtitle": "Administra la información básica, los identificadores permanentes y las políticas de acceso de la organización actual.",
-    "organization_information": {
-      "title": "Información de la organización",
-      "subtitle": "Administra el nombre visible de la organización y sus identificadores de sistema inmutables."
-    },
+    "subtitle": "El nombre, los identificadores y las políticas de acceso de la organización.",
     "basic_information": {
       "title": "Información básica",
       "subtitle": "Configura cómo se muestra esta organización en MoleSignal."

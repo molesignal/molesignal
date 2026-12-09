@@ -56,11 +56,7 @@
   },
   "general": {
     "title": "Geral",
-    "subtitle": "Gerencie as informações básicas, os identificadores estáveis e as políticas de acesso da organização atual.",
-    "organization_information": {
-      "title": "Informações da organização",
-      "subtitle": "Gerencie o nome de exibição e os identificadores imutáveis do sistema para a organização."
-    },
+    "subtitle": "O nome, os identificadores e as políticas de acesso da organização.",
     "basic_information": {
       "title": "Informações básicas",
       "subtitle": "Configure como esta organização aparece no MoleSignal."

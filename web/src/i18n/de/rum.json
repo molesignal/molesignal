@@ -1335,10 +1335,10 @@
       "matched_errors": "Zugeordnete Fehler"
     },
     "kinds": {
-      "javascript_sourcemap": "JavaScript Source Map",
+      "javascript_sourcemap": "JavaScript-Source-Map",
       "flutter_symbols": "Flutter-Symbole",
       "android_mapping": "Android mapping.txt",
-      "android_native_symbols": "Native Android-Symbole",
+      "android_native_symbols": "Android-Native-Symbole",
       "apple_dsym": "Apple dSYM"
     },
     "empty_title": "Keine Debug-Artefakte hochgeladen",

@@ -3,7 +3,7 @@
     "org_switcher": "組織の切り替え",
     "user_menu": "ユーザーメニュー",
     "command_palette": "コマンドパレットを開く",
-    "toggle_theme": "テーマの切り替え",
+    "theme": "テーマ: {{current}}",
     "workspace_settings": "ワークスペース設定",
     "cycle_palette": "次のカラーパレットに切り替え（現在：{{current}}）",
     "select_palette": "カラーパレットを選択（現在：{{current}}）",
@@ -78,7 +78,8 @@
   },
   "theme": {
     "dark": "ダーク",
-    "light": "ライト"
+    "light": "ライト",
+    "system": "システム"
   },
   "palette": {
     "default": "デフォルト",

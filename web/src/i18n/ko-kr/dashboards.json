@@ -9,8 +9,8 @@
     "set_fullscreen": "NOC 화면"
   },
   "list": {
-    "summary": "대시보드 {{dashboards}}개 · 폴더 {{folders}}개 · 업데이트: {{updated}}",
-    "summary_with_invalid": "대시보드 {{dashboards}}개 · 폴더 {{folders}}개 · 업데이트: {{updated}} · 지원되지 않는 레코드 {{invalid}}개 제외",
+    "summary": "{{dashboardCount}} · {{folderCount}} · {{updated}} 업데이트됨",
+    "summary_with_invalid": "{{dashboardCount}} · {{folderCount}} · {{updated}} 업데이트됨 · 지원되지 않는 레코드 {{invalid}}개 무시됨",
     "default_folder": "기본",
     "all_folders": "전체",
     "search_placeholder": "대시보드 필터링…",
@@ -79,7 +79,12 @@
       "panels": "패널",
       "owner": "소유자",
       "updated": "수정일"
-    }
+    },
+    "dashboard_count_one": "대시보드 {{count}}개",
+    "dashboard_count_other": "대시보드 {{count}}개",
+    "folder_count_one": "폴더 {{count}}개",
+    "folder_count_other": "폴더 {{count}}개",
+    "search_label": "대시보드 필터"
   },
   "relative": {
     "unknown": "-",
@@ -153,7 +158,7 @@
     "link_copied": "대시보드 단축 링크를 복사했습니다",
     "link_copy_failed": "대시보드 단축 링크를 생성하거나 복사하지 못했습니다",
     "more": "추가 작업",
-    "open_details": "세부 정보 보기",
+    "open_details": "자세히 보기",
     "details_title": "대시보드 세부 정보",
     "panel_details": "패널 세부 정보",
     "panel_type": "시각화: {{type}}",

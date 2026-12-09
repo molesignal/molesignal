@@ -160,7 +160,6 @@
       "toast_created": "パイプラインを作成しました"
     },
     "edit": {
-      "back": "戻る",
       "history": "履歴",
       "backfill": "バックフィル",
       "delete": "削除",

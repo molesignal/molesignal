@@ -149,7 +149,8 @@
     "toast_created": "已建立自訂範本",
     "toast_updated": "已更新自訂範本",
     "toast_deleted": "自訂範本已刪除",
-    "confirm_delete": "確定要刪除範本「{{name}}」嗎？使用此範本建立的既有報告不會受到影響。",
+    "confirm_delete": "使用此範本建立的既有報告不受影響。",
+    "confirm_delete_title": "刪除範本「{{name}}」？",
     "fields": {
       "name": "範本名稱",
       "description": "範本說明",
@@ -284,7 +285,8 @@
     "recipient_exists": "這個傳送目的地已存在"
   },
   "confirm": {
-    "delete": "確定要刪除「{{name}}」嗎？現有的報表產生記錄無法從目前的儲存空間還原。"
+    "delete": "其產生歷史無法從目前儲存中還原。",
+    "delete_title": "刪除計畫「{{name}}」？"
   },
   "run_as": {
     "label": "執行身分",

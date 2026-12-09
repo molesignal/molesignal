@@ -149,7 +149,8 @@
     "toast_created": "Benutzerdefinierte Vorlage erstellt",
     "toast_updated": "Benutzerdefinierte Vorlage aktualisiert",
     "toast_deleted": "Benutzerdefinierte Vorlage gelöscht",
-    "confirm_delete": "„{{name}}“ löschen? Berichte, die mit dieser Vorlage erstellt wurden, bleiben unverändert.",
+    "confirm_delete": "Bereits daraus erstellte Berichte sind nicht betroffen.",
+    "confirm_delete_title": "Vorlage „{{name}}“ löschen?",
     "fields": {
       "name": "Vorlagenname",
       "description": "Beschreibung",
@@ -284,7 +285,8 @@
     "recipient_exists": "Dieses Zustellziel ist bereits vorhanden"
   },
   "confirm": {
-    "delete": "„{{name}}“ löschen? Der bisherige Berichtsverlauf kann aus diesem Speicher nicht wiederhergestellt werden."
+    "delete": "Die Generierungshistorie kann aus diesem Speicher nicht wiederhergestellt werden.",
+    "delete_title": "Zeitplan „{{name}}“ löschen?"
   },
   "run_as": {
     "label": "Ausführen als",

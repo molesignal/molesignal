@@ -1150,7 +1150,9 @@
       "set_default": "Definir como padrão",
       "restore": "Restaurar prompt integrado",
       "delete": "Excluir",
-      "delete_confirm": "Excluir “{{name}}”? As mensagens do histórico mantêm a versão do prompt usada na época.",
+      "delete_confirm": "As mensagens históricas mantêm a versão do prompt que utilizaram.",
+      "delete_confirm_title": "Excluir o prompt “{{name}}”?",
+      "delete_action": "Excluir prompt",
       "effective": "Em vigor",
       "version": "v{{version}}",
       "search_label": "Buscar prompts",
@@ -1287,14 +1289,14 @@
     },
     "tools": {
       "title": "Ferramentas e recursos",
-      "description": "Gerencie as ferramentas e os servidores MCP que o Mole Agent pode acionar, além das permissões de execução e das políticas de aprovação.",
+      "description": "Gerencie as ferramentas e os servidores MCP que o Mole Agent pode chamar, incluindo permissões de execução e políticas de aprovação.",
       "search_label": "Buscar ferramentas",
       "search_placeholder": "Buscar por nome da ferramenta, nome de exibição ou descrição…",
       "loading": "Carregando ferramentas…",
       "load_error": "Não foi possível carregar a lista de ferramentas",
       "retry": "Recarregar",
       "empty_title": "Nenhuma ferramenta do agente configurada",
-      "empty_description": "Adicione um servidor MCP ou ative as ferramentas integradas para que o Mole Agent possa consultar dados e executar tarefas.",
+      "empty_description": "Adicione um servidor MCP ou habilite ferramentas integradas para que o Mole Agent possa consultar dados e executar tarefas.",
       "empty_filter_title": "Nenhuma ferramenta encontrada",
       "empty_filter_description": "Altere a busca ou limpe os filtros e tente novamente.",
       "profile_restricted": "Esta ferramenta está ativada, mas o perfil padrão do agente não tem permissão para usá-la. Por isso, o Mole Agent não consegue encontrá-la.",
@@ -1334,7 +1336,7 @@
         "none": "Sem agrupamento",
         "all_tools": "Todas as ferramentas",
         "builtin_description": "Ferramentas registradas e mantidas pelo servidor MoleSignal",
-        "mcp_description": "Ferramentas sincronizadas a partir de servidores MCP e autorizadas explicitamente"
+        "mcp_description": "Ferramentas sincronizadas de servidores MCP e explicitamente autorizadas"
       },
       "domains": {
         "observability": {
@@ -1487,7 +1489,7 @@
         "no_parameters": "Esta ferramenta não aceita parâmetros.",
         "validate": "Validar parâmetros",
         "execute": "Executar teste",
-        "dry_run": "Executar simulação",
+        "dry_run": "Simulação",
         "result": "Resultado do teste",
         "success": "Teste concluído com sucesso",
         "failed": "Falha no teste",
@@ -1615,7 +1617,7 @@
           "redirects_blocked": "A política de segurança do servidor sempre bloqueia redirecionamentos.",
           "timeout_ms": "Tempo limite da requisição (milissegundos)",
           "max_response_bytes": "Máximo de bytes na resposta",
-          "enabled": "Ativar servidor MCP",
+          "enabled": "Habilitar servidor MCP",
           "command": "Comando",
           "endpoint_sse_hint": "Fluxo de eventos do transporte SSE legado. O servidor informa o endereço para o qual as mensagens são enviadas, que deve estar na mesma origem.",
           "endpoint_sse_placeholder": "Por exemplo, https://mcp.example.com/sse"

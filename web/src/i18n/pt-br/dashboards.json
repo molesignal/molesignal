@@ -9,8 +9,8 @@
     "set_fullscreen": "Tela NOC"
   },
   "list": {
-    "summary": "{{dashboards}} dashboards · {{folders}} pastas · atualização: {{updated}}",
-    "summary_with_invalid": "{{dashboards}} dashboards · {{folders}} pastas · atualização: {{updated}} · {{invalid}} registros não compatíveis ignorados",
+    "summary": "{{dashboardCount}} · {{folderCount}} · atualizado em {{updated}}",
+    "summary_with_invalid": "{{dashboardCount}} · {{folderCount}} · atualizado em {{updated}} · {{invalid}} registros não suportados ignorados",
     "default_folder": "Padrão",
     "all_folders": "Todas",
     "search_placeholder": "Filtrar dashboards…",
@@ -80,7 +80,14 @@
       "panels": "Painéis",
       "owner": "Proprietário",
       "updated": "Última atualização"
-    }
+    },
+    "dashboard_count_one": "{{count}} painel",
+    "dashboard_count_other": "{{count}} painéis",
+    "dashboard_count_many": "{{count}} painéis",
+    "folder_count_one": "{{count}} pasta",
+    "folder_count_other": "{{count}} pastas",
+    "folder_count_many": "{{count}} pastas",
+    "search_label": "Filtrar painéis"
   },
   "relative": {
     "unknown": "-",

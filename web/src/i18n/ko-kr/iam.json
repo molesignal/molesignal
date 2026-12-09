@@ -33,7 +33,7 @@
   },
   "users": {
     "title": "사용자",
-    "subtitle": "현재 워크스페이스의 멤버, 역할 및 액세스 상태를 관리합니다.",
+    "subtitle": "이 조직에 로그인할 수 있는 모든 사용자와 각 사용자의 역할, 로그인 방법, 최근 활동을 보여줍니다.",
     "invite": "사용자 초대",
     "invite_subtitle": "초대를 보내고 새 멤버의 초기 역할을 지정합니다.",
     "summary": "사용자 {{total}}명 · 활성 {{active}}명 · 대기 중 {{pending}}명",
@@ -185,7 +185,7 @@
     "never_expires": "만료 없음",
     "application_principal": "애플리케이션",
     "status_active": "활성",
-    "status_revoked": "취소됨",
+    "status_revoked": "해지됨",
     "kinds": {
       "personal": "개인 API 토큰",
       "default_intake": "기본 데이터 수집 토큰",
