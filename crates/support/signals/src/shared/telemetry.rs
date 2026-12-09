@@ -31,6 +31,10 @@ use crate::shared::{
     self_telemetry::{SelfTelemetryHub, SelfTelemetryInit, SelfTelemetryLayer},
 };
 
+mod statement_fields;
+
+use statement_fields::CompactStatementFields;
+
 /// The subscriber is set up only once (shared by multiple roles in the same process).
 static SUBSCRIBER_INIT: OnceLock<Result<(), String>> = OnceLock::new();
 
@@ -222,6 +226,7 @@ impl LoggerBuilder {
                             .with(self_trace_layer)
                             .with(
                                 fmt::layer()
+                                    .fmt_fields(CompactStatementFields)
                                     .with_writer(writer)
                                     .with_thread_ids(false)
                                     .with_thread_names(true)
