@@ -6,7 +6,7 @@
 # that should ship a new agent; see .github/release/README.md.
 
 repository = "molesignal/molesignal-node-agent"
-ref = "dc5cc8e194be96887599da491d436cd55d122d49"
+ref = "8f2c83387a32d8ad0eb9cb4a47141e25285760f4"
 
 # Control protocol version the pinned agent speaks in Enroll and Hello
 # (docs/control-protocol.md in the agent repository). Quoted in the release notes.
