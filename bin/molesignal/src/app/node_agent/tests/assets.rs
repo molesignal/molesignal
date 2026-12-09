@@ -14,7 +14,7 @@ use kernel::{Error, Result, ids::Id, time::TimestampMicros};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 
-use super::{
+use super::super::{
     EVENTS_STREAM,
     alerts::{ALERTS, TEMPLATE_LABEL, made_by},
     indexes::{missing, recommend},
