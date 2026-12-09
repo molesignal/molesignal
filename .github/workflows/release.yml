@@ -16,6 +16,7 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
   PROBE_IMAGE_NAME: ${{ github.repository_owner }}/probe-agent
+  NODE_AGENT_IMAGE_NAME: ${{ github.repository_owner }}/molesignal-node-agent
   BUILD_ID: gha-${{ github.run_id }}-${{ github.run_attempt }}
   GIT_SHA: ${{ github.sha }}
 
@@ -27,6 +28,8 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       prerelease: ${{ endsWith(github.ref_name, '-alpha') }}
+      node_agent_repository: ${{ steps.node-agent-pin.outputs.repository }}
+      node_agent_ref: ${{ steps.node-agent-pin.outputs.ref }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -40,6 +43,9 @@ jobs:
           git fetch origin main
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
           echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
+      - name: read the pinned Node Agent source
+        id: node-agent-pin
+        run: python3 scripts/release/node_agent.py pin --github-output
 
   # 1. 前端只构建一次，后续质量门禁和两个原生架构编译复用同一份确定性产物。
   web-assets:
@@ -326,10 +332,130 @@ jobs:
           path: target/${{ matrix.target }}/release/probe-agent
           if-no-files-found: error
 
+  # 3b. Node Agent: its own repository at the commit pinned in .github/release/node-agent.toml,
+  # built natively per architecture by the agent's Dockerfile (AlmaLinux 8 builder, glibc 2.28
+  # floor) and versioned as this release. The archive is checked before the image is pushed;
+  # the image goes up by digest only, and the docker job tags both digests once every build
+  # has passed.
+  node-agent:
+    name: Node Agent (${{ matrix.arch }})
+    needs: release-version
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            platform: linux/amd64
+            os: ubuntu-26.04
+          - arch: aarch64
+            platform: linux/arm64
+            os: ubuntu-24.04-arm
+    env:
+      AGENT_SOURCE: .node-agent
+      AGENT_RAW: .node-agent-dist
+    steps:
+      - uses: actions/checkout@v6
+
+      # The agent repository is public: no token is needed to read it.
+      - name: check out the pinned Node Agent source
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ needs.release-version.outputs.node_agent_repository }}
+          ref: ${{ needs.release-version.outputs.node_agent_ref }}
+          path: ${{ env.AGENT_SOURCE }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: check the source against the release contract
+        run: |
+          git -C "$AGENT_SOURCE" merge-base --is-ancestor HEAD origin/main
+          python3 scripts/release/node_agent.py contract "$AGENT_SOURCE"
+          echo "SOURCE_DATE_EPOCH=$(git -C "$AGENT_SOURCE" log -1 --format=%ct)" >> "$GITHUB_ENV"
+
+      - name: set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: build the release archive
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ env.AGENT_SOURCE }}
+          file: ${{ env.AGENT_SOURCE }}/deploy/docker/Dockerfile
+          target: artifact
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            PRODUCT_VERSION=${{ needs.release-version.outputs.version }}
+            SOURCE_DATE_EPOCH=${{ env.SOURCE_DATE_EPOCH }}
+            GIT_COMMIT=${{ needs.release-version.outputs.node_agent_ref }}
+            GIT_DIRTY=no
+          outputs: type=local,dest=${{ env.AGENT_RAW }}
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=node-agent-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=node-agent-${{ matrix.arch }}
+
+      - name: check and collect the archive and its SBOM
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: python3 scripts/release/node_agent.py collect --tag "$GITHUB_REF_NAME" --arch "$ARCH" --raw "$AGENT_RAW" --out dist
+
+      - name: upload release files
+        uses: actions/upload-artifact@v7
+        with:
+          name: node-agent-${{ matrix.arch }}-${{ github.ref_name }}
+          path: dist/*
+          if-no-files-found: error
+
+      - name: log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The build stage is cached from the archive build above; only the runtime stage is new.
+      - name: build and push the image by digest
+        id: image
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ env.AGENT_SOURCE }}
+          file: ${{ env.AGENT_SOURCE }}/deploy/docker/Dockerfile
+          target: runtime
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            PRODUCT_VERSION=${{ needs.release-version.outputs.version }}
+            VERSION=${{ needs.release-version.outputs.version }}
+            SOURCE_DATE_EPOCH=${{ env.SOURCE_DATE_EPOCH }}
+            GIT_COMMIT=${{ needs.release-version.outputs.node_agent_ref }}
+            GIT_DIRTY=no
+          labels: |
+            io.molesignal.build-id=${{ env.BUILD_ID }}
+          outputs: type=image,name=${{ env.REGISTRY }}/${{ env.NODE_AGENT_IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha,scope=node-agent-${{ matrix.arch }}
+
+      - name: record the image digest
+        env:
+          ARCH: ${{ matrix.arch }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          mkdir -p .node-agent-digests
+          printf '%s\n' "$DIGEST" > ".node-agent-digests/${ARCH}"
+
+      - name: upload the image digest
+        uses: actions/upload-artifact@v7
+        with:
+          name: node-agent-digest-${{ matrix.arch }}-${{ github.run_id }}
+          path: .node-agent-digests/*
+          if-no-files-found: error
+          retention-days: 1
+
   # 4. Docker 多平台镜像：把 step 3 的原生 release 二进制分别封装进两个镜像。
   docker:
     name: Docker Images
-    needs: [release-version, build]
+    needs: [release-version, build, node-agent]
     runs-on: ubuntu-26.04
     timeout-minutes: 90
     steps:
@@ -434,10 +560,48 @@ jobs:
           cache-from: type=gha,scope=probe-agent
           cache-to: type=gha,mode=max,scope=probe-agent
 
-  # 5. GitHub Release：cliff 生成 changelog + 上传所有 target 的 tar.gz。
+      - name: download Node Agent image digests
+        uses: actions/download-artifact@v8
+        with:
+          pattern: node-agent-digest-*-${{ github.run_id }}
+          path: .node-agent-digests
+          merge-multiple: true
+
+      - name: extract Node Agent metadata
+        id: node-agent-meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.NODE_AGENT_IMAGE_NAME }}
+          flavor: |
+            latest=false
+          tags: |
+            type=raw,value=build-${{ env.BUILD_ID }}
+            type=sha,format=long,prefix=sha-
+            type=match,pattern=v(.*),group=1
+            type=raw,value=latest,enable=${{ needs.release-version.outputs.prerelease == 'false' }}
+
+      # Both architectures were pushed by digest in the node-agent job; this names them.
+      - name: tag the Node Agent multi-arch image
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.NODE_AGENT_IMAGE_NAME }}
+          TAGS: ${{ steps.node-agent-meta.outputs.tags }}
+          VERSION: ${{ needs.release-version.outputs.version }}
+        run: |
+          args=()
+          while IFS= read -r tag; do
+            [ -n "$tag" ] && args+=(--tag "$tag")
+          done <<< "$TAGS"
+          for arch in x86_64 aarch64; do
+            args+=("${IMAGE}@$(cat ".node-agent-digests/${arch}")")
+          done
+          docker buildx imagetools create "${args[@]}"
+          docker buildx imagetools inspect "${IMAGE}:${VERSION}"
+
+  # 5. GitHub Release: cliff writes the changelog; every archive, the Node Agent SBOMs and one
+  # SHA256SUMS over all of them are uploaded.
   release:
     name: GitHub Release
-    needs: [release-version, build, docker]
+    needs: [release-version, build, node-agent, docker]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
@@ -457,50 +621,18 @@ jobs:
           OUTPUT: CHANGELOG.md
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: append download and image information to changelog
-        env:
-          VERSIONED_TAG: ${{ needs.release-version.outputs.version }}
-          PRERELEASE: ${{ needs.release-version.outputs.prerelease }}
+      # What ships, downloads, images and the Node Agent compatibility matrix, rendered from
+      # .github/release/notes.md.
+      - name: append artifacts and compatibility to changelog
         run: |
-          cat >> CHANGELOG.md << EOF
-
-          ---
-
-          ### Artifact identity
-
-          | Field | Value |
-          |-------|-------|
-          | Build ID | \`${BUILD_ID}\` |
-          | Git SHA | \`${GITHUB_SHA}\` |
-
-          ### Linux downloads
-
-          | Archive | CPU requirement |
-          |---------|-----------------|
-          | \`molesignal-${GITHUB_REF_NAME}-x86_64-linux.tar.gz\` | x86-64-v3 or newer |
-          | \`molesignal-${GITHUB_REF_NAME}-aarch64-linux.tar.gz\` | ARM64 with AES, SHA2, CRC and LSE |
-          | \`probe-agent-${GITHUB_REF_NAME}-x86_64-linux.tar.gz\` | x86-64-v3 or newer |
-          | \`probe-agent-${GITHUB_REF_NAME}-aarch64-linux.tar.gz\` | ARM64 with AES, SHA2, CRC and LSE |
-
-          ### Docker
-
-          \`\`\`bash
-          # Pull the image (multi-arch: linux/amd64, linux/arm64)
-          docker pull ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${VERSIONED_TAG}
-          docker pull ${{ env.REGISTRY }}/${{ env.PROBE_IMAGE_NAME }}:${VERSIONED_TAG}
-          \`\`\`
-
-          | Artifact | Tag | Image |
-          |----------|-----|-------|
-          | Server | \`${VERSIONED_TAG}\` | \`${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${VERSIONED_TAG}\` |
-          | Probe Agent | \`${VERSIONED_TAG}\` | \`${{ env.REGISTRY }}/${{ env.PROBE_IMAGE_NAME }}:${VERSIONED_TAG}\` |
-          EOF
-          if [[ "$PRERELEASE" == "false" ]]; then
-            cat >> CHANGELOG.md << EOF
-          | Server | \`latest\` | \`${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest\` |
-          | Probe Agent | \`latest\` | \`${{ env.REGISTRY }}/${{ env.PROBE_IMAGE_NAME }}:latest\` |
-          EOF
-          fi
+          python3 scripts/release/notes.py \
+            --tag "$GITHUB_REF_NAME" \
+            --build-id "$BUILD_ID" \
+            --git-sha "$GITHUB_SHA" \
+            --registry "$REGISTRY" \
+            --server-image "$IMAGE_NAME" \
+            --probe-image "$PROBE_IMAGE_NAME" \
+            --node-agent-image "$NODE_AGENT_IMAGE_NAME" >> CHANGELOG.md
 
       # 放在正文最后，紧贴 GitHub 根据 @mention 渲染的 Contributors 区块。
       - name: append compare link to changelog
@@ -518,6 +650,10 @@ jobs:
           pattern: '*-${{ github.ref_name }}'
           merge-multiple: true
 
+      # Exactly the expected files (scripts/release/assets.py), then SHA256SUMS over them.
+      - name: check release files and write SHA256SUMS
+        run: python3 scripts/release/assets.py verify --tag "$GITHUB_REF_NAME" --dir artifacts
+
       - name: create release
         uses: softprops/action-gh-release@v3
         with:
@@ -525,4 +661,7 @@ jobs:
           prerelease: ${{ needs.release-version.outputs.prerelease }}
           fail_on_unmatched_files: true
           body_path: CHANGELOG.md
-          files: artifacts/*.tar.gz
+          files: |
+            artifacts/*.tar.gz
+            artifacts/*.cdx.json
+            artifacts/SHA256SUMS

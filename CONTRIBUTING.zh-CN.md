@@ -117,6 +117,7 @@ pnpm -C web dev          # vite dev server
 
 PR 默认合入 `main`，从 `main` 使用 `vX.Y.Z.N` 四段产品版本标签发布。
 发布流程在二进制和 Docker 镜像构建成功后创建 GitHub Release。
+一个标签同时发布 Server（内嵌 Web UI）、Probe Agent 和 Node Agent，见 [`.github/release/README.md`](.github/release/README.md)。
 镜像保留不可变的版本、构建标签，并提供统一的 `latest` 标签。
 更新检查比较已发布 GitHub Release 的版本号，不过滤历史预发布。
 
