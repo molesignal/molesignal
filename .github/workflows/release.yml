@@ -441,14 +441,14 @@ jobs:
           ARCH: ${{ matrix.arch }}
           DIGEST: ${{ steps.image.outputs.digest }}
         run: |
-          mkdir -p .node-agent-digests
-          printf '%s\n' "$DIGEST" > ".node-agent-digests/${ARCH}"
+          mkdir -p node-agent-digests
+          printf '%s\n' "$DIGEST" > "node-agent-digests/${ARCH}"
 
       - name: upload the image digest
         uses: actions/upload-artifact@v7
         with:
           name: node-agent-digest-${{ matrix.arch }}-${{ github.run_id }}
-          path: .node-agent-digests/*
+          path: node-agent-digests/*
           if-no-files-found: error
           retention-days: 1
 
@@ -564,7 +564,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           pattern: node-agent-digest-*-${{ github.run_id }}
-          path: .node-agent-digests
+          path: node-agent-digests
           merge-multiple: true
 
       - name: extract Node Agent metadata
@@ -592,7 +592,7 @@ jobs:
             [ -n "$tag" ] && args+=(--tag "$tag")
           done <<< "$TAGS"
           for arch in x86_64 aarch64; do
-            args+=("${IMAGE}@$(cat ".node-agent-digests/${arch}")")
+            args+=("${IMAGE}@$(cat "node-agent-digests/${arch}")")
           done
           docker buildx imagetools create "${args[@]}"
           docker buildx imagetools inspect "${IMAGE}:${VERSION}"
