@@ -1408,15 +1408,19 @@ fn histogram_quantile_p95() {
     };
     let out = apply_histogram_quantile(0.95, inner);
     assert_eq!(out.items.len(), 1);
-    // q=0.95 → 95.0 cumulative，落在 (1.0 → +Inf) 之间 → 返回 +Inf bucket 的 le
-    assert!(out.items[0].1.is_infinite());
+
+    // The rank 95 is past the last finite bucket: Prometheus answers that bucket's upper bound.
+    assert_eq!(out.items[0].1, 1.0);
 }
 
 #[test]
 fn histogram_quantile_interpolates_inside_bucket() {
-    // 单一 group，le buckets 累计 [10, 60]
     let inner = InstantVector {
-        items: vec![(ls(&[("le", "1.0")]), 10.0), (ls(&[("le", "2.0")]), 60.0)],
+        items: vec![
+            (ls(&[("le", "1.0")]), 10.0),
+            (ls(&[("le", "2.0")]), 60.0),
+            (ls(&[("le", "+Inf")]), 60.0),
+        ],
     };
     let out = apply_histogram_quantile(0.5, inner); // target = 30
     // prev=(1.0, 10), cur=(2.0, 60)，span=50，frac=(30-10)/50=0.4 → 1.0 + 0.4*(2.0-1.0)=1.4
@@ -1424,6 +1428,66 @@ fn histogram_quantile_interpolates_inside_bucket() {
         (out.items[0].1 - 1.4).abs() < 1e-9,
         "got {}",
         out.items[0].1
+    );
+}
+
+#[test]
+fn histogram_quantile_rank_a_hair_past_the_last_finite_bucket_is_its_bound() {
+    // Bucket rates from a benchmark instant: 0.95 * 11980 = 11381, and the le="0.1" rate came out
+    // as 11380.999999999998. Prometheus answers 0.1; interpolating into +Inf answered +Inf.
+    let inner = InstantVector {
+        items: vec![
+            (ls(&[("le", "0.005")]), 1198.0),
+            (ls(&[("le", "0.01")]), 2995.0),
+            (ls(&[("le", "0.025")]), 5990.0),
+            (ls(&[("le", "0.05")]), 8984.999999999998),
+            (ls(&[("le", "0.1")]), 11380.999999999998),
+            (ls(&[("le", "+Inf")]), 11980.0),
+        ],
+    };
+
+    let out = apply_histogram_quantile(0.95, inner);
+    assert_eq!(out.items.len(), 1);
+    assert_eq!(out.items[0].1, 0.1);
+}
+
+#[test]
+fn histogram_quantile_follows_prometheus_edge_rules() {
+    let quantile = |q: f64, buckets: &[(&str, f64)]| {
+        let items = buckets
+            .iter()
+            .map(|(le, count)| (ls(&[("le", le)]), *count))
+            .collect();
+
+        apply_histogram_quantile(q, InstantVector { items }).items[0].1
+    };
+
+    let buckets = [("1", 10.0), ("2", 20.0), ("+Inf", 20.0)];
+    assert_eq!(quantile(-0.1, &buckets), f64::NEG_INFINITY);
+    assert_eq!(quantile(1.1, &buckets), f64::INFINITY);
+    assert!(quantile(f64::NAN, &buckets).is_nan());
+
+    // No +Inf bucket, a single bucket, or no observations: NaN.
+    assert!(quantile(0.5, &[("1", 10.0), ("2", 20.0)]).is_nan());
+    assert!(quantile(0.5, &[("+Inf", 20.0)]).is_nan());
+    assert!(quantile(0.5, &[("1", 0.0), ("+Inf", 0.0)]).is_nan());
+
+    // Buckets with the same le add up: le=1 holds 10, so the median is the bound 1.
+    assert_eq!(
+        quantile(0.5, &[("1", 4.0), ("1.0", 6.0), ("+Inf", 20.0)]),
+        1.0
+    );
+
+    // A decrease is removed: le=2 counts as 10, so the rank 15 falls past it.
+    assert_eq!(
+        quantile(0.75, &[("1", 10.0), ("2", 8.0), ("+Inf", 20.0)]),
+        2.0
+    );
+
+    // A first bucket with a non-positive bound answers that bound.
+    assert_eq!(
+        quantile(0.25, &[("-1", 10.0), ("1", 20.0), ("+Inf", 20.0)]),
+        -1.0
     );
 }
 

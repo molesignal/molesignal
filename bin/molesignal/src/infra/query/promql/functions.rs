@@ -250,13 +250,17 @@ pub(super) fn samples_to_range_vector(series: Vec<Series>, steps: Steps) -> Rang
     RangeVector { points }
 }
 
-/// `histogram_quantile(q, sum by(le)(rate(metric_bucket[5m])))`：
-/// 输入要求是按 `le` 标签分桶的 cumulative bucket。算法：
-/// 1. 按除 `le` 外的标签集分组；
-/// 2. 每组内按 le 升序，找到第一个 `cumulative_count >= q * total` 的桶；
-/// 3. 在该桶与前一桶之间线性插值。
+/// `histogram_quantile(q, sum by(le)(rate(metric_bucket[5m])))` over classic buckets, the way
+/// Prometheus computes it (`bucketQuantile`):
+///
+/// - each group is the input labels without `le`; buckets with the same `le` are added together;
+/// - a group with fewer than two buckets, without a `+Inf` bucket, or with no observations is NaN;
+/// - counts are made monotonic, and differences within a relative 1e-12 are treated as float
+///   noise rather than as a step;
+/// - a rank past the last finite bucket answers that bucket's upper bound, never `+Inf`;
+/// - inside a bucket the value is interpolated linearly, from 0 for the first bucket when its
+///   upper bound is positive.
 pub fn apply_histogram_quantile(q: f64, inner: InstantVector) -> InstantVector {
-    // group key = labels without "le"
     let mut grouped: HashMap<LabelSet, Vec<(f64, f64)>> = HashMap::new();
 
     for (mut labels, value) in inner.items {
@@ -272,40 +276,116 @@ pub fn apply_histogram_quantile(q: f64, inner: InstantVector) -> InstantVector {
         grouped.entry(labels).or_default().push((le, value));
     }
 
-    let items: Vec<(LabelSet, f64)> = grouped
+    let items = grouped
         .into_iter()
-        .filter_map(|(labels, mut buckets)| {
-            buckets.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-            let total = buckets.last()?.1;
-
-            if total <= 0.0 {
-                return Some((labels, f64::NAN));
-            }
-
-            let target = q * total;
-            let mut prev = (0.0f64, 0.0f64);
-
-            for &(le, cum) in &buckets {
-                if cum >= target {
-                    // 线性插值（与 Prometheus 默认行为接近）
-                    let span = cum - prev.1;
-
-                    if span <= 0.0 {
-                        return Some((labels, le));
-                    }
-
-                    let frac = (target - prev.1) / span;
-                    return Some((labels, prev.0 + frac * (le - prev.0)));
-                }
-
-                prev = (le, cum);
-            }
-
-            buckets.last().map(|(le, _)| (labels.clone(), *le))
-        })
+        .map(|(labels, buckets)| (labels, bucket_quantile(q, buckets)))
         .collect();
 
     InstantVector { items }
+}
+
+/// Relative difference below which two bucket counts are the same count (Prometheus'
+/// `smallDeltaTolerance`).
+const BUCKET_COUNT_TOLERANCE: f64 = 1e-12;
+
+/// One group's quantile; `buckets` are `(le, cumulative count)` in any order.
+fn bucket_quantile(q: f64, mut buckets: Vec<(f64, f64)>) -> f64 {
+    if q.is_nan() {
+        return f64::NAN;
+    }
+
+    if q < 0.0 {
+        return f64::NEG_INFINITY;
+    }
+
+    if q > 1.0 {
+        return f64::INFINITY;
+    }
+
+    buckets.sort_by(|a, b| a.0.total_cmp(&b.0));
+    buckets.dedup_by(|later, kept| {
+        let same = later.0 == kept.0;
+
+        if same {
+            kept.1 += later.1;
+        }
+
+        same
+    });
+
+    let Some(&(last_le, observations)) = buckets.last() else {
+        return f64::NAN;
+    };
+
+    if last_le != f64::INFINITY || buckets.len() < 2 {
+        return f64::NAN;
+    }
+
+    ensure_monotonic_counts(&mut buckets);
+
+    if observations == 0.0 || observations.is_nan() {
+        return f64::NAN;
+    }
+
+    let rank = q * observations;
+    let finite = buckets.len() - 1;
+    let b = buckets[..finite]
+        .iter()
+        .position(|&(_, count)| count >= rank)
+        .unwrap_or(finite);
+
+    if b == finite {
+        return buckets[finite - 1].0;
+    }
+
+    if b == 0 && buckets[0].0 <= 0.0 {
+        return buckets[0].0;
+    }
+
+    let (bucket_end, count) = buckets[b];
+    let (bucket_start, below) = if b > 0 { buckets[b - 1] } else { (0.0, 0.0) };
+
+    bucket_start + (bucket_end - bucket_start) * ((rank - below) / (count - below))
+}
+
+/// Removes decreases from cumulative counts and folds float noise into the previous count, both
+/// without moving the reference count forward.
+fn ensure_monotonic_counts(buckets: &mut [(f64, f64)]) {
+    let Some(&(_, mut prev)) = buckets.first() else {
+        return;
+    };
+
+    for bucket in buckets.iter_mut().skip(1) {
+        let current = bucket.1;
+
+        if current == prev {
+            continue;
+        }
+
+        if almost_equal(prev, current, BUCKET_COUNT_TOLERANCE) || current < prev {
+            bucket.1 = prev;
+            continue;
+        }
+
+        prev = current;
+    }
+}
+
+/// Whether `a` and `b` differ by less than `epsilon` relative to their size (Prometheus'
+/// `almost.Equal`).
+fn almost_equal(a: f64, b: f64, epsilon: f64) -> bool {
+    if a == b {
+        return true;
+    }
+
+    let abs_sum = a.abs() + b.abs();
+    let diff = (a - b).abs();
+
+    if a == 0.0 || b == 0.0 || abs_sum < f64::MIN_POSITIVE {
+        return diff < epsilon * f64::MIN_POSITIVE;
+    }
+
+    diff / abs_sum.min(f64::MAX) < epsilon
 }
 
 /// `histogram_fraction(lower, upper, v)`：classic bucket 直方图中，估算落在
