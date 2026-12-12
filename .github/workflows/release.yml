@@ -158,6 +158,8 @@ jobs:
     # 影响产物。
     container:
       image: rust:1.96-bullseye
+      # Privileged only so the swap step below can call swapon.
+      options: --privileged
     # Cold builds include ThinLTO for the server and probe; 60 minutes is insufficient.
     timeout-minutes: 120
     strategy:
@@ -185,6 +187,28 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
+
+      # The molesignal lib is one codegen unit under ThinLTO; its rustc outgrew the 16 GiB
+      # of the arm64 runner and was killed. Swap keeps the build settings, and so the binary,
+      # unchanged. The file sits in RUNNER_TEMP, a host ext4 mount (the container's own root
+      # is overlayfs, which swapon refuses), and leaves 40 GiB of that disk for the target.
+      - name: add swap for the server build
+        run: |
+          swapfile="${RUNNER_TEMP}/release-swapfile"
+          free -h
+          df -h "$RUNNER_TEMP"
+          avail_gib=$(( $(df --output=avail -k "$RUNNER_TEMP" | tail -1) / 1048576 ))
+          swap_gib=$(( avail_gib - 40 ))
+          if [ "$swap_gib" -gt 16 ]; then swap_gib=16; fi
+          if [ "$swap_gib" -lt 4 ]; then
+            echo "Only ${avail_gib} GiB free: building without extra swap"
+            exit 0
+          fi
+          fallocate -l "${swap_gib}G" "$swapfile"
+          chmod 600 "$swapfile"
+          mkswap "$swapfile"
+          swapon "$swapfile"
+          free -h
 
       - uses: actions/download-artifact@v8
         with:
