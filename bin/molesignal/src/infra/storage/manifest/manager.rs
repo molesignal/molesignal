@@ -12,6 +12,7 @@ use super::{
     minute_counts::{self, minute_counts_key},
 };
 
+mod reindex;
 mod seal;
 mod upgrade;
 use domain::{
@@ -68,8 +69,9 @@ impl PartitionManifestManager {
 
     /// Seal cold partitions, fold late overlays into the next generation, and apply retention.
     /// `default_retention_days` is how long a stream without a retention of its own is kept.
-    /// Sealed segments indexed before `index_changed_at`, when the stream's indexes last changed,
-    /// are indexed again under its current settings.
+    /// Segments indexed before `index_changed_at`, when the stream's indexes last changed, are
+    /// indexed again under its current settings: sealed ones with the next manifest generation,
+    /// active ones in place.
     pub async fn maintain_stream(
         &self,
         stream: &StreamDefinition,
@@ -188,6 +190,18 @@ impl PartitionManifestManager {
         switched += self
             .upgrade_indexes(stream, scope, dataset, &untouched, index_changed_at)
             .await;
+
+        let reindexed = self
+            .reindex_active(stream, scope, dataset, &untouched, index_changed_at)
+            .await;
+
+        if reindexed > 0 {
+            tracing::info!(
+                dataset_id = %dataset.id,
+                reindexed,
+                "active segments indexed again under the stream's current settings"
+            );
+        }
 
         Ok(switched)
     }

@@ -20,8 +20,8 @@ use domain::{
         CatalogInvariant, ColumnStats, CommitFlush, DataSegment, DatasetSelection, DatasetTypeId,
         FileCatalog, FlushProvenance, ObjectChecksum, OrganizationScope, OrphanedStreams,
         Partition, PartitionManifestPointer, PhysicalDatasetId, PublishDatasetTransform,
-        PublishPartitionManifest, ReplaceSegments, SegmentId, SegmentState, SequenceRange,
-        StoredObject, TombstoneSegments, UpdateArtifact, WalSequence, WalStreamRow,
+        PublishPartitionManifest, ReplaceSegmentIndexes, ReplaceSegments, SegmentId, SegmentState,
+        SequenceRange, StoredObject, TombstoneSegments, UpdateArtifact, WalSequence, WalStreamRow,
         WalWriterRegistry, WriterEpoch, WriterNodeId, builtin_registry, is_stale_writer_epoch,
         type_id,
     },
@@ -1225,4 +1225,148 @@ async fn finished_work_is_cleaned_up_after_the_history_window() {
 /// What a dataset takeover round asks for: every orphaned stream but trace candidate logs.
 fn datasets() -> OrphanedStreams {
     OrphanedStreams::Except(molesignal::app::trace::durable::candidate_log_type())
+}
+
+/// 活跃段按新的索引设置原地重建：统计改写、版本递增，旧归档 tombstone 并入 GC，新归档挂上；
+/// 没有归档的段可以加上一个，也可以去掉；不是从段的主文件建的归档被拒绝，段不再活跃时冲突。
+#[tokio::test]
+async fn active_segment_indexes_are_replaced_in_place() {
+    if skip_unless_enabled() {
+        eprintln!("skipped (set MS_RUN_IT=1 to enable)");
+        return;
+    }
+
+    let h = harness().await;
+    open_stream(&h, "node-a", 1).await;
+
+    let mut segments = Vec::new();
+
+    for (hour, start, end, with_index) in [(1, 1, 10, true), (2, 11, 20, false)] {
+        let flush = provenance("node-a", 1, start, end);
+        let segment = segment(&h, &flush, hour, with_index);
+
+        h.catalog
+            .commit_flush(
+                &h.scope,
+                CommitFlush {
+                    dataset_id: h.dataset_id.clone(),
+                    publisher_epoch: flush.writer_epoch,
+                    provenance: flush,
+                    segments: vec![segment.clone()],
+                },
+            )
+            .await
+            .expect("commit flush");
+
+        segments.push(segment);
+    }
+
+    let [indexed, bare] = <[DataSegment; 2]>::try_from(segments).expect("two segments");
+
+    let rebuilt = |segment: &DataSegment| {
+        let mut archive = pending_tantivy(&h, &segment.partition, &segment.id, &segment.primary.id);
+        archive.state = ArtifactState::Ready;
+        archive.object.size_bytes = 640;
+        archive.object.checksum = ObjectChecksum::from_string("b3:rebuilt");
+        archive
+    };
+
+    let replace = |segment: &DataSegment, indexed_at: i64, archive: Option<Artifact>| {
+        h.catalog.replace_segment_indexes(
+            &h.scope,
+            ReplaceSegmentIndexes {
+                dataset_id: h.dataset_id.clone(),
+                segment_id: segment.id.clone(),
+                column_stats: ColumnStats {
+                    indexed_at_micros: Some(indexed_at),
+                    ..ColumnStats::default()
+                },
+                archive,
+                gc_not_before_micros: TimestampMicros::now().0 + HOUR_MICROS,
+            },
+        )
+    };
+
+    let live = |id: SegmentId| {
+        let h = &h;
+
+        async move {
+            snapshot_segments(h)
+                .await
+                .into_iter()
+                .find(|segment| segment.id == id)
+                .expect("live segment")
+        }
+    };
+
+    let archive_ids = |segment: &DataSegment| {
+        segment
+            .auxiliaries
+            .iter()
+            .map(|artifact| artifact.id.clone())
+            .collect::<Vec<_>>()
+    };
+
+    // A segment's pending archive gives way to the rebuilt one.
+    let first = rebuilt(&indexed);
+    let version = replace(&indexed, 100, Some(first.clone()))
+        .await
+        .expect("replace a pending archive");
+    assert_eq!(version, 3);
+
+    let after = live(indexed.id.clone()).await;
+    assert_eq!(after.column_stats.indexed_at_micros, Some(100));
+    assert_eq!(archive_ids(&after), vec![first.id.clone()]);
+    assert_eq!(
+        gc_queue_keys(&h).await,
+        BTreeSet::from([indexed.auxiliaries[0].object.key.as_str().to_owned()])
+    );
+
+    // A segment without an archive gets one, and loses it again when its stream needs none.
+    let added = rebuilt(&bare);
+    replace(&bare, 100, Some(added.clone()))
+        .await
+        .expect("add an archive");
+    assert_eq!(
+        archive_ids(&live(bare.id.clone()).await),
+        vec![added.id.clone()]
+    );
+
+    let version = replace(&bare, 200, None).await.expect("drop the archive");
+    assert_eq!(version, 5);
+
+    let after = live(bare.id.clone()).await;
+    assert!(after.auxiliaries.is_empty());
+    assert_eq!(after.column_stats.indexed_at_micros, Some(200));
+    assert!(gc_queue_keys(&h).await.contains(added.object.key.as_str()));
+
+    // An archive of another segment's file is refused, and nothing changes.
+    let mut foreign = rebuilt(&bare);
+    foreign.source_artifact_id = Some(indexed.primary.id.clone());
+
+    let refused = replace(&bare, 300, Some(foreign)).await;
+    assert!(
+        matches!(refused, Err(kernel::Error::InvalidArgument(_))),
+        "{refused:?}"
+    );
+    assert_eq!(
+        live(bare.id.clone()).await.column_stats.indexed_at_micros,
+        Some(200)
+    );
+
+    // Once retention retired the segment, its indexes are no longer replaced.
+    h.catalog
+        .tombstone_segments(
+            &h.scope,
+            TombstoneSegments {
+                dataset_id: h.dataset_id.clone(),
+                segment_ids: vec![bare.id.clone()],
+                gc_not_before_micros: TimestampMicros::now().0,
+            },
+        )
+        .await
+        .expect("tombstone");
+
+    let late = replace(&bare, 400, Some(rebuilt(&bare))).await;
+    assert!(matches!(late, Err(kernel::Error::Conflict(_))), "{late:?}");
 }

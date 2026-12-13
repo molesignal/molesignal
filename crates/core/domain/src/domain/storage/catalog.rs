@@ -22,7 +22,7 @@ use super::{
         WriterEpoch, WriterNodeId,
     },
     manifest::{CatalogObject, PartitionManifestPointer, PublishPartitionManifest},
-    segment::{DataSegment, Partition},
+    segment::{ColumnStats, DataSegment, Partition},
     wal::FlushProvenance,
 };
 
@@ -193,6 +193,23 @@ pub struct UpdateArtifact {
     pub segment_id: SegmentId,
     pub artifact_id: ArtifactId,
     pub update: ArtifactUpdate,
+}
+
+/// The indexes of an active segment rebuilt under its stream's current index settings: its column
+/// statistics, and its Tantivy archive. Applied in one transaction and only while the segment is
+/// still active; otherwise it conflicts, and whoever built `archive` deletes it.
+#[derive(Debug, Clone)]
+pub struct ReplaceSegmentIndexes {
+    pub dataset_id: PhysicalDatasetId,
+    pub segment_id: SegmentId,
+    /// The statistics rebuilt from the segment's primary file, with the time they were built.
+    pub column_stats: ColumnStats,
+    /// The rebuilt archive, ready and built from the segment's primary file. The segment's live
+    /// Tantivy index, if it has one, is tombstoned and queued for GC either way: without a new
+    /// archive the segment is left without one.
+    pub archive: Option<Artifact>,
+    /// The earliest time the replaced archive may be deleted.
+    pub gc_not_before_micros: i64,
 }
 
 /// retention / 显式删除：只改 Catalog 状态并入 GC 队列，不直接删对象。
@@ -380,6 +397,18 @@ pub trait FileCatalog: Send + Sync {
         _limit: u32,
     ) -> Result<Vec<IndexRebuildTask>> {
         Ok(Vec::new())
+    }
+
+    /// Replaces the statistics and the archive of an active segment, see [`ReplaceSegmentIndexes`].
+    /// Returns the new catalog_version.
+    async fn replace_segment_indexes(
+        &self,
+        _scope: &OrganizationScope,
+        _command: ReplaceSegmentIndexes,
+    ) -> Result<u64> {
+        Err(kernel::Error::unavailable(
+            "segment index replacement is not supported by this FileCatalog",
+        ))
     }
 
     /// Atomically switch the active manifest generation and seal/tombstone its input rows.

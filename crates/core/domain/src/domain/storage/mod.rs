@@ -27,8 +27,8 @@ pub use catalog::{
     ArtifactUpdate, CatalogCleanup, CatalogInvariant, CatalogInvariantIssue, CatalogSnapshot,
     CommitFlush, DatasetSelection, DatasetSnapshot, DatasetTransformResult, FileCatalog,
     FlushCommitResult, GcQueueEntry, GcReason, IndexRebuildTask, OrganizationScope,
-    PublishDatasetTransform, ReplaceSegments, TombstoneSegments, UpdateArtifact, WalCheckpointView,
-    is_stale_writer_epoch, stale_writer_epoch,
+    PublishDatasetTransform, ReplaceSegmentIndexes, ReplaceSegments, TombstoneSegments,
+    UpdateArtifact, WalCheckpointView, is_stale_writer_epoch, stale_writer_epoch,
 };
 pub use dataset::{
     DatasetState, IndexPolicy, PartitionGranularity, PartitionPolicy, PhysicalDataset,

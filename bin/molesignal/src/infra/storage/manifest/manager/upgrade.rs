@@ -5,9 +5,10 @@
 //! changed since. A sealed segment is never merged again, so its index is rebuilt and published
 //! with the next generation of its partition's manifest, in the transaction that swaps the index
 //! rows. A segment indexed before the stream's indexes last changed gets everything rebuilt from
-//! its file: its archive, its statistics and its filters in the partition's filter object. The
-//! indexes of active segments are rebuilt by [`crate::infra::storage::index_rebuild`]; an active
-//! segment indexed under old settings is rebuilt here once it is sealed.
+//! its file: its archive, its statistics and its filters in the partition's filter object. Missing
+//! indexes and older formats of active segments are rebuilt by
+//! [`crate::infra::storage::index_rebuild`], and active segments indexed under old settings by
+//! [`super::reindex`].
 
 use std::collections::HashMap;
 

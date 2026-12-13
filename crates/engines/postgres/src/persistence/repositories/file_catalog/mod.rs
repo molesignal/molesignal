@@ -14,8 +14,8 @@ use domain::storage::{
     ArtifactId, CatalogCleanup, CatalogInvariantIssue, CatalogObject, CatalogSnapshot, CommitFlush,
     DatasetSelection, DatasetTransformResult, FileCatalog, FlushCommitResult, GcQueueEntry,
     IndexRebuildTask, ObjectKey, OrganizationScope, PhysicalDataset, PhysicalDatasetId,
-    PhysicalDatasetSpec, PublishDatasetTransform, PublishPartitionManifest, ReplaceSegments,
-    TombstoneSegments, UpdateArtifact, WalCheckpointView,
+    PhysicalDatasetSpec, PublishDatasetTransform, PublishPartitionManifest, ReplaceSegmentIndexes,
+    ReplaceSegments, TombstoneSegments, UpdateArtifact, WalCheckpointView,
 };
 use kernel::{Result, ids::Id};
 use sqlx::PgPool;
@@ -27,6 +27,7 @@ mod cleanup;
 mod datasets;
 mod flush;
 mod gc;
+mod indexes;
 mod intake_usage;
 mod maintenance;
 mod manifest;
@@ -112,6 +113,14 @@ impl FileCatalog for PgFileCatalog {
         command: UpdateArtifact,
     ) -> Result<()> {
         artifact::update_artifact(&self.pool, scope, command).await
+    }
+
+    async fn replace_segment_indexes(
+        &self,
+        scope: &OrganizationScope,
+        command: ReplaceSegmentIndexes,
+    ) -> Result<u64> {
+        indexes::replace_segment_indexes(&self.pool, scope, command).await
     }
 
     async fn tombstone_segments(
