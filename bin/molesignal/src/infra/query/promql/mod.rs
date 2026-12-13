@@ -127,9 +127,10 @@ use types::{RangePoint, RangeVector};
 /// 回看的窗口。
 const STALENESS_LOOKBACK_US: i64 = 5 * 60 * 1_000_000;
 
-/// 单个 selector 一次扫描可物化的样本数上限（约 160 MB 的 `(ts, value)` 对）。
-/// 超过即报错提示收窄窗口 / 加 matcher，避免无界内存与超时。
-const MAX_MATRIX_SAMPLES: usize = 10_000_000;
+/// The most samples one selector materializes in a scan, Prometheus' default `query.max-samples`
+/// (about 800 MB of `(ts, value)` pairs). Past it the query fails and asks for a narrower window
+/// or more matchers, instead of growing memory and time without bound.
+const MAX_MATRIX_SAMPLES: usize = 50_000_000;
 
 fn collect_derived_label_dependencies(
     expression: &Expr,
