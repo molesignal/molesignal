@@ -25,7 +25,7 @@
 //! The body is parsed once by simd-json into a tape, whose strings point into the body: no value is
 //! copied until it is appended to its column.
 
-mod data;
+pub(super) mod data;
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -54,7 +54,7 @@ use simd_json::{
 use super::json_text::{int_len, string_len, to_json, value_len};
 use crate::app::intake::usage::{SERVICE_FIELDS, ServiceTally};
 
-const TIMESTAMP_FIELD: &str = "_timestamp";
+pub(super) const TIMESTAMP_FIELD: &str = "_timestamp";
 
 /// What else decoding does besides building columns.
 #[derive(Default)]

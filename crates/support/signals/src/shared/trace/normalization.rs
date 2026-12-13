@@ -16,7 +16,7 @@ use domain::{
     intake::RawEvent,
     stream::{FieldDef, FieldType, Schema, StreamIndexType},
 };
-use kernel::{Error, Result, time::TimestampMicros};
+use kernel::{Error, Result};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -26,6 +26,10 @@ use super::summary::{
     TRACE_SUMMARY_DURATION_NS_FIELD, TRACE_SUMMARY_ERROR_COUNT_FIELD, TRACE_SUMMARY_MARKER_FIELD,
     TRACE_SUMMARY_SPAN_COUNT_FIELD, TRACE_SUMMARY_START_NS_FIELD,
 };
+
+mod row;
+
+pub use row::{Cell, Nested, SpanRow};
 
 pub const SEMCONV_VERSION: &str = "1.43.0";
 pub const CANONICAL_SPAN_SCHEMA_VERSION: u16 = 1;
@@ -240,8 +244,15 @@ impl CanonicalSpan {
     /// Stable content digest, used to tell an identical retry from a conflict for
     /// `(org_id, trace_id, span_id)`.
     pub fn content_digest(&self) -> [u8; 32] {
-        let bytes = serde_json::to_vec(self).unwrap_or_default();
-        *blake3::hash(&bytes).as_bytes()
+        // The JSON goes straight into the hasher: the same digest as hashing it whole, without
+        // building it in memory first.
+        let mut hasher = blake3::Hasher::new();
+
+        if serde_json::to_writer(&mut hasher, self).is_err() {
+            return *blake3::hash(&[]).as_bytes();
+        }
+
+        *hasher.finalize().as_bytes()
     }
 
     /// Reads only the stable canonical fields written by [`Self::into_raw_event`]. Used so that
@@ -359,131 +370,6 @@ impl CanonicalSpan {
                 .and_then(Value::as_bool)
                 .unwrap_or_default(),
         })
-    }
-
-    /// The storage contract keeps the full nested structure and also copies commonly used
-    /// standard dimensions into top-level columns, staying compatible with existing trace
-    /// queries, the Tantivy exact index, and the service graph.
-    pub fn into_raw_event(self) -> RawEvent {
-        let mut fields = Map::new();
-        fields.insert("trace_id".into(), Value::String(self.trace_id));
-        fields.insert("span_id".into(), Value::String(self.span_id));
-
-        if let Some(parent_span_id) = self.parent_span_id {
-            fields.insert("parent_span_id".into(), Value::String(parent_span_id));
-        }
-
-        fields.insert("trace_flags".into(), Value::from(self.trace_flags));
-        fields.insert("trace_state".into(), Value::String(self.trace_state));
-        fields.insert("name".into(), Value::String(self.name));
-        fields.insert("kind".into(), Value::from(self.kind));
-
-        fields.insert(
-            "start_time_unix_nano".into(),
-            Value::from(self.start_time_unix_nano),
-        );
-
-        fields.insert(
-            "end_time_unix_nano".into(),
-            Value::from(self.end_time_unix_nano),
-        );
-
-        fields.insert("duration_ns".into(), Value::from(self.duration_ns));
-        fields.insert("status_code".into(), Value::String(self.status_code));
-
-        if let Some(status_message) = self.status_message {
-            fields.insert("status_message".into(), Value::String(status_message));
-        }
-
-        for (key, value) in &self.resource.attributes {
-            fields.insert(key.clone(), value.clone());
-        }
-
-        for (key, value) in &self.attributes {
-            fields.insert(key.clone(), value.clone());
-        }
-
-        fields
-            .entry("service.name")
-            .or_insert_with(|| Value::String("unknown_service".into()));
-
-        let effective_service = effective_service_name(
-            fields.get("service.name").and_then(Value::as_str),
-            fields.get("service.namespace").and_then(Value::as_str),
-            fields
-                .get("molesignal.execution.role")
-                .and_then(Value::as_str),
-        );
-
-        fields.insert("service.name".into(), Value::String(effective_service));
-
-        fields.insert(
-            "resource".into(),
-            serde_json::to_value(&self.resource).unwrap_or(Value::Null),
-        );
-
-        fields.insert(
-            "scope".into(),
-            serde_json::to_value(&self.scope).unwrap_or(Value::Null),
-        );
-
-        fields.insert(
-            "attributes".into(),
-            serde_json::to_value(&self.attributes).unwrap_or(Value::Null),
-        );
-
-        fields.insert(
-            "events".into(),
-            serde_json::to_value(&self.events).unwrap_or(Value::Null),
-        );
-
-        fields.insert(
-            "links".into(),
-            serde_json::to_value(&self.links).unwrap_or(Value::Null),
-        );
-
-        fields.insert(
-            "dropped_attributes_count".into(),
-            Value::from(self.dropped_attributes_count),
-        );
-
-        fields.insert(
-            "dropped_events_count".into(),
-            Value::from(self.dropped_events_count),
-        );
-
-        fields.insert(
-            "dropped_links_count".into(),
-            Value::from(self.dropped_links_count),
-        );
-
-        fields.insert("schema_version".into(), Value::from(self.schema_version));
-
-        fields.insert(
-            "semantic_conventions_version".into(),
-            Value::String(self.semantic_conventions_version),
-        );
-
-        fields.insert(
-            "sampling_reason".into(),
-            serde_json::to_value(self.sampling_reason).unwrap_or(Value::Null),
-        );
-
-        fields.insert("partial".into(), Value::Bool(self.partial));
-
-        fields.insert(
-            "partial_reasons".into(),
-            serde_json::to_value(self.partial_reasons).unwrap_or(Value::Null),
-        );
-
-        fields.insert("late".into(), Value::Bool(self.late));
-        fields.insert("duplicate".into(), Value::Bool(self.duplicate));
-        fields.insert("conflict".into(), Value::Bool(self.conflict));
-
-        RawEvent {
-            timestamp: TimestampMicros((self.start_time_unix_nano / 1_000) as i64),
-            fields,
-        }
     }
 }
 
@@ -976,7 +862,10 @@ fn validate_value(value: &Value, max_string_bytes: usize) -> Result<()> {
     Ok(())
 }
 
-fn validate_map(map: &Map<String, Value>, max_string_bytes: usize) -> Result<()> {
+fn validate_map<'a>(
+    map: impl IntoIterator<Item = (&'a String, &'a Value)>,
+    max_string_bytes: usize,
+) -> Result<()> {
     for (key, value) in map {
         if forbidden_key(key) {
             return Err(Error::invalid(format!(
@@ -1024,8 +913,7 @@ pub fn validate_sink_invariants(span: &CanonicalSpan, limits: TraceLimits) -> Re
         &span.scope.attributes,
         &span.attributes,
     ] {
-        let fields: Map<String, Value> = attributes.clone().into_iter().collect();
-        validate_map(&fields, limits.max_string_bytes)?;
+        validate_map(attributes, limits.max_string_bytes)?;
     }
 
     for event in &span.events {
@@ -1035,13 +923,11 @@ pub fn validate_sink_invariants(span: &CanonicalSpan, limits: TraceLimits) -> Re
             ));
         }
 
-        let fields: Map<String, Value> = event.attributes.clone().into_iter().collect();
-        validate_map(&fields, limits.max_string_bytes)?;
+        validate_map(&event.attributes, limits.max_string_bytes)?;
     }
 
     for link in &span.links {
-        let fields: Map<String, Value> = link.attributes.clone().into_iter().collect();
-        validate_map(&fields, limits.max_string_bytes)?;
+        validate_map(&link.attributes, limits.max_string_bytes)?;
     }
 
     for text in [

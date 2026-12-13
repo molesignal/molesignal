@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! The columnar intake path for native log writes.
+//! The columnar intake paths: native log writes, and the spans a tenant's traces keep (see
+//! [`spans`]).
 //!
 //! The row path turns a request body into a map per event and then checks, extends the schema,
 //! measures, serializes and converts it field by field: a profile of the benchmark's intake put
@@ -17,6 +18,7 @@
 mod decode;
 mod json_text;
 mod service;
+mod spans;
 
 use arrow::array::RecordBatch;
 use async_trait::async_trait;

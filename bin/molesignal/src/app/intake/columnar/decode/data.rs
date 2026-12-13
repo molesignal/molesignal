@@ -22,7 +22,7 @@ use simd_json::{
 use super::super::json_text::write_value;
 
 /// One column's values as they are appended.
-pub(super) enum Data {
+pub(in crate::app::intake::columnar) enum Data {
     Bool(BooleanBuilder),
     Int64(Int64Builder),
     Float64(Float64Builder),
@@ -33,7 +33,7 @@ pub(super) enum Data {
 }
 
 impl Data {
-    pub(super) fn new(field_type: FieldType, encrypted: bool) -> Self {
+    pub(in crate::app::intake::columnar) fn new(field_type: FieldType, encrypted: bool) -> Self {
         if encrypted {
             return Self::Text(StringBuilder::new());
         }
@@ -47,7 +47,7 @@ impl Data {
         }
     }
 
-    pub(super) fn data_type(&self) -> DataType {
+    pub(in crate::app::intake::columnar) fn data_type(&self) -> DataType {
         match self {
             Self::Bool(_) => DataType::Boolean,
             Self::Int64(_) => DataType::Int64,
@@ -57,7 +57,7 @@ impl Data {
         }
     }
 
-    pub(super) fn append_nulls(&mut self, rows: usize) {
+    pub(in crate::app::intake::columnar) fn append_nulls(&mut self, rows: usize) {
         match self {
             Self::Bool(builder) => builder.append_nulls(rows),
             Self::Int64(builder) => builder.append_nulls(rows),
@@ -68,7 +68,7 @@ impl Data {
     }
 
     /// An Int64 column as Float64, its values so far converted; any other column is left as it is.
-    pub(super) fn widen(&mut self) {
+    pub(in crate::app::intake::columnar) fn widen(&mut self) {
         if let Self::Int64(builder) = self {
             let integers = builder.finish();
             let mut floats = Float64Builder::with_capacity(integers.len());
@@ -81,9 +81,31 @@ impl Data {
         }
     }
 
-    pub(super) fn append_text(&mut self, text: &str) {
+    pub(in crate::app::intake::columnar) fn append_text(&mut self, text: &str) {
         if let Self::Text(builder) = self {
             builder.append_value(text);
+        }
+    }
+
+    pub(in crate::app::intake::columnar) fn append_bool(&mut self, value: bool) {
+        if let Self::Bool(builder) = self {
+            builder.append_value(value);
+        }
+    }
+
+    /// An integer, into an Int64 or Timestamp column; a Float64 column takes it as a float.
+    pub(in crate::app::intake::columnar) fn append_i64(&mut self, value: i64) {
+        match self {
+            Self::Int64(builder) => builder.append_value(value),
+            Self::Timestamp(builder) => builder.append_value(value),
+            Self::Float64(builder) => builder.append_value(value as f64),
+            _ => {}
+        }
+    }
+
+    pub(in crate::app::intake::columnar) fn append_f64(&mut self, value: f64) {
+        if let Self::Float64(builder) = self {
+            builder.append_value(value);
         }
     }
 
@@ -116,7 +138,7 @@ impl Data {
         }
     }
 
-    pub(super) fn finish(self) -> ArrayRef {
+    pub(in crate::app::intake::columnar) fn finish(self) -> ArrayRef {
         match self {
             Self::Bool(mut builder) => Arc::new(builder.finish()),
             Self::Int64(mut builder) => Arc::new(builder.finish()),
@@ -127,7 +149,7 @@ impl Data {
     }
 }
 
-pub(super) fn timestamp_type() -> DataType {
+pub(in crate::app::intake::columnar) fn timestamp_type() -> DataType {
     DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into()))
 }
 

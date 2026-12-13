@@ -21,7 +21,9 @@ use domain::{
 };
 use kernel::{ids::Id, time::TimestampMicros};
 use parking_lot::Mutex;
-use signals::{self_telemetry::with_suppression, tail_sampling::DecidedTrace};
+use signals::{
+    self_telemetry::with_suppression, tail_sampling::DecidedTrace, trace_normalization::SpanRow,
+};
 
 use super::{TraceSink, processing, summary};
 use crate::app::intake::IntakeService;
@@ -44,14 +46,6 @@ struct Rows {
     events: Vec<RawEvent>,
 }
 
-/// One stream's share of a batch: the traces it came from, their spans and summary rows.
-#[derive(Default)]
-struct Group {
-    traces: Vec<usize>,
-    spans: Vec<RawEvent>,
-    summaries: Vec<RawEvent>,
-}
-
 impl SelfIntakeTraceSink {
     pub fn new(intake: Arc<IntakeService>, system_org_id: Id, stores_own_traces: bool) -> Self {
         Self {
@@ -62,14 +56,12 @@ impl SelfIntakeTraceSink {
         }
     }
 
-    async fn groups(
-        &self,
-        traces: &[DecidedTrace],
-    ) -> Result<BTreeMap<(String, String, bool), Group>, String> {
-        let mut groups: BTreeMap<(String, String, bool), Group> = BTreeMap::new();
+    /// The batch's traces by the stream they are written to: positions in the batch.
+    fn groups(&self, traces: &[DecidedTrace]) -> BTreeMap<(String, String, bool), Vec<usize>> {
+        let mut groups: BTreeMap<(String, String, bool), Vec<usize>> = BTreeMap::new();
 
         for (index, trace) in traces.iter().enumerate() {
-            let (org_id, stream, internal) = match &trace.stream {
+            let key = match &trace.stream {
                 Some(stream) => (trace.org_id.clone(), stream.clone(), false),
                 None => (
                     self.system_org_id.0.clone(),
@@ -78,25 +70,91 @@ impl SelfIntakeTraceSink {
                 ),
             };
 
-            let spans = summary::span_events(trace);
-
-            let spans = if internal {
-                spans
-            } else {
-                processing::written_spans(&self.intake, &org_id, &stream, spans).await?
-            };
-
-            let group = groups.entry((org_id, stream, internal)).or_default();
-
-            if summary::summarized(trace) {
-                group.summaries.extend(summary::summary_event(&spans));
-            }
-
-            group.traces.push(index);
-            group.spans.extend(spans);
+            groups.entry(key).or_default().push(index);
         }
 
-        Ok(groups)
+        groups
+    }
+
+    /// Writes the spans of the traces at `indexes`, all bound for one stream, and returns their
+    /// summary rows. A tenant's spans go the columnar path when their stream takes it; the rest
+    /// become events, which meet the stream's real-time pipeline first.
+    async fn write_group(
+        &self,
+        traces: &[DecidedTrace],
+        (org_id, stream, internal): (&str, &str, bool),
+        indexes: &[usize],
+    ) -> Result<Vec<RawEvent>, String> {
+        let rows: Vec<SpanRow<'_>> = indexes
+            .iter()
+            .flat_map(|&index| traces[index].spans.iter().map(SpanRow::new))
+            .collect();
+
+        // The rows of each trace, in batch order.
+        let per_trace = || {
+            let mut start = 0;
+
+            indexes.iter().map(move |&index| {
+                let trace = &traces[index];
+                let end = start + trace.spans.len();
+                let range = start..end;
+
+                start = end;
+                (trace, range)
+            })
+        };
+
+        if !internal
+            && let Some(result) = with_suppression(self.intake.intake_span_rows(
+                &Id(org_id.to_owned()),
+                stream,
+                &rows,
+            ))
+            .await
+            .map_err(|error| error.to_string())?
+        {
+            if result.rejected != 0 {
+                return Err(format!("Trace storage rejected {} spans", result.rejected));
+            }
+
+            return Ok(per_trace()
+                .filter(|(trace, _)| summary::summarized(trace))
+                .filter_map(|(_, range)| {
+                    summary::summary_event(&rows[range], SpanRow::to_raw_event)
+                })
+                .collect());
+        }
+
+        let mut spans = Vec::with_capacity(rows.len());
+        let mut summaries = Vec::new();
+
+        for (trace, range) in per_trace() {
+            let events: Vec<RawEvent> = rows[range].iter().map(SpanRow::to_raw_event).collect();
+
+            let events = if internal {
+                events
+            } else {
+                processing::written_spans(&self.intake, org_id, stream, events).await?
+            };
+
+            if summary::summarized(trace) {
+                summaries.extend(summary::summary_event(&events, RawEvent::clone));
+            }
+
+            spans.extend(events);
+        }
+
+        if !spans.is_empty() {
+            self.write_spans(Rows {
+                org_id: org_id.to_owned(),
+                stream: stream.to_owned(),
+                internal,
+                events: spans,
+            })
+            .await?;
+        }
+
+        Ok(summaries)
     }
 
     /// Writes summary rows left over from an earlier attempt; what fails stays for the next one.
@@ -190,28 +248,24 @@ impl TraceSink for SelfIntakeTraceSink {
     async fn export(&self, traces: &mut Vec<DecidedTrace>) -> Result<(), String> {
         self.write_unwritten_summaries().await?;
 
-        let groups = self.groups(traces).await?;
         let mut written = HashSet::new();
         let mut failure = None;
 
-        for ((org_id, stream, internal), group) in groups {
-            if !group.spans.is_empty() {
-                let spans = Rows {
-                    org_id: org_id.clone(),
-                    stream: stream.clone(),
-                    internal,
-                    events: group.spans,
-                };
-
-                if let Err(error) = self.write_spans(spans).await {
+        for ((org_id, stream, internal), indexes) in self.groups(traces) {
+            let summaries = match self
+                .write_group(traces, (&org_id, &stream, internal), &indexes)
+                .await
+            {
+                Ok(summaries) => summaries,
+                Err(error) => {
                     failure.get_or_insert(error);
                     continue;
                 }
-            }
+            };
 
-            written.extend(group.traces);
+            written.extend(indexes);
 
-            if group.summaries.is_empty() {
+            if summaries.is_empty() {
                 continue;
             }
 
@@ -219,7 +273,7 @@ impl TraceSink for SelfIntakeTraceSink {
                 org_id,
                 stream,
                 internal,
-                events: group.summaries,
+                events: summaries,
             };
 
             if let Err(error) = self.write_summaries(&summaries).await {

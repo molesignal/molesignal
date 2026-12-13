@@ -19,7 +19,7 @@
 
 use std::sync::Arc;
 
-use ::domain::intake::{RawEvent, ServiceGraphObserver};
+use ::domain::intake::{ServiceGraphObserver, SpanFields};
 use dashmap::DashMap;
 use kernel::{ids::Id, time::TimestampMicros};
 use parking_lot::Mutex;
@@ -358,41 +358,33 @@ impl ServiceGraphObserverImpl {
 }
 
 impl ServiceGraphObserver for ServiceGraphObserverImpl {
-    fn observe(&self, org_id: &Id, events: &[RawEvent]) {
-        for ev in events {
-            let f = &ev.fields;
-
-            let Some(trace_id) = f.get("trace_id").and_then(|v| v.as_str()) else {
+    fn observe_spans(&self, org_id: &Id, spans: &[&dyn SpanFields]) {
+        for span in spans {
+            let Some(trace_id) = span.text("trace_id") else {
                 continue;
             };
 
-            let Some(span_id) = f.get("span_id").and_then(|v| v.as_str()) else {
+            let Some(span_id) = span.text("span_id") else {
                 continue;
             };
 
             let service = effective_service_name(
-                f.get("service.name").and_then(|v| v.as_str()),
-                f.get("service.namespace").and_then(|v| v.as_str()),
-                f.get("molesignal.execution.role").and_then(|v| v.as_str()),
+                span.text("service.name"),
+                span.text("service.namespace"),
+                span.text("molesignal.execution.role"),
             );
 
-            let parent = f.get("parent_span_id").and_then(|v| v.as_str());
+            let parent = span.text("parent_span_id");
             let environment = ENVIRONMENT_FIELDS
                 .iter()
-                .find_map(|field| f.get(*field).and_then(|v| v.as_str()))
+                .find_map(|field| span.text(field))
                 .unwrap_or_default();
 
-            let duration_us = f
-                .get("duration_ns")
-                .and_then(|v| v.as_i64().or_else(|| v.as_u64().map(|u| u as i64)))
-                .unwrap_or(0)
-                / 1_000;
+            let duration_us = span.integer("duration_ns").unwrap_or(0) / 1_000;
 
-            let is_error = f
-                .get("status_code")
-                .and_then(|v| v.as_str())
-                .map(|s| s.eq_ignore_ascii_case("ERROR"))
-                .unwrap_or(false);
+            let is_error = span
+                .text("status_code")
+                .is_some_and(|status| status.eq_ignore_ascii_case("ERROR"));
 
             self.agg.observe_span_in(
                 org_id,
@@ -401,7 +393,7 @@ impl ServiceGraphObserver for ServiceGraphObserverImpl {
                 parent,
                 &service,
                 environment,
-                ev.timestamp,
+                span.timestamp(),
                 duration_us,
                 is_error,
             );
@@ -423,6 +415,8 @@ pub fn effective_service_name(
 
 #[cfg(test)]
 mod tests {
+    use ::domain::intake::RawEvent;
+
     use super::*;
 
     #[test]

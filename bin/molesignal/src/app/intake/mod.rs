@@ -1003,9 +1003,9 @@ mod tests {
     struct CountingObserver(std::sync::atomic::AtomicUsize);
 
     impl ServiceGraphObserver for CountingObserver {
-        fn observe(&self, _: &Id, events: &[RawEvent]) {
+        fn observe_spans(&self, _: &Id, spans: &[&dyn domain::intake::SpanFields]) {
             self.0
-                .fetch_add(events.len(), std::sync::atomic::Ordering::SeqCst);
+                .fetch_add(spans.len(), std::sync::atomic::Ordering::SeqCst);
         }
     }
 

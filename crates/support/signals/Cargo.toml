@@ -21,7 +21,9 @@ rand.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# Maps keep their insertion order, as in the server (deno_core turns this on there): a span row's
+# nested structures are written as JSON in the order of their fields, the order their values keep.
+serde_json = { workspace = true, features = ["preserve_order"] }
 sha2.workspace = true
 tokio.workspace = true
 tonic.workspace = true

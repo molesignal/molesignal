@@ -89,14 +89,75 @@ pub trait IntakeSink: Send + Sync {
     }
 }
 
+/// A span row's fields by name, as the row path's [`RawEvent`] holds them and as the columnar
+/// trace path reads them from the span itself.
+pub trait SpanFields {
+    fn timestamp(&self) -> TimestampMicros;
+    /// The field's value when it is a string.
+    fn text(&self, name: &str) -> Option<&str>;
+    /// The field's value when it is an integer: an i64, or a u64 above `i64::MAX` wrapped.
+    fn integer(&self, name: &str) -> Option<i64>;
+    /// The field's value when it is a non-negative integer.
+    fn unsigned(&self, name: &str) -> Option<u64>;
+}
+
+impl SpanFields for RawEvent {
+    fn timestamp(&self) -> TimestampMicros {
+        self.timestamp
+    }
+
+    fn text(&self, name: &str) -> Option<&str> {
+        self.fields.get(name).and_then(serde_json::Value::as_str)
+    }
+
+    fn integer(&self, name: &str) -> Option<i64> {
+        let value = self.fields.get(name)?;
+        value
+            .as_i64()
+            .or_else(|| value.as_u64().map(|value| value as i64))
+    }
+
+    fn unsigned(&self, name: &str) -> Option<u64> {
+        self.fields.get(name).and_then(serde_json::Value::as_u64)
+    }
+}
+
+impl<T: SpanFields + ?Sized> SpanFields for &T {
+    fn timestamp(&self) -> TimestampMicros {
+        (**self).timestamp()
+    }
+
+    fn text(&self, name: &str) -> Option<&str> {
+        (**self).text(name)
+    }
+
+    fn integer(&self, name: &str) -> Option<i64> {
+        (**self).integer(name)
+    }
+
+    fn unsigned(&self, name: &str) -> Option<u64> {
+        (**self).unsigned(name)
+    }
+}
+
 /// trace 观测端口：写入路径对 trace 批次旁路观察 span，派生服务间调用边。
 ///
 /// 由 infra 实现（span 配对 + 分钟桶聚合），写入用例在 `stream_type == Traces`
 /// 时旁路调用；为 None 时零开销。同步、不阻塞写入（纯内存累计）。
 pub trait ServiceGraphObserver: Send + Sync {
-    /// 观察一批 trace span 事件（字段约定见 OTLP/native trace 接入：`trace_id`、
-    /// `span_id`、`parent_span_id`、`service.name`、`duration_ns`、`status_code`）。
-    fn observe(&self, org_id: &Id, events: &[RawEvent]);
+    /// Observes a batch of spans by the fields of their rows (`trace_id`, `span_id`,
+    /// `parent_span_id`, `service.name`, `duration_ns`, `status_code`, ...).
+    fn observe_spans(&self, org_id: &Id, spans: &[&dyn SpanFields]);
+
+    /// Observes a batch of trace span events.
+    fn observe(&self, org_id: &Id, events: &[RawEvent]) {
+        let spans: Vec<&dyn SpanFields> = events
+            .iter()
+            .map(|event| event as &dyn SpanFields)
+            .collect();
+
+        self.observe_spans(org_id, &spans);
+    }
 }
 
 /// 写入前的领域服务：schema 推断、字段标准化、丢弃策略。
