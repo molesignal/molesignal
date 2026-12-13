@@ -5,9 +5,10 @@
 //!
 //! happy: 合法 trace_id 但 traces 流为空 → 404 not_found
 //! sad:   非法 trace_id（含 `;` / 空格） → 400 invalid
-//! e2e:   按标准 OTEL 列名 intake 一条 trace（自动建流）→ 详情、Span 列表、RED 出数据，列表没有
+//! e2e:   按标准 OTEL 列名原生 intake 一条 trace（自动建流）→ 经过判定写下摘要，列表、详情、Span 列表、
+//!         RED 都出数据
+//! e2e:   原生 intake 里描述不了 Span 的记录按位置报错，其余照收
 //! e2e:   OTLP 写入一条 trace（自动建流）→ /web/traces 列表 + 详情都出数据
-//! e2e:   只有原生写入的 `default` 流不会挡住 OTLP 写入的流
 
 mod common;
 
@@ -23,7 +24,6 @@ use prost::Message;
 use serde_json::Value;
 
 const TRACE_ID: &str = "0123456789abcdef0123456789abcdef";
-const OTHER_TRACE_ID: &str = "fedcba9876543210fedcba9876543210";
 const ROOT_SPAN: &str = "1111111111111111";
 const CHILD_SPAN: &str = "2222222222222222";
 
@@ -208,30 +208,30 @@ async fn trace_invalid_id_returns_400() {
     assert_eq!(resp.status().as_u16(), 400);
 }
 
-#[tokio::test]
-async fn trace_intake_auto_creates_stream_then_detail_returns_data() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn native_trace_intake_auto_creates_stream_then_list_and_detail_return_data() {
     if common::skip_unless_enabled() {
         return;
     }
 
-    let s = TestServer::start_with_fast_flush().await;
+    let s = TestServer::start_keeping_traces().await;
 
     // 撤掉预 seed 后没有任何 traces 流：intake 到 `default` 应触发 schema-on-write 自动建流。
     post_native_trace(&s, "default", TRACE_ID).await;
 
-    // 等 buffer→parquet→query_file flush 后，详情能查到这条 trace。
+    // 原生写入和 OTLP 一样经过判定，摘要随 Span 写下：列表里有。
     assert!(
-        common::wait_until_async(15, || async { trace_detail(&s).await.is_some() }).await,
-        "received trace never surfaced in /web/trace"
+        common::wait_until_async(30, || async { first_listed_trace(&s).await.is_some() }).await,
+        "a natively written trace never surfaced in /web/traces"
     );
 
-    assert_detail(&trace_detail(&s).await.unwrap());
+    let item = first_listed_trace(&s).await.unwrap();
+    assert_eq!(item["traceId"], TRACE_ID);
+    assert_eq!(item["service"], "checkout");
+    assert_eq!(item["spanCount"], 2);
+    assert_eq!(item["errorCount"], 1, "child span status_code=ERROR counts");
 
-    // 原生写入不生成摘要：列表里没有，读原始 Span 的 Span 列表和 RED 有。
-    assert!(
-        first_listed_trace(&s).await.is_none(),
-        "a natively written trace has no summary to list"
-    );
+    assert_detail(&trace_detail(&s).await.expect("detail of a listed trace"));
 
     let spans = read_json(&s, "/api/v1/web/traces/spans").await;
     assert_eq!(spans["items"].as_array().map(Vec::len), Some(2));
@@ -319,7 +319,7 @@ async fn trace_otlp_auto_creates_stream_then_list_and_detail_return_data() {
 
     post_otlp_trace(&s, "default").await;
 
-    // 列表只读写入时生成的摘要，摘要在 Trace 判定后写下，所以这里走 OTLP：原生 intake 不经过判定。
+    // 列表只读写入时生成的摘要，摘要在 Trace 判定后写下。
     assert!(
         common::wait_until_async(30, || async { first_listed_trace(&s).await.is_some() }).await,
         "received trace never surfaced in /web/traces"
@@ -335,23 +335,43 @@ async fn trace_otlp_auto_creates_stream_then_list_and_detail_return_data() {
     assert_detail(&trace_detail(&s).await.expect("detail of a listed trace"));
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_stream_written_only_natively_does_not_hide_listed_traces() {
+#[tokio::test]
+async fn native_records_that_describe_no_span_are_reported_by_place() {
     if common::skip_unless_enabled() {
         return;
     }
 
-    let s = TestServer::start_keeping_traces().await;
+    let s = TestServer::start_with_fast_flush().await;
+    let (hk, hv) = s.auth_header();
+    let start_ns = trace_start_ns();
 
-    // `default` 字段标准，名字也优先，但里面只有原生写入的 Span，没有摘要可列。
-    post_native_trace(&s, "default", OTHER_TRACE_ID).await;
-    post_otlp_trace(&s, "prod").await;
+    let resp = s
+        .client
+        .post(format!("{}/api/v1/intake/traces/default", s.base_url))
+        .header(hk, hv)
+        .json(&serde_json::json!([
+            {
+                "trace_id": TRACE_ID,
+                "span_id": ROOT_SPAN,
+                "service.name": "checkout",
+                "name": "GET /checkout",
+                "start_time_unix_nano": start_ns,
+                "duration_ns": 2_000_000_000u64
+            },
+            { "trace_id": TRACE_ID, "span_id": "span_0_1", "name": "db.query" }
+        ]))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
 
+    let body: Value = resp.json().await.unwrap();
+    assert_eq!(body["accepted"], 1);
+    assert_eq!(body["rejected"], 1);
+    assert_eq!(body["errors"][0]["index"], 1);
     assert!(
-        common::wait_until_async(30, || async { first_listed_trace(&s).await.is_some() }).await,
-        "a stream without summaries hid the traces of `prod`"
+        body["errors"][0]["reason"]
+            .as_str()
+            .is_some_and(|reason| reason.contains("span_id"))
     );
-
-    assert_eq!(first_listed_trace(&s).await.unwrap()["traceId"], TRACE_ID);
-    assert_detail(&trace_detail(&s).await.expect("detail of a listed trace"));
 }

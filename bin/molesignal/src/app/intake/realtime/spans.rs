@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! 链路的实时流水线在写 span 的地方跑：尾采样之后的写入端（[`crate::app::trace`]），以及 JSON 的
-//! 链路写入接口（[`IntakeService::intake_spans`]）。
+//! 链路的实时流水线在写 span 的地方跑：尾采样之后的写入端（[`crate::app::trace`]）。OTLP 和原生
+//! JSON 的链路写入都经过尾采样，到那里才过流水线。
 //!
 //! - 尾采样之后再处理，trace 的摘要就能按处理后的 span 算：丢掉的 span 不计数，整条 trace 都丢了
 //!   就没有摘要。
@@ -11,10 +11,8 @@
 //!   步骤改的是平铺的那份，这里把 JSON 里的跟上（[`follow_attributes`]），删掉的敏感属性在 JSON
 //!   里也就没有了。
 
-use std::collections::BTreeSet;
-
 use domain::{
-    intake::{IntakeBatch, IntakeError, IntakeResult, RawEvent},
+    intake::{IntakeError, RawEvent},
     pipeline::protected::Guard,
     stream::StreamType,
 };
@@ -142,53 +140,6 @@ impl IntakeService {
         // A pipeline on spans has no change step (`validate_config`): nothing noted to keep.
         engine.steps.metrics.record(tally.counted);
         Ok(processed)
-    }
-
-    /// JSON 的链路写入：先过流的实时流水线，再照常写入。失败的 span 按它在请求里的位置报出来。
-    pub async fn intake_spans(&self, batch: IntakeBatch) -> Result<IntakeResult> {
-        let total = batch.events.len();
-
-        let IntakeBatch {
-            batch_id,
-            org_id,
-            stream,
-            stream_type,
-            events,
-            received_at,
-        } = batch;
-
-        let processed = self.process_spans(&org_id, &stream, events).await?;
-        let mut errors = processed.failed;
-
-        if !processed.kept.is_empty() {
-            let result = self
-                .intake(IntakeBatch {
-                    batch_id,
-                    org_id,
-                    stream,
-                    stream_type,
-                    events: processed.kept,
-                    received_at,
-                })
-                .await?;
-
-            errors.extend(result.errors.into_iter().map(|error| IntakeError {
-                index: processed.places[error.index],
-                reason: error.reason,
-            }));
-        }
-
-        let rejected = errors
-            .iter()
-            .map(|error| error.index)
-            .collect::<BTreeSet<_>>()
-            .len();
-
-        Ok(IntakeResult {
-            accepted: total - rejected,
-            rejected,
-            errors,
-        })
     }
 }
 

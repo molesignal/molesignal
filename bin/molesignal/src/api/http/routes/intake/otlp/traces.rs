@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! OTLP trace intake: a request's spans enter the tail-sampling queue together or not at all.
+//! OTLP trace intake, and the hand-off to tail sampling it shares with the native trace intake: a
+//! request's spans enter the tail-sampling queue together or not at all.
 //!
 //! A full queue refuses the whole request with a retryable status (HTTP 503, gRPC
 //! `UNAVAILABLE`), so the sender retries it as it is and nothing is taken twice. Spans that stay
@@ -63,27 +64,29 @@ pub(super) async fn otlp_traces(
 }
 
 /// What became of a trace request that was not refused as a whole.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TraceSubmission {
     pub(crate) accepted: usize,
-    /// Spans refused for good: still over the size limit after sanitising.
-    pub(crate) rejected: usize,
+    /// The places in the request of the spans refused for good: still over the size limit after
+    /// sanitising.
+    pub(crate) refused: Vec<usize>,
 }
 
 impl TraceSubmission {
     /// The OTLP answer: `partial_success` names the refused spans when there are any.
-    pub(crate) fn response(self) -> ExportTraceServiceResponse {
-        if self.rejected == 0 {
+    pub(crate) fn response(&self) -> ExportTraceServiceResponse {
+        let rejected = self.refused.len();
+
+        if rejected == 0 {
             return ExportTraceServiceResponse::default();
         }
 
         ExportTraceServiceResponse {
             partial_success: Some(ExportTracePartialSuccess {
-                rejected_spans: i64::try_from(self.rejected).unwrap_or(i64::MAX),
+                rejected_spans: i64::try_from(rejected).unwrap_or(i64::MAX),
                 error_message: format!(
-                    "{} span(s) exceed the trace candidate size limit after attribute limits \
-                     were applied; reduce attribute, event or link sizes",
-                    self.rejected
+                    "{rejected} span(s) exceed the trace candidate size limit after attribute \
+                     limits were applied; reduce attribute, event or link sizes"
                 ),
             }),
         }
@@ -156,7 +159,7 @@ pub(crate) async fn submit_traces(
 
     Ok(TraceSubmission {
         accepted: admission.accepted,
-        rejected: admission.invalid,
+        refused: admission.refused,
     })
 }
 
@@ -194,7 +197,7 @@ mod tests {
     fn a_fully_accepted_request_answers_without_partial_success() {
         let submission = TraceSubmission {
             accepted: 3,
-            rejected: 0,
+            refused: Vec::new(),
         };
 
         assert_eq!(submission.response(), ExportTraceServiceResponse::default());
@@ -204,7 +207,7 @@ mod tests {
     fn refused_spans_are_reported_as_partial_success() {
         let submission = TraceSubmission {
             accepted: 3,
-            rejected: 2,
+            refused: vec![1, 4],
         };
 
         let partial = submission

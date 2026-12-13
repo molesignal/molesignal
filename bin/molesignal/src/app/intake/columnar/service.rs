@@ -59,12 +59,9 @@ impl IntakeService {
             received_at: TimestampMicros::now(),
         };
 
-        // Spans meet their stream's realtime pipeline in `intake_spans`, before they are handed on.
-        let result = if stream_type == StreamType::TRACES {
-            self.intake_spans(batch).await?
-        } else {
-            self.intake(batch).await?
-        };
+        // Native spans do not come this way: they go through tail sampling, and meet their stream's
+        // realtime pipeline where they are written (`api::http::routes::intake::native_traces`).
+        let result = self.intake(batch).await?;
 
         Ok(JsonIntake { result, services })
     }

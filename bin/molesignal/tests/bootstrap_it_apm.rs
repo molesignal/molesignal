@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! OTLP HTTP + gRPC → candidate owner → pre-sampling APM minute flush → API query.
+//! OTLP HTTP + gRPC and native JSON trace intake → candidate owner → pre-sampling APM minute
+//! flush → API query.
 
 mod common;
 
@@ -171,4 +172,76 @@ async fn otlp_http_and_grpc_project_once_and_are_queryable_through_apm_api() {
     let health: serde_json::Value = health.json().await.expect("APM health body");
     assert_eq!(health["enabled"], true);
     assert_eq!(health["degraded"], false);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn native_trace_intake_projects_into_apm() {
+    if common::skip_unless_enabled() {
+        eprintln!("skipped (set MS_RUN_IT=1 to enable)");
+        return;
+    }
+
+    let server = common::TestServer::start_with_apm().await;
+    let now = TimestampMicros::now().0;
+    let start_time_unix_nano = u64::try_from(now * 1_000).expect("positive timestamp");
+
+    let response = server
+        .client
+        .post(format!(
+            "{}/api/v1/intake/traces/apm_native",
+            server.base_url
+        ))
+        .header(server.auth_header().0, server.auth_header().1)
+        .json(&serde_json::json!({
+            "trace_id": "55555555555555555555555555555555",
+            "span_id": "6666666666666666",
+            "name": "GET /orders/{id}",
+            "kind": "SERVER",
+            "start_time_unix_nano": start_time_unix_nano,
+            "end_time_unix_nano": start_time_unix_nano + 20_000_000,
+            "service.namespace": "shop",
+            "service.name": "orders",
+            "deployment.environment.name": "test",
+            "http.request.method": "GET",
+            "http.route": "/orders/{id}"
+        }))
+        .send()
+        .await
+        .expect("native trace intake");
+    assert!(
+        response.status().is_success(),
+        "native trace intake response"
+    );
+
+    let body: serde_json::Value = response.json().await.expect("intake body");
+    assert_eq!(body["accepted"], 1);
+
+    let from = now - 60_000_000;
+    let to = now + 60_000_000;
+    let client = server.client.clone();
+    let url = format!(
+        "{}/api/v1/apm/overview?from={from}&to={to}",
+        server.base_url
+    );
+    let (auth_name, auth_value) = server.auth_header();
+
+    let visible = common::wait_until_async(30, || {
+        let client = client.clone();
+        let url = url.clone();
+        let auth_value = auth_value.clone();
+
+        async move {
+            let Ok(response) = client.get(url).header(auth_name, auth_value).send().await else {
+                return false;
+            };
+            let Ok(body) = response.json::<serde_json::Value>().await else {
+                return false;
+            };
+
+            body["red"]["requestCount"].as_u64() == Some(1)
+        }
+    })
+    .await;
+
+    assert!(visible, "a natively written server span must count in APM");
 }

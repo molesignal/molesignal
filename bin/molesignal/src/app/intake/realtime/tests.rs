@@ -449,22 +449,25 @@ async fn spans_are_changed_where_they_are_written_and_report_their_places() {
     assert_eq!(sink.writes.lock()[0].0.events.len(), 3);
     sink.writes.lock().clear();
 
-    let result = svc
-        .intake_spans(of(StreamType::TRACES, spans))
+    let batch = of(StreamType::TRACES, spans);
+
+    let processed = svc
+        .process_spans(&batch.org_id, &batch.stream, batch.events)
         .await
         .unwrap();
 
-    // The dropped span is accepted; the failing one is reported where it was in the request.
-    assert_eq!((result.accepted, result.rejected), (2, 1));
-    assert_eq!(result.errors[0].index, 2);
-    assert!(result.errors[0].reason.contains("changed `trace_id`"));
+    // One span is dropped; the failing one is reported where it was in the batch.
+    assert_eq!(processed.dropped, 1);
+    assert_eq!(processed.places, vec![1]);
+    assert_eq!(processed.failed.len(), 1);
+    assert_eq!(processed.failed[0].index, 2);
+    assert!(processed.failed[0].reason.contains("changed `trace_id`"));
 
-    let writes = sink.writes.lock();
-    let written = &writes[0].0.events;
-    assert_eq!(written.len(), 1);
-    assert!(!written[0].fields.contains_key("db.statement"));
+    let kept = &processed.kept;
+    assert_eq!(kept.len(), 1);
+    assert!(!kept[0].fields.contains_key("db.statement"));
     assert_eq!(
-        written[0].fields["attributes"],
+        kept[0].fields["attributes"],
         json!({"db.system":"postgresql"})
     );
 }
@@ -722,18 +725,20 @@ async fn spans_make_metrics_where_they_are_written() {
     };
     let svc = service_with(pipeline, sink.clone(), steps.clone());
 
-    let result = svc
-        .intake_spans(recent(
-            StreamType::TRACES,
-            vec![
-                json!({ "trace_id": "t", "span_id": "a", "duration_ns": 500 }),
-                json!({ "trace_id": "t", "span_id": "b", "duration_ns": 50000 }),
-            ],
-        ))
+    let batch = recent(
+        StreamType::TRACES,
+        vec![
+            json!({ "trace_id": "t", "span_id": "a", "duration_ns": 500 }),
+            json!({ "trace_id": "t", "span_id": "b", "duration_ns": 50000 }),
+        ],
+    );
+
+    let processed = svc
+        .process_spans(&batch.org_id, &batch.stream, batch.events)
         .await
         .unwrap();
 
-    assert_eq!((result.accepted, result.rejected), (2, 0));
+    assert_eq!((processed.kept.len(), processed.failed.len()), (2, 0));
 
     steps
         .tick(&svc, TimestampMicros(TimestampMicros::now().0 + 60_000_000))

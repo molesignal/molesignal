@@ -2,7 +2,7 @@
 // Copyright (c) 2026 MoleSignal Authors
 
 //! What a producer hands the router: one candidate at a time for the process's own spans, or a
-//! whole OTLP request at once, taken or refused as a unit.
+//! whole request (OTLP or native) at once, taken or refused as a unit.
 //!
 //! A request is taken in three steps: room for all its spans is reserved in the queue, the
 //! tenant spans are written to the candidate log when one is attached, and only then do the
@@ -26,15 +26,16 @@ pub enum TraceCandidateSubmitError {
 struct Reserved<'a> {
     permits: Option<mpsc::PermitIterator<'a, QueuedCandidate>>,
     valid: Vec<TraceCandidate>,
-    invalid: usize,
+    refused: Vec<usize>,
 }
 
-/// The outcome of a batch the router took: how many spans went into the queue, and how many were
+/// The outcome of a batch the router took: how many spans went into the queue, and which were
 /// refused for good because sanitising left them over the size limit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TraceBatchAdmission {
     pub accepted: usize,
-    pub invalid: usize,
+    /// The places in the batch of the refused spans, in order.
+    pub refused: Vec<usize>,
 }
 
 impl TraceCandidateRouter {
@@ -87,7 +88,7 @@ impl TraceCandidateRouter {
     }
 
     /// [`Self::try_submit_batch`] that, with a candidate log attached, answers only once the
-    /// request's tenant spans are stored in it. The OTLP intake's way in.
+    /// request's tenant spans are stored in it. The way in of the OTLP and native trace intakes.
     pub async fn submit_durable(
         &self,
         candidates: Vec<TraceCandidate>,
@@ -114,22 +115,22 @@ impl TraceCandidateRouter {
             return Err(TraceCandidateSubmitError::Stopped);
         }
 
-        let total = candidates.len();
-        let mut valid = Vec::with_capacity(total);
+        let mut valid = Vec::with_capacity(candidates.len());
+        let mut refused = Vec::new();
 
-        for mut candidate in candidates {
+        for (place, mut candidate) in candidates.into_iter().enumerate() {
             if self.admit(&mut candidate).is_ok() {
                 valid.push(candidate);
+            } else {
+                refused.push(place);
             }
         }
-
-        let invalid = total - valid.len();
 
         if valid.is_empty() {
             return Ok(Reserved {
                 permits: None,
                 valid,
-                invalid,
+                refused,
             });
         }
 
@@ -156,7 +157,7 @@ impl TraceCandidateRouter {
         Ok(Reserved {
             permits: Some(permits),
             valid,
-            invalid,
+            refused,
         })
     }
 
@@ -168,13 +169,13 @@ impl TraceCandidateRouter {
         let Reserved {
             permits,
             valid,
-            invalid,
+            refused,
         } = reserved;
 
         let Some(permits) = permits else {
             return TraceBatchAdmission {
                 accepted: 0,
-                invalid,
+                refused,
             };
         };
 
@@ -191,7 +192,7 @@ impl TraceCandidateRouter {
             });
         }
 
-        TraceBatchAdmission { accepted, invalid }
+        TraceBatchAdmission { accepted, refused }
     }
 
     /// Sanitises one candidate and refuses it when it is still over the size limit.
@@ -297,7 +298,7 @@ mod tests {
             admission,
             TraceBatchAdmission {
                 accepted: 4,
-                invalid: 0
+                refused: Vec::new()
             }
         );
 
