@@ -142,6 +142,14 @@ fn prorate(value: u64, ratio: f64) -> u64 {
     ((value as f64 * ratio).round() as u64).max(1).min(value)
 }
 
+/// Bases the stream's last arrival and status on when its data last arrived, `committed_at`, the
+/// latest flush on record, instead of its latest event time in the window: backfilled events are
+/// still arriving data.
+pub(super) fn arrived_at(scan: &mut StreamScan, committed_at: i64, generated_at_micros: i64) {
+    scan.overview.last_received_at = Some(committed_at);
+    scan.overview.status = stream_status(Some(committed_at), generated_at_micros);
+}
+
 pub(super) fn stream_status(
     last_received_at_micros: Option<i64>,
     generated_at_micros: i64,

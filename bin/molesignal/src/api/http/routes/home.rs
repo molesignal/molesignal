@@ -38,8 +38,8 @@ use domain::{
     stream::StreamDefinition,
 };
 use storage::{
-    BucketTotals, StreamScan, bucket_raw_usage, build_buckets, needs_attention, signal_overviews,
-    status_rank, summarize_stream, unavailable_stream,
+    BucketTotals, StreamScan, arrived_at, bucket_raw_usage, build_buckets, needs_attention,
+    signal_overviews, status_rank, summarize_stream, unavailable_stream,
 };
 #[cfg(test)]
 use storage::{HEALTHY_LAG_MICROS, stream_status};
@@ -218,6 +218,18 @@ async fn overview(
         })
         .collect::<Result<Vec<_>>>()?;
 
+    // When each primary dataset last took data in, whatever times its events carry.
+    let arrivals = match state.storage.catalog_query.intake_usage(&ctx.org_id).await {
+        Ok(usage) => usage
+            .into_iter()
+            .filter_map(|usage| Some((usage.dataset_id, usage.last_committed_at?.0)))
+            .collect::<std::collections::HashMap<_, _>>(),
+        Err(error) => {
+            tracing::warn!(org_id = %ctx.org_id.0, %error, "home overview intake records unavailable");
+            std::collections::HashMap::new()
+        }
+    };
+
     let scans: Vec<StreamScan> = match state
         .storage
         .catalog_query
@@ -228,13 +240,23 @@ async fn overview(
             .into_iter()
             .zip(snapshots)
             .map(|(definition, snapshot)| {
-                summarize_stream(
+                let mut scan = summarize_stream(
                     definition,
                     &snapshot.files(),
                     range,
                     generated_at.0,
                     bucket_count,
-                )
+                );
+
+                if let Ok(primary_type) =
+                    domain::storage::primary_dataset_type(scan.overview.stream_type)
+                    && let Some(dataset) = snapshot.dataset(&primary_type)
+                    && let Some(committed_at) = arrivals.get(&dataset.dataset_id)
+                {
+                    arrived_at(&mut scan, *committed_at, generated_at.0);
+                }
+
+                scan
             })
             .collect(),
         Err(error) => {
@@ -413,6 +435,26 @@ mod tests {
             scan.buckets.iter().map(|bucket| bucket.rows).sum::<u64>(),
             20
         );
+    }
+
+    /// 回填的旧事件正在写入：按 flush 提交的时刻算到达，状态是正常而不是延迟。
+    #[test]
+    fn backfilled_events_arriving_now_are_healthy() {
+        let now = 10 * HEALTHY_LAG_MICROS;
+        let window = TimeRange::new(TimestampMicros(0), TimestampMicros(now));
+
+        let mut scan = summarize_stream(
+            definition("app_logs", StreamType::LOGS),
+            &[file(20, 40, 10, 100)],
+            window,
+            now,
+            5,
+        );
+        assert_eq!(scan.overview.status, HealthStatus::Delayed);
+
+        arrived_at(&mut scan, now - 1, now);
+        assert_eq!(scan.overview.status, HealthStatus::Healthy);
+        assert_eq!(scan.overview.last_received_at, Some(now - 1));
     }
 
     #[test]

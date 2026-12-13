@@ -18,6 +18,9 @@ pub struct DatasetIntakeUsage {
     pub collected_bytes: Option<u64>,
     /// False when historical flushes predate byte metering.
     pub complete: bool,
+    /// When the latest flush still on record was committed: when the dataset last took data in,
+    /// whatever times its events carry. None once cleanup folded every record away.
+    pub last_committed_at: Option<kernel::time::TimestampMicros>,
 }
 
 /// 一次 flush 的提交溯源；进 `storage_flush_commits` 表并推进 WAL checkpoint。

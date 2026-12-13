@@ -187,6 +187,10 @@ pub(super) async fn handle(
                 {
                     runtime.collected_bytes = usage.collected_bytes;
                     runtime.collected_bytes_complete = usage.complete;
+
+                    if let Some(committed_at) = usage.last_committed_at {
+                        arrived_at(&mut runtime, committed_at.0, generated_at.0);
+                    }
                 }
 
                 runtime.index_bytes = snapshot.datasets.iter().fold(0_u64, |total, dataset| {
@@ -295,6 +299,14 @@ fn summarize_runtime(
         stats_available: true,
         buckets,
     }
+}
+
+/// Bases the stream's last arrival and status on when its data last arrived, `committed_at`, the
+/// latest flush on record, instead of the latest event time: backfilled events, or a sender whose
+/// clock is behind, are still arriving data. Without a record the event time stands in.
+fn arrived_at(runtime: &mut StreamRuntime, committed_at: i64, generated_at_micros: i64) {
+    runtime.last_received_at = Some(committed_at);
+    runtime.status = runtime_status(&runtime.name, Some(committed_at), generated_at_micros);
 }
 
 fn unavailable_runtime(
@@ -523,6 +535,23 @@ mod tests {
                 .sum::<u64>(),
             10
         );
+    }
+
+    /// 回填的旧事件正在写入：按 flush 提交的时刻算到达，不按事件时间判成中断。
+    #[test]
+    fn backfilled_events_arriving_now_are_healthy() {
+        let now = 10 * INTERRUPTED_LAG_MICROS;
+        let window = TimeRange::new(
+            TimestampMicros(now - INTERRUPTED_LAG_MICROS),
+            TimestampMicros(now),
+        );
+
+        let mut runtime = summarize_runtime(definition(), &[file(0, 100, 10, 100)], window, now, 4);
+        assert_eq!(runtime.status, RuntimeStatus::Interrupted);
+
+        arrived_at(&mut runtime, now - 1_000_000, now);
+        assert_eq!(runtime.status, RuntimeStatus::Healthy);
+        assert_eq!(runtime.last_received_at, Some(now - 1_000_000));
     }
 
     #[test]

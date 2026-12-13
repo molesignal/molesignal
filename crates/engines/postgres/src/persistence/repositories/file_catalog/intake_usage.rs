@@ -22,7 +22,8 @@ pub(super) async fn read(
                 END AS collected_bytes,
                 dataset.folded_collected_complete
                   AND COALESCE(BOOL_AND(flush.collected_bytes IS NOT NULL)
-                                   FILTER (WHERE flush.flush_id IS NOT NULL), TRUE) AS complete
+                                   FILTER (WHERE flush.flush_id IS NOT NULL), TRUE) AS complete,
+                MAX(flush.committed_at) AS last_committed_at
            FROM physical_datasets dataset
            LEFT JOIN storage_flush_commits flush
              ON flush.org_id = dataset.org_id AND flush.dataset_id = dataset.id
@@ -48,6 +49,7 @@ pub(super) async fn read(
                     .map(|bytes| to_u64(bytes, "collected_bytes"))
                     .transpose()?,
                 complete: row.try_get("complete").map_err(sqlx_err)?,
+                last_committed_at: row.try_get("last_committed_at").map_err(sqlx_err)?,
             })
         })
         .collect()
