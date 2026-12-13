@@ -57,7 +57,7 @@ Quick sanity loop:
 make proto-lint                                     # validate Proto; Cargo generates bindings
 make fmt-check                                      # match the rustfmt config
 make lint                                           # builds web/dist if missing, then runs Clippy
-make test                                           # fast: unit + bin tests only
+make test                                           # fast: unit tests only
 
 # Sandbox: Postgres + RustFS + molesignal standalone
 docker compose -f deploy/docker/docker-compose.yaml --profile standalone up

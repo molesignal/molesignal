@@ -109,5 +109,11 @@ jobs:
       - name: clippy (-D warnings)
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: unit + bin tests
-        run: cargo test --workspace --lib --bins
+      # Unit tests live in the libraries: neither binary's main.rs has tests or
+      # modules. `--bins` would compile the 480k-line molesignal crate a second
+      # time, alongside its test build, which can run the 16 GiB runner out of memory
+      # and leave it unresponsive until the job times out. The step's own
+      # timeout ends a hung test run while the job can still upload its log.
+      - name: unit tests
+        timeout-minutes: 40
+        run: cargo test --workspace --lib

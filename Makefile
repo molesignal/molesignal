@@ -184,7 +184,7 @@ run-release: web-build
 test: test-unit
 
 test-unit: web-dist
-	cargo test $(CARGO_FLAGS_BASE) --workspace --lib --bins $(CARGO_FEATURE_FLAGS)
+	cargo test $(CARGO_FLAGS_BASE) --workspace --lib $(CARGO_FEATURE_FLAGS)
 
 test-integration: web-dist
 	cargo test $(CARGO_FLAGS_BASE) --workspace --tests $(CARGO_FEATURE_FLAGS)
