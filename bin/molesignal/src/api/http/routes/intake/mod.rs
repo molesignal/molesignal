@@ -20,11 +20,13 @@ use domain::{
     stream::StreamType,
 };
 use kernel::{Error, Result};
+use signals::trace_context::TraceContext;
 
 use crate::{api::AppState, app::intake::usage::IntakeReceipt};
 
 mod compat;
 mod connectors;
+mod native_traces;
 pub(crate) mod otlp;
 mod prometheus;
 mod splunk;
@@ -96,16 +98,22 @@ async fn intake_metrics(
         .map_err(Rejection)
 }
 
+/// Spans take the OTLP intake's way through tail sampling ([`native_traces`]), not the row path
+/// of logs and metrics.
 #[permission("traces.write")]
 async fn intake_traces(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
+    Extension(trace_context): Extension<TraceContext>,
     Path(stream): Path<String>,
     headers: HeaderMap,
     body: Bytes,
 ) -> std::result::Result<Json<IntakeResult>, Rejection> {
-    intake(state, ctx, stream, StreamType::TRACES, &headers, body)
+    let body = request_body(&headers, body).await?;
+
+    native_traces::intake_native_traces(&state, &ctx, &trace_context, stream, body)
         .await
+        .map(Json)
         .map_err(Rejection)
 }
 
@@ -117,15 +125,7 @@ async fn intake(
     headers: &HeaderMap,
     body: Bytes,
 ) -> Result<Json<IntakeResult>> {
-    // 解压一个大的请求体要几十毫秒：放在 blocking 线程上，不占住处理请求的 worker。
-    let body = if gzipped(headers) {
-        tokio::task::spawn_blocking(move || decoded(true, body))
-            .await
-            .map_err(|error| Error::internal(format!("intake body join: {error}")))??
-    } else {
-        body
-    };
-
+    let body = request_body(headers, body).await?;
     let size = body.len() as u64;
 
     let written = state
@@ -152,6 +152,18 @@ async fn intake(
         .record(&ctx.org_id, receipt, written.result.accepted as u64);
 
     Ok(Json(written.result))
+}
+
+/// 请求体，带 `Content-Encoding: gzip` 时解压。解压一个大的请求体要几十毫秒：放在 blocking 线程上，
+/// 不占住处理请求的 worker。
+async fn request_body(headers: &HeaderMap, body: Bytes) -> Result<Bytes> {
+    if !gzipped(headers) {
+        return Ok(body);
+    }
+
+    tokio::task::spawn_blocking(move || decoded(true, body))
+        .await
+        .map_err(|error| Error::internal(format!("intake body join: {error}")))?
 }
 
 /// 请求带 `Content-Encoding: gzip`。

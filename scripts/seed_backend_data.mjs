@@ -399,6 +399,9 @@ function seedStreams(orgId) {
 const traceId = (idx) =>
   createHash('sha256').update(`trace_seed_${STAMP}_${idx}`).digest('hex').slice(0, 32);
 
+// 16 hex characters, the shape the trace intake takes for a span id: span `span` of trace `trace`.
+const spanId = (trace, span) => `${String(trace).padStart(8, '0')}${String(span).padStart(8, '0')}`;
+
 function makeLogs() {
   const services = ['gateway', 'checkout', 'payments', 'inventory'];
   const routes = ['/api/checkout', '/api/payments', '/api/cart', '/api/inventory'];
@@ -418,7 +421,7 @@ function makeLogs() {
       region: i % 2 === 0 ? 'us-east-1' : 'us-west-2',
       host: `ip-10-0-${Math.floor(i / 10)}-${10 + (i % 10)}`,
       trace_id: traceId(i % 6),
-      span_id: `span_${i % 6}_${i % 4}`,
+      span_id: spanId(i % 6, i % 4),
       path: route,
       method: i % 3 === 0 ? 'POST' : 'GET',
       status_code: isErr ? 500 : i % 7 === 0 ? 429 : 200,
@@ -491,7 +494,7 @@ function makeRequestExemplars() {
       [EXEMPLAR_VALUE_FIELD]: startValue + sampleIndex * increment + (sampleIndex % 3),
       [EXEMPLAR_LABELS_FIELD]: {
         trace_id: traceId(traceIndex),
-        span_id: `span_${traceIndex}_${failed ? 2 : 0}`,
+        span_id: spanId(traceIndex, failed ? 2 : 0),
       },
     };
   });
@@ -511,8 +514,8 @@ function makeTraces() {
       rows.push({
         _timestamp: spanStartUs,
         trace_id: trace,
-        span_id: `span_${t}_${s}`,
-        parent_span_id: s === 0 ? '' : `span_${t}_${s - 1}`,
+        span_id: spanId(t, s),
+        parent_span_id: s === 0 ? '' : spanId(t, s - 1),
         service_name: services[s],
         operation_name: s === 0 ? 'HTTP POST /api/checkout' : `${services[s]}.call`,
         start_time_unix_nano: spanStartUs * 1000,
@@ -531,7 +534,7 @@ function makeTraces() {
         events: isErr
           ? [
               {
-                ts_ns: spanEndUs * 1000,
+                time_unix_nano: spanEndUs * 1000,
                 name: 'exception',
                 attributes: { message: 'payment provider timeout' },
               },

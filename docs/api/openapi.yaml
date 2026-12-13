@@ -1455,7 +1455,42 @@ paths:
         '429': { description: rate limited }
 
   /api/v1/intake/metrics/{stream}: { $ref: '#/paths/~1api~1v1~1intake~1logs~1{stream}' }
-  /api/v1/intake/traces/{stream}: { $ref: '#/paths/~1api~1v1~1intake~1logs~1{stream}' }
+  /api/v1/intake/traces/{stream}:
+    post:
+      summary: HTTP JSON intake (traces)
+      description: >-
+        Each record is one span, in the shape of a stored span row: `trace_id` (32 hexadecimal
+        characters), `span_id` (16), `name` and `start_time_unix_nano` are required, with
+        `end_time_unix_nano` or `duration_ns`. `parent_span_id`, `kind` (0..5 or a name such as
+        `SERVER`), `status_code` (`UNSET`, `OK`, `ERROR` or 0..2), `status_message`, `trace_state`,
+        `trace_flags` and the canonical `resource`, `scope`, `attributes`, `events` and `links` are
+        optional. `service_name` and `operation_name` are taken for `service.name` and `name`.
+        Other top-level keys are attributes of the span, or of its resource when they are in a
+        resource namespace such as `service.*`, `host.*` or `k8s.*`.
+
+        Spans go through tail sampling, as OTLP spans do, so a trace may be dropped by the
+        sampling policy; a kept trace is listed with its summary and counted by APM. The response
+        is given once the spans are durable. `errors` names, by their place in the request, the
+        records that are not a span and the spans over the size limit; the stream's realtime
+        pipeline runs after sampling, so its failures are not reported here. Spans written by
+        this endpoint before it took this path have no summaries and are not listed.
+      parameters:
+        - { in: path, name: stream, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - { type: object }
+                - { type: array, items: { type: object } }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IntakeResult' }
+        '413': { description: payload too large, or more spans than the trace intake queue holds }
+        '503': { description: the trace intake queue is full or the spans could not be made durable; nothing was taken, retry the request }
 
   /api/v1/_bulk:
     post:
