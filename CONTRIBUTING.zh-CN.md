@@ -57,7 +57,7 @@ git commit -s -m "your message"
 make proto-lint                                     # 校验 Proto；binding 由 Cargo 自动生成
 make fmt-check                                      # 使用仓库 rustfmt 配置
 make lint                                           # web/dist 缺失时先构建，再执行 Clippy
-make test                                           # 快：仅单元 + bin 测试
+make test                                           # 快：仅单元测试
 
 # Sandbox：Postgres + RustFS + molesignal standalone
 docker compose -f deploy/docker/docker-compose.yaml --profile standalone up
