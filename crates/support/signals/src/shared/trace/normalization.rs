@@ -8,6 +8,7 @@
 //! specification names; product-private fields must be in the `molesignal.*` namespace.
 
 use std::{
+    cell::RefCell,
     collections::{BTreeMap, HashSet},
     sync::OnceLock,
 };
@@ -34,6 +35,8 @@ pub use row::{Cell, Nested, SpanRow};
 pub const SEMCONV_VERSION: &str = "1.43.0";
 pub const CANONICAL_SPAN_SCHEMA_VERSION: u16 = 1;
 const TRACE_FINGERPRINT_KEY_ENV: &str = "MS_TRACE_FINGERPRINT_KEY";
+/// Largest buffer [`CanonicalSpan::content_digest`] keeps between calls on a thread.
+const JSON_BUFFER_KEPT: usize = 1 << 20;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -244,15 +247,28 @@ impl CanonicalSpan {
     /// Stable content digest, used to tell an identical retry from a conflict for
     /// `(org_id, trace_id, span_id)`.
     pub fn content_digest(&self) -> [u8; 32] {
-        // The JSON goes straight into the hasher: the same digest as hashing it whole, without
-        // building it in memory first.
-        let mut hasher = blake3::Hasher::new();
-
-        if serde_json::to_writer(&mut hasher, self).is_err() {
-            return *blake3::hash(&[]).as_bytes();
+        thread_local! {
+            static JSON: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
         }
 
-        *hasher.finalize().as_bytes()
+        // The JSON is hashed whole from a buffer kept per thread. Feeding it to the hasher piece
+        // by piece as it is written costs more than the copy: BLAKE3 is fast only on large inputs.
+        JSON.with_borrow_mut(|json| {
+            json.clear();
+
+            if serde_json::to_writer(&mut *json, self).is_err() {
+                json.clear();
+            }
+
+            let digest = *blake3::hash(json).as_bytes();
+
+            // An unusually large span does not keep its buffer for the life of the thread.
+            if json.capacity() > JSON_BUFFER_KEPT {
+                *json = Vec::new();
+            }
+
+            digest
+        })
     }
 
     /// Reads only the stable canonical fields written by [`Self::into_raw_event`]. Used so that
@@ -1307,6 +1323,19 @@ mod tests {
         let mut second = first.clone();
         second.parent_span_id = Some("fedcba9876543210".into());
         assert_ne!(first.content_digest(), second.content_digest());
+    }
+
+    #[test]
+    fn digest_is_the_hash_of_the_span_json() {
+        let small = canonical();
+        let mut large = small.clone();
+        large.name = "n".repeat(super::JSON_BUFFER_KEPT * 2);
+
+        // Large, small, large again: a reused or dropped buffer leaves nothing behind.
+        for span in [&large, &small, &large, &small] {
+            let json = serde_json::to_vec(span).expect("encode Span");
+            assert_eq!(span.content_digest(), *blake3::hash(&json).as_bytes());
+        }
     }
 
     #[test]
