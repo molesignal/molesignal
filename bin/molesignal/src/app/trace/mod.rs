@@ -89,6 +89,13 @@ pub trait TraceSink: Send + Sync {
     /// Writes `traces`. On failure the sink leaves in `traces` only what it has not written, so
     /// the retry that follows writes nothing twice; a sink that cannot tell leaves them all.
     async fn export(&self, traces: &mut Vec<DecidedTrace>) -> Result<(), String>;
+
+    /// Whether an export dropped part way writes nothing more, so the worker may give up on it
+    /// at its export timeout and retry. A sink whose writes still land after the caller stops
+    /// waiting says no: the worker then waits for its answer, as a retry would write twice.
+    fn cancel_safe(&self) -> bool {
+        true
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]

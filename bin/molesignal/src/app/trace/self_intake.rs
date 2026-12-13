@@ -180,6 +180,13 @@ impl TraceSink for SelfIntakeTraceSink {
         self.stores_own_traces || trace.stream.is_some()
     }
 
+    /// No: a write the WAL has queued is committed even when nobody waits for it any more.
+    /// Every step of a write is bounded on its own (the WAL's object writes have their timeout
+    /// and attempts), so waiting for the answer cannot hang.
+    fn cancel_safe(&self) -> bool {
+        false
+    }
+
     async fn export(&self, traces: &mut Vec<DecidedTrace>) -> Result<(), String> {
         self.write_unwritten_summaries().await?;
 

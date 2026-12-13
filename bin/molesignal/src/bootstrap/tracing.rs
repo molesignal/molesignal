@@ -206,6 +206,8 @@ impl TracingRuntime {
                     batch_delay: std::time::Duration::from_millis(
                         settings.telemetry.self_collect.batch_max_delay_ms,
                     ),
+                    // Not applied: the storage sink is not cancel safe, so the worker waits
+                    // for each write's answer instead (`SelfIntakeTraceSink::cancel_safe`).
                     export_timeout: std::time::Duration::from_secs(
                         settings.telemetry.self_collect.flush_timeout_secs,
                     ),

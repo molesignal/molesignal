@@ -433,12 +433,11 @@ impl SinkWorker {
         let mut attempt = 0_usize;
 
         loop {
-            let error =
-                match timeout(self.config.export_timeout, self.sink.export(&mut pending)).await {
-                    Ok(Ok(())) => None,
-                    Ok(Err(error)) => Some(("export_failed", error)),
-                    Err(_) => Some(("timeout", "export timeout".to_string())),
-                };
+            let error = match self.export(&mut pending).await {
+                Ok(Ok(())) => None,
+                Ok(Err(error)) => Some(("export_failed", error)),
+                Err(_) => Some(("timeout", "export timeout".to_string())),
+            };
 
             let Some((reason, error)) = error else {
                 self.health
@@ -497,6 +496,18 @@ impl SinkWorker {
         self.health
             .in_flight_spans
             .fetch_sub(in_flight, Ordering::Relaxed);
+    }
+
+    /// One attempt at `pending`, cut off at the export timeout only when the sink is cancel safe.
+    async fn export(
+        &self,
+        pending: &mut Vec<DecidedTrace>,
+    ) -> Result<Result<(), String>, tokio::time::error::Elapsed> {
+        if !self.sink.cancel_safe() {
+            return Ok(self.sink.export(pending).await);
+        }
+
+        timeout(self.config.export_timeout, self.sink.export(pending)).await
     }
 
     fn backoff(&self, attempt: usize) -> Duration {
@@ -575,9 +586,13 @@ mod tests {
 
     use super::*;
 
-    /// A sink whose every write takes a while, recording how many overlap and what it wrote.
+    /// A sink whose every write takes `delay`, recording its attempts, how many overlap and what
+    /// it wrote.
     #[derive(Default)]
     struct SlowSink {
+        delay: Duration,
+        not_cancel_safe: bool,
+        attempts: AtomicUsize,
         running: AtomicUsize,
         most_at_once: AtomicUsize,
         written: Mutex<Vec<String>>,
@@ -590,9 +605,10 @@ mod tests {
         }
 
         async fn export(&self, traces: &mut Vec<DecidedTrace>) -> Result<(), String> {
+            self.attempts.fetch_add(1, Ordering::SeqCst);
             let running = self.running.fetch_add(1, Ordering::SeqCst) + 1;
             self.most_at_once.fetch_max(running, Ordering::SeqCst);
-            sleep(Duration::from_millis(30)).await;
+            sleep(self.delay).await;
 
             self.written
                 .lock()
@@ -600,6 +616,10 @@ mod tests {
 
             self.running.fetch_sub(1, Ordering::SeqCst);
             Ok(())
+        }
+
+        fn cancel_safe(&self) -> bool {
+            !self.not_cancel_safe
         }
     }
 
@@ -625,7 +645,10 @@ mod tests {
     /// 存储的写入要等一次组提交：几批同时在途，每条 trace 只写一次，计数回到 0。
     #[tokio::test]
     async fn batches_are_written_concurrently_once_each() {
-        let sink = Arc::new(SlowSink::default());
+        let sink = Arc::new(SlowSink {
+            delay: Duration::from_millis(30),
+            ..SlowSink::default()
+        });
 
         let config = TraceSinkWorkerConfig {
             queue_capacity: 64,
@@ -664,5 +687,43 @@ mod tests {
         let health = health.expect("health").snapshot();
         assert_eq!(health.in_flight_spans, 0);
         assert_eq!(health.queued_spans, 0);
+    }
+
+    /// A write that outlasts the export timeout but still lands is waited for, not retried.
+    #[tokio::test]
+    async fn a_sink_that_is_not_cancel_safe_is_waited_for_past_the_timeout() {
+        let sink = Arc::new(SlowSink {
+            delay: Duration::from_millis(200),
+            not_cancel_safe: true,
+            ..SlowSink::default()
+        });
+
+        let config = TraceSinkWorkerConfig {
+            batch_size: 1,
+            batch_delay: Duration::from_millis(1),
+            export_timeout: Duration::from_millis(20),
+            ..TraceSinkWorkerConfig::default()
+        };
+
+        let (endpoint, health, join) = make_sink_worker(
+            Some(sink.clone() as Arc<dyn TraceSink>),
+            config,
+            TraceLimits::default(),
+            Delivery::Lossless,
+            SettlementSlot::default(),
+        );
+
+        let endpoint = endpoint.expect("endpoint");
+        enqueue_sink(Some(&endpoint), (trace(1), Vec::new())).await;
+        drop(endpoint);
+        join.expect("worker").await.unwrap();
+
+        assert_eq!(sink.attempts.load(Ordering::SeqCst), 1);
+        assert_eq!(sink.written.lock().len(), 1);
+
+        let health = health.expect("health").snapshot();
+        assert_eq!(health.in_flight_spans, 0);
+        assert_eq!(health.retries, 0);
+        assert!(health.last_error.is_none());
     }
 }
