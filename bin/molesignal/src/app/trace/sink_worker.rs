@@ -18,6 +18,7 @@ use std::{
     time::Duration,
 };
 
+use futures::{StreamExt, stream};
 use parking_lot::RwLock;
 use serde::Serialize;
 use signals::{
@@ -51,6 +52,10 @@ pub struct TraceSinkWorkerConfig {
     /// Attempts at one batch before a best-effort sink drops it. A lossless sink keeps trying.
     pub max_attempts: usize,
     pub initial_backoff: Duration,
+    /// Batches written at once. A store that commits writes in groups, such as the object WAL
+    /// behind this deployment's own storage, takes several batches in one commit, so more of them
+    /// in flight raise the throughput a single batch's commit latency would cap.
+    pub concurrency: usize,
 }
 
 impl Default for TraceSinkWorkerConfig {
@@ -62,6 +67,7 @@ impl Default for TraceSinkWorkerConfig {
             export_timeout: Duration::from_secs(5),
             max_attempts: 3,
             initial_backoff: Duration::from_millis(100),
+            concurrency: 1,
         }
     }
 }
@@ -74,6 +80,7 @@ impl TraceSinkWorkerConfig {
             || self.export_timeout.is_zero()
             || self.max_attempts == 0
             || self.initial_backoff.is_zero()
+            || self.concurrency == 0
         {
             return Err("Trace sink queue/batch/timeout/retry settings must be non-zero".into());
         }
@@ -317,35 +324,61 @@ struct SinkWorker {
 }
 
 impl SinkWorker {
-    async fn run(self, mut receiver: mpsc::Receiver<QueuedTrace>) {
-        while let Some((first, mut origins)) = receiver.recv().await {
-            self.dequeued(&first);
-            let mut batch = vec![first];
-            let deadline = sleep(self.config.batch_delay);
-            tokio::pin!(deadline);
+    /// Takes batches off the queue and writes up to `concurrency` of them at once. With every
+    /// writer busy the queue is not read, so it fills and pushes back on the pipeline.
+    async fn run(self, receiver: mpsc::Receiver<QueuedTrace>) {
+        let worker = &self;
 
-            while batch.len() < self.config.batch_size {
-                tokio::select! {
-                    _ = &mut deadline => break,
-                    next = receiver.recv() => match next {
-                        Some((trace, more)) => {
-                            self.dequeued(&trace);
-                            batch.push(trace);
-                            origins.extend(more);
-                        }
-                        None => break,
+        let batches = stream::unfold(receiver, |mut receiver| async move {
+            let batch = worker.next_batch(&mut receiver).await?;
+            Some((batch, receiver))
+        });
+
+        batches
+            .for_each_concurrent(
+                self.config.concurrency.max(1),
+                |(batch, origins)| async move {
+                    worker.write(batch).await;
+
+                    // Written, or refused for good: either way nothing of the batch needs a replay. A
+                    // batch still unwritten at shutdown never gets here, and is replayed.
+                    if let Some(settlement) =
+                        worker.settlement.get().filter(|_| !origins.is_empty())
+                    {
+                        settlement.settle(&origins);
                     }
+                },
+            )
+            .await;
+    }
+
+    /// The next batch: the first trace waited for, then whatever follows within `batch_delay`, up
+    /// to `batch_size`. None once the queue is closed and empty.
+    async fn next_batch(
+        &self,
+        receiver: &mut mpsc::Receiver<QueuedTrace>,
+    ) -> Option<(Vec<DecidedTrace>, Vec<SpanOrigin>)> {
+        let (first, mut origins) = receiver.recv().await?;
+        self.dequeued(&first);
+        let mut batch = vec![first];
+        let deadline = sleep(self.config.batch_delay);
+        tokio::pin!(deadline);
+
+        while batch.len() < self.config.batch_size {
+            tokio::select! {
+                _ = &mut deadline => break,
+                next = receiver.recv() => match next {
+                    Some((trace, more)) => {
+                        self.dequeued(&trace);
+                        batch.push(trace);
+                        origins.extend(more);
+                    }
+                    None => break,
                 }
             }
-
-            self.write(batch).await;
-
-            // Written, or refused for good: either way nothing of the batch needs a replay. A
-            // batch still unwritten at shutdown never gets here, and is replayed.
-            if let Some(settlement) = self.settlement.get().filter(|_| !origins.is_empty()) {
-                settlement.settle(&origins);
-            }
         }
+
+        Some((batch, origins))
     }
 
     fn dequeued(&self, trace: &DecidedTrace) {
@@ -392,7 +425,10 @@ impl SinkWorker {
         }
 
         let spans = span_count(&pending);
-        self.health.in_flight_spans.store(spans, Ordering::Relaxed);
+        let mut in_flight = spans;
+        self.health
+            .in_flight_spans
+            .fetch_add(in_flight, Ordering::Relaxed);
         let export_started = Instant::now();
         let mut attempt = 0_usize;
 
@@ -421,9 +457,13 @@ impl SinkWorker {
             };
 
             attempt += 1;
+            let left = span_count(&pending);
+
             self.health
                 .in_flight_spans
-                .store(span_count(&pending), Ordering::Relaxed);
+                .fetch_sub(in_flight.saturating_sub(left), Ordering::Relaxed);
+
+            in_flight = left;
             self.health.fail(error.clone());
 
             // A lossless sink gives up only on the process's own traces: once nothing of a
@@ -454,7 +494,9 @@ impl SinkWorker {
             sleep(self.backoff(attempt)).await;
         }
 
-        self.health.in_flight_spans.store(0, Ordering::Relaxed);
+        self.health
+            .in_flight_spans
+            .fetch_sub(in_flight, Ordering::Relaxed);
     }
 
     fn backoff(&self, attempt: usize) -> Duration {
@@ -521,4 +563,106 @@ pub(super) fn record_shutdown_residue(
 
 fn span_count(traces: &[DecidedTrace]) -> usize {
     traces.iter().map(|trace| trace.spans.len()).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicUsize;
+
+    use async_trait::async_trait;
+    use parking_lot::Mutex;
+    use signals::trace_normalization::SamplingReason;
+
+    use super::*;
+
+    /// A sink whose every write takes a while, recording how many overlap and what it wrote.
+    #[derive(Default)]
+    struct SlowSink {
+        running: AtomicUsize,
+        most_at_once: AtomicUsize,
+        written: Mutex<Vec<String>>,
+    }
+
+    #[async_trait]
+    impl TraceSink for SlowSink {
+        fn name(&self) -> &'static str {
+            "self_intake"
+        }
+
+        async fn export(&self, traces: &mut Vec<DecidedTrace>) -> Result<(), String> {
+            let running = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+            self.most_at_once.fetch_max(running, Ordering::SeqCst);
+            sleep(Duration::from_millis(30)).await;
+
+            self.written
+                .lock()
+                .extend(traces.drain(..).map(|trace| trace.trace_id));
+
+            self.running.fetch_sub(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    fn trace(index: usize) -> DecidedTrace {
+        let mut spans = signals::trace_fixtures::canonical_http_trace();
+        let trace_id = format!("{index:032x}");
+
+        for span in &mut spans {
+            span.trace_id = trace_id.clone();
+        }
+
+        DecidedTrace {
+            org_id: "org".into(),
+            stream: Some("traces".into()),
+            trace_id,
+            policy_version: 1,
+            kept: true,
+            reason: SamplingReason::TrustedForced,
+            spans,
+        }
+    }
+
+    /// 存储的写入要等一次组提交：几批同时在途，每条 trace 只写一次，计数回到 0。
+    #[tokio::test]
+    async fn batches_are_written_concurrently_once_each() {
+        let sink = Arc::new(SlowSink::default());
+
+        let config = TraceSinkWorkerConfig {
+            queue_capacity: 64,
+            batch_size: 2,
+            batch_delay: Duration::from_millis(1),
+            concurrency: 4,
+            ..TraceSinkWorkerConfig::default()
+        };
+
+        let (endpoint, health, join) = make_sink_worker(
+            Some(sink.clone() as Arc<dyn TraceSink>),
+            config,
+            TraceLimits::default(),
+            Delivery::Lossless,
+            SettlementSlot::default(),
+        );
+
+        let endpoint = endpoint.expect("endpoint");
+
+        for index in 0..32 {
+            enqueue_sink(Some(&endpoint), (trace(index), Vec::new())).await;
+        }
+
+        drop(endpoint);
+        join.expect("worker").await.unwrap();
+
+        let mut written = sink.written.lock().clone();
+        written.sort();
+        written.dedup();
+        assert_eq!(written.len(), 32);
+        assert_eq!(sink.written.lock().len(), 32);
+
+        assert!(sink.most_at_once.load(Ordering::SeqCst) > 1);
+        assert!(sink.most_at_once.load(Ordering::SeqCst) <= 4);
+
+        let health = health.expect("health").snapshot();
+        assert_eq!(health.in_flight_spans, 0);
+        assert_eq!(health.queued_spans, 0);
+    }
 }

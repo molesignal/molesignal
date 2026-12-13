@@ -38,6 +38,11 @@ use crate::{
     },
 };
 
+/// Batches of kept traces written to this deployment's own storage at once. Each write waits for
+/// its dataset's WAL group commit, an object PUT; one batch at a time capped trace intake at what
+/// one batch per commit carries, and pushed back on senders well below what storage takes.
+const TRACE_STORAGE_WRITES: usize = 8;
+
 pub(super) struct TracingRuntime {
     pub(super) policy_loaded: bool,
     pub(super) tail_sampler: Arc<TailSampler>,
@@ -204,6 +209,7 @@ impl TracingRuntime {
                     export_timeout: std::time::Duration::from_secs(
                         settings.telemetry.self_collect.flush_timeout_secs,
                     ),
+                    concurrency: TRACE_STORAGE_WRITES,
                     ..TraceSinkWorkerConfig::default()
                 },
                 external: TraceSinkWorkerConfig {

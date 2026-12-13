@@ -439,6 +439,7 @@ mod tests {
             export_timeout: Duration::from_secs(1),
             max_attempts: 1,
             initial_backoff: Duration::from_millis(1),
+            concurrency: 1,
         };
         TracePipelineConfig {
             candidate_capacity: 32,
