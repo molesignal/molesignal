@@ -100,6 +100,7 @@ function TreeItem({
         type="button"
         onClick={() => onSelect(node.path)}
         style={indent}
+        title={node.file.description ?? undefined}
         data-agent-knowledge-file={node.path}
         className={cn(
           'flex h-8 w-full items-center gap-1.5 rounded-md pr-2 text-left text-xs',

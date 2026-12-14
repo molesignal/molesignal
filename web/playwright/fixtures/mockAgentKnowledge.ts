@@ -2,27 +2,78 @@
  * Mock Mole Agent knowledge, memory, @ references and the start of an
  * investigation from an incident.
  *
- * The organization's knowledge has MOLE.md, services.md and a runbook changed
- * after MOLE.md (so the entry file may be out of date); the Platform team's is
- * empty and Payments' has one file. The signed-in `dev` user may change all of
+ * The organization's knowledge has MOLE.md, services.md (with frontmatter), a
+ * runbook MOLE.md points to and an on-call note it does not (a finding); the
+ * Platform team's is empty and Payments' has one file and no MOLE.md. Every
+ * change keeps a revision, deletions included, and a save made from an old
+ * version is refused with 409. The signed-in `dev` user may change all of
  * them (they hold agent.manage). Their own memory holds a preference and a
  * fact; memory distillation is off. Kept per test.
  */
 import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 
 import express, { type Express } from 'express';
 
-import type { KnowledgeFile } from '../../src/api/agent/knowledge';
+import type {
+  KnowledgeFile,
+  KnowledgeFinding,
+  KnowledgeRevision,
+  KnowledgeRevisionAction,
+} from '../../src/api/agent/knowledge';
 import type { Memory } from '../../src/api/agent/memory';
 
 const MINUTE = 60_000_000;
+const ENTRY = 'MOLE.md';
+
+const hashOf = (content: string) => createHash('sha256').update(content).digest('hex');
+
+/** The frontmatter's description, else the first heading, as the backend reads them. */
+function describe(content: string): string | null {
+  const front = /^---\n([\s\S]*?)\n---\n/.exec(content);
+  const described = front?.[1]?.match(/^description:\s*(.+)$/m)?.[1]?.trim();
+  if (described) return described;
+  return /^#{1,6}\s+(.+?)\s*#*$/m.exec(content)?.[1] ?? null;
+}
+
+/** The `@path` references: a `.` or a `/` in them, not after a name. */
+function references(content: string): string[] {
+  return [...content.matchAll(/(?:^|[^\w.@-])@([\w./-]*[./][\w./-]*)/g)].map((match) =>
+    (match[1] ?? '').replace(/[./]+$/, ''),
+  );
+}
+
+/** The findings of a base: what the backend's check names that these files can show. */
+function findingsOf(files: readonly KnowledgeFile[]): KnowledgeFinding[] {
+  if (files.length === 0) return [];
+  const paths = new Set(files.map((file) => file.path));
+  const findings: KnowledgeFinding[] = [];
+  if (!paths.has(ENTRY)) findings.push({ kind: 'entry_missing' });
+  for (const file of files) {
+    for (const target of new Set(references(file.content))) {
+      if (!paths.has(target)) findings.push({ kind: 'broken_reference', path: file.path, target });
+    }
+  }
+  const entry = files.find((file) => file.path === ENTRY);
+  if (entry) {
+    const reached = new Set([ENTRY, ...references(entry.content)]);
+    for (const file of files) {
+      if (!reached.has(file.path)) findings.push({ kind: 'not_in_entry', path: file.path });
+    }
+  }
+  return findings;
+}
 
 export function registerAgentKnowledgeRoutes(app: Express, nowIso: string) {
   const now = Date.parse(nowIso) * 1000;
+  let clock = now;
   const file = (path: string, content: string, ago: number): KnowledgeFile => ({
     path,
     content,
+    contentHash: hashOf(content),
     sizeBytes: Buffer.byteLength(content),
+    description: describe(content),
+    verifiedAt: null,
     updatedBy: 'dev',
     updatedAt: now - ago,
   });
@@ -31,8 +82,13 @@ export function registerAgentKnowledgeRoutes(app: Express, nowIso: string) {
       'org',
       [
         file('MOLE.md', '# Acme\n\n- @services.md - what runs where\n- @runbooks/api-5xx.md - when the API answers 5xx\n', 90 * MINUTE),
-        file('services.md', '# Services\n\n| Service | Owner |\n|---|---|\n| checkout | Payments |\n', 90 * MINUTE),
+        file(
+          'services.md',
+          '---\ndescription: What runs where and who owns it\n---\n# Services\n\n| Service | Owner |\n|---|---|\n| checkout | Payments |\n',
+          90 * MINUTE,
+        ),
         file('runbooks/api-5xx.md', '# API 5xx\n\n1. Check the load balancer.\n2. Roll back the last deploy.\n', 10 * MINUTE),
+        file('oncall.md', '# On-call handover\n', 20 * MINUTE),
       ],
     ],
     ['team:team-platform', []],
@@ -41,11 +97,49 @@ export function registerAgentKnowledgeRoutes(app: Express, nowIso: string) {
   const keyOf = (scope: unknown, teamId: unknown) =>
     scope === 'team' ? `team:${String(teamId ?? '')}` : 'org';
   const teams: Record<string, string> = { 'team-platform': 'Platform', 'team-payments': 'Payments' };
+  const revisions = new Map<string, (KnowledgeRevision & { content: string })[]>();
+  let revisionCount = 0;
+
+  const record = (
+    key: string,
+    path: string,
+    action: KnowledgeRevisionAction,
+    content: string,
+    previousPath: string | null = null,
+  ) => {
+    clock += 1_000_000;
+    revisionCount += 1;
+    const list = revisions.get(key) ?? [];
+    list.unshift({
+      id: `rev-${revisionCount}`,
+      path,
+      action,
+      sizeBytes: Buffer.byteLength(content),
+      contentHash: hashOf(content),
+      previousPath,
+      chatId: null,
+      createdBy: 'dev',
+      createdAt: clock,
+      content,
+    });
+    revisions.set(key, list);
+  };
+  const write = (key: string, path: string, content: string, action?: KnowledgeRevisionAction) => {
+    const files = bases.get(key) ?? [];
+    const before = files.find((item) => item.path === path);
+    if (before?.contentHash === hashOf(content)) return;
+    bases.set(key, [
+      ...files.filter((item) => item.path !== path),
+      { ...file(path, content, 0), updatedAt: clock + 1_000_000 },
+    ]);
+    record(key, path, action ?? (before ? 'updated' : 'created'), content);
+  };
+  const meta = ({ content: _content, contentHash: _hash, ...rest }: KnowledgeFile) => rest;
 
   app.get('/api/v1/agent/knowledge', (_req, res) => {
     const summary = (key: string) => {
       const files = bases.get(key) ?? [];
-      const entry = files.find((item) => item.path === 'MOLE.md');
+      const entry = files.find((item) => item.path === ENTRY);
       return {
         scope: key === 'org' ? 'org' : 'team',
         teamId: key === 'org' ? null : key.slice('team:'.length),
@@ -54,16 +148,14 @@ export function registerAgentKnowledgeRoutes(app: Express, nowIso: string) {
         bytes: files.reduce((total, item) => total + item.sizeBytes, 0),
         entry: Boolean(entry),
         entryUpdatedAt: entry?.updatedAt ?? null,
-        changedSinceEntry: entry
-          ? files.filter((item) => item.path !== 'MOLE.md' && item.updatedAt > entry.updatedAt).length
-          : 0,
+        findings: findingsOf(files).length,
         updatedAt: files.length ? Math.max(...files.map((item) => item.updatedAt)) : null,
         canEdit: true,
       };
     };
     res.json({
       bases: ['org', 'team:team-payments', 'team:team-platform'].map(summary),
-      entryFile: 'MOLE.md',
+      entryFile: ENTRY,
       limits: { maxFileBytes: 1_048_576, maxTotalBytes: 5_242_880, maxFiles: 200 },
     });
   });
@@ -71,7 +163,8 @@ export function registerAgentKnowledgeRoutes(app: Express, nowIso: string) {
   app.get('/api/v1/agent/knowledge/files', (req, res) => {
     const files = bases.get(keyOf(req.query.scope, req.query.teamId)) ?? [];
     res.json({
-      files: files.map(({ content: _content, ...meta }) => meta),
+      files: [...files].sort((a, b) => a.path.localeCompare(b.path)).map(meta),
+      findings: findingsOf(files),
       canEdit: true,
     });
   });
@@ -94,8 +187,16 @@ export function registerAgentKnowledgeRoutes(app: Express, nowIso: string) {
       res.status(400).json({ error: 'invalid', message: `\`${path}\` is not a knowledge path` });
       return;
     }
-    const next = file(path, String(req.body?.content ?? ''), 0);
-    bases.set(key, [...files.filter((item) => item.path !== path), next]);
+    const current = files.find((item) => item.path === path);
+    if (req.body?.create && current) {
+      res.status(409).json({ error: 'conflict', message: `\`${path}\` already exists` });
+      return;
+    }
+    if (req.body?.baseHash && current?.contentHash !== req.body.baseHash) {
+      res.status(409).json({ error: 'conflict', message: `\`${path}\` changed since it was read; read it again` });
+      return;
+    }
+    write(key, path, String(req.body?.content ?? ''));
     res.json({ written: true });
   });
 
@@ -103,22 +204,74 @@ export function registerAgentKnowledgeRoutes(app: Express, nowIso: string) {
     const key = keyOf(req.query.scope, req.query.teamId);
     const path = String(req.query.path ?? '');
     const files = bases.get(key) ?? [];
-    const kept = files.filter((item) => item.path !== path && !item.path.startsWith(`${path}/`));
-    bases.set(key, kept);
-    res.json({ deleted: kept.length < files.length });
+    const gone = files.filter((item) => item.path === path || item.path.startsWith(`${path}/`));
+    bases.set(key, files.filter((item) => !gone.includes(item)));
+    for (const item of gone) record(key, item.path, 'deleted', item.content);
+    res.json({ deleted: gone.length > 0, paths: gone.map((item) => item.path) });
   });
 
   app.post('/api/v1/agent/knowledge/move', (req, res) => {
     const key = keyOf(req.body?.scope, req.body?.teamId);
     const files = bases.get(key) ?? [];
-    const found = files.find((item) => item.path === req.body?.from);
+    const from = String(req.body?.from ?? '');
+    const to = String(req.body?.to ?? from);
+    const found = files.find((item) => item.path === from);
     if (!found) {
       res.status(404).json({ error: 'not_found', message: 'knowledge file not found' });
       return;
     }
-    found.path = String(req.body?.to ?? found.path);
+    found.path = to;
     found.updatedAt = now;
-    res.json({ moved: true });
+    for (const revision of revisions.get(key) ?? []) if (revision.path === from) revision.path = to;
+    record(key, to, 'renamed', found.content, from);
+    const relinked: string[] = [];
+    for (const other of [...files]) {
+      if (other.path === to || !references(other.content).includes(from)) continue;
+      write(key, other.path, other.content.split(`@${from}`).join(`@${to}`));
+      relinked.push(other.path);
+    }
+    res.json({ moved: true, relinked });
+  });
+
+  app.get('/api/v1/agent/knowledge/history', (req, res) => {
+    const key = keyOf(req.query.scope, req.query.teamId);
+    const list = (revisions.get(key) ?? []).filter((revision) => revision.path === req.query.path);
+    res.json({ revisions: list.map(({ content: _content, ...rest }) => rest) });
+  });
+
+  app.get('/api/v1/agent/knowledge/revision', (req, res) => {
+    const key = keyOf(req.query.scope, req.query.teamId);
+    const found = (revisions.get(key) ?? []).find((revision) => revision.id === req.query.id);
+    if (!found) {
+      res.status(404).json({ error: 'not_found', message: 'knowledge revision not found' });
+      return;
+    }
+    res.json(found);
+  });
+
+  app.get('/api/v1/agent/knowledge/deleted', (req, res) => {
+    const key = keyOf(req.query.scope, req.query.teamId);
+    const present = new Set((bases.get(key) ?? []).map((item) => item.path));
+    const latest = new Map<string, KnowledgeRevision & { content: string }>();
+    for (const revision of revisions.get(key) ?? []) {
+      if (!latest.has(revision.path)) latest.set(revision.path, revision);
+    }
+    res.json({
+      files: [...latest.values()]
+        .filter((revision) => revision.action === 'deleted' && !present.has(revision.path))
+        .map(({ content: _content, ...rest }) => rest),
+    });
+  });
+
+  app.post('/api/v1/agent/knowledge/restore', (req, res) => {
+    const key = keyOf(req.body?.scope, req.body?.teamId);
+    const found = (revisions.get(key) ?? []).find((revision) => revision.id === req.body?.id);
+    if (!found) {
+      res.status(404).json({ error: 'not_found', message: 'knowledge revision not found' });
+      return;
+    }
+    write(key, found.path, found.content, 'restored');
+    res.json({ restored: true, path: found.path });
   });
 
   // Only the file names and the scope matter here; every file is taken as a short text.
@@ -130,15 +283,11 @@ export function registerAgentKnowledgeRoutes(app: Express, nowIso: string) {
       const field = (name: string) => new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r]*)`).exec(text)?.[1];
       const key = keyOf(field('scope'), field('teamId'));
       const names = [...text.matchAll(/name="file"; filename="([^"]+)"/g)].map((match) => match[1] ?? '');
-      const files = bases.get(key) ?? [];
       const written = names.filter((name) => !name.split('/').some((part) => part.startsWith('.')));
       const skipped = names
         .filter((name) => !written.includes(name))
         .map((path) => ({ path, reason: 'hidden_or_invalid_path' }));
-      bases.set(key, [
-        ...files.filter((item) => !written.includes(item.path)),
-        ...written.map((path) => file(path, `# ${path}\n`, 0)),
-      ]);
+      for (const path of written) write(key, path, `# ${path}\n`);
       res.json({ written: written.length, skipped });
     },
   );

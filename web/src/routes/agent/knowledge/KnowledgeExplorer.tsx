@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, CircleAlert, FilePlus2, FolderPlus, FolderUp, Upload, Wand2 } from 'lucide-react';
+import { ArchiveRestore, ChevronDown, FilePlus2, FolderPlus, FolderUp, Upload, Wand2 } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -28,15 +28,19 @@ import { useMoleAgentStore } from '@/stores/useMoleAgentStore';
 import { FileEditor } from './FileEditor';
 import { buildTree, parentFolders, uploadPath } from './fileTree';
 import { FileTreeNav } from './FileTreeNav';
+import { KnowledgeFindings } from './KnowledgeFindings';
 import { formatSize } from './KnowledgeView';
+import { RevisionHistory } from './RevisionHistory';
 
 /** The folder-picking attribute React does not know by name. */
 const FOLDER_PICKER = { webkitdirectory: '', directory: '' } as Record<string, string>;
 
 /**
  * One knowledge base: its files as a tree beside the file open, the quota it
- * is within, and the ways to fill it: write a file, upload files or a folder,
- * have Mole Agent change it, or interview the person with /init.
+ * is within, what its check found, and the ways to fill it: write a file,
+ * upload files or a folder, have Mole Agent change it, interview the person
+ * with /init, or tidy it with /tidy-knowledge. Deleted files stay in the
+ * history and are restored from it.
  */
 export function KnowledgeExplorer({
   base,
@@ -65,6 +69,7 @@ export function KnowledgeExplorer({
   const [creating, setCreating] = React.useState<{ kind: 'file' | 'folder'; path: string } | null>(
     null,
   );
+  const [showDeleted, setShowDeleted] = React.useState(false);
   const filesInput = React.useRef<HTMLInputElement>(null);
   const folderInput = React.useRef<HTMLInputElement>(null);
 
@@ -92,7 +97,8 @@ export function KnowledgeExplorer({
   const fail = (error: unknown) => toast.error(toApiError(error).message);
 
   const create = useMutation({
-    mutationFn: (path: string) => writeKnowledgeFile(scope, path, path === ENTRY_FILE ? `# ${name}\n` : ''),
+    mutationFn: (path: string) =>
+      writeKnowledgeFile(scope, path, path === ENTRY_FILE ? `# ${name}\n` : '', { create: true }),
     onSuccess: async (_, path) => {
       setCreating(null);
       await refresh();
@@ -152,6 +158,14 @@ export function KnowledgeExplorer({
           </p>
         </div>
         <span className="flex-1" />
+        <ChromeButton
+          size="sm"
+          aria-label={t('knowledge.history.deleted_title')}
+          title={t('knowledge.history.deleted_title')}
+          onClick={() => setShowDeleted(true)}
+        >
+          <ArchiveRestore className="h-3.5 w-3.5" />
+        </ChromeButton>
         {canEdit && (
           <div className="flex flex-wrap items-center gap-1.5">
             {/* A file or a folder by its path: "runbooks/api-5xx.md" makes both. */}
@@ -206,18 +220,21 @@ export function KnowledgeExplorer({
           {...FOLDER_PICKER}
         />
       </div>
+      <RevisionHistory
+        scope={scope}
+        path={null}
+        open={showDeleted}
+        onOpenChange={setShowDeleted}
+        canEdit={canEdit}
+        onRestored={show}
+      />
 
-      {base.changedSinceEntry > 0 && (
-        <div className="flex flex-wrap items-center gap-2 bg-[var(--yellow-tint)] px-4 py-2 text-xs text-[var(--yellow-ink)]">
-          <CircleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-          <span className="min-w-0 flex-1">{t('knowledge.stale', { count: base.changedSinceEntry })}</span>
-          {canEdit && (
-            <ChromeButton size="sm" onClick={() => ask(t('knowledge.update_entry_prompt'))}>
-              {t('knowledge.update_entry')}
-            </ChromeButton>
-          )}
-        </div>
-      )}
+      <KnowledgeFindings
+        findings={files.data?.findings ?? []}
+        canEdit={canEdit}
+        onOpenFile={show}
+        onTidy={() => ask('/tidy-knowledge')}
+      />
       {!canEdit && (
         <p className="border-b border-bd-0 px-4 py-2 text-xs text-tx-2">{t('knowledge.read_only')}</p>
       )}

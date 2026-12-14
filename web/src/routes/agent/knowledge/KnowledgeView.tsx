@@ -82,7 +82,7 @@ export function KnowledgeView() {
 
 /**
  * A base in the list, one line like the files beside it: its name and how many
- * files it has, with a mark when MOLE.md is missing or older than the rest.
+ * files it has, with a mark when its check found something worth a look.
  */
 function BaseRow({
   base,
@@ -96,12 +96,7 @@ function BaseRow({
   const { t } = useTranslation('agent');
   const Icon = base.scope === 'org' ? Building2 : Users;
   const name = base.scope === 'org' ? t('knowledge.org') : (base.teamName ?? base.teamId ?? '');
-  const warning =
-    base.changedSinceEntry > 0
-      ? t('knowledge.stale_short', { count: base.changedSinceEntry })
-      : !base.entry && base.files > 0
-        ? t('knowledge.entry_missing')
-        : null;
+  const warning = base.findings > 0 ? t('knowledge.findings.short', { count: base.findings }) : null;
   return (
     <button
       type="button"
@@ -122,7 +117,7 @@ function BaseRow({
       <span className="min-w-0 flex-1 truncate text-xs font-strong">{name}</span>
       {warning && (
         <span
-          data-agent-knowledge-stale={base.changedSinceEntry > 0 ? '' : undefined}
+          data-agent-knowledge-base-findings={base.findings}
           title={warning}
           className="shrink-0 text-[var(--yellow-ink)]"
         >

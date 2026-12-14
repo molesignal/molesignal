@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Sparkles, Trash2 } from 'lucide-react';
+import { History, Pencil, Sparkles, Trash2 } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -21,6 +21,8 @@ import { toast } from '@/shell/ui/sonner';
 
 import { MarkdownMessage } from '../markdown';
 import { isMarkdown } from './fileTree';
+import { withoutFrontmatter } from './frontmatter';
+import { RevisionHistory } from './RevisionHistory';
 import { liveEditingLoses, MarkdownEditor } from '../markdownEditor/MarkdownEditor';
 
 type FileMode = 'preview' | 'edit' | 'source';
@@ -30,7 +32,8 @@ type FileMode = 'preview' | 'edit' | 'source';
  * who may change this base, renamed or deleted. Markdown is edited as it reads
  * ("- " turns into a bullet), or as source; a file with Markdown the live editor
  * would not keep is edited as source. A file being changed keeps its draft until
- * it is saved or given up.
+ * it is saved or given up; a save made from a version someone else has changed
+ * since is refused, and every saved version stays in the file's history.
  */
 export function FileEditor({
   scope,
@@ -68,24 +71,32 @@ export function FileEditor({
   );
   const [renaming, setRenaming] = React.useState<string | null>(null);
   const [deleting, setDeleting] = React.useState(false);
+  const [history, setHistory] = React.useState(false);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['agent', 'knowledge'] });
   const fail = (error: unknown) => toast.error(toApiError(error).message);
 
   const save = useMutation({
-    mutationFn: (content: string) => writeKnowledgeFile(scope, path, content),
+    mutationFn: (content: string) =>
+      writeKnowledgeFile(scope, path, content, { baseHash: file.data?.contentHash }),
     onSuccess: async () => {
       toast.success(t('knowledge.saved'));
       setDraft(null);
       setMode('preview');
       await refresh();
     },
-    onError: fail,
+    // Changed by someone else since it was opened: the draft stays, to be copied over.
+    onError: (error) =>
+      toApiError(error).status === 409 ? toast.error(t('knowledge.changed_since')) : fail(error),
   });
   const move = useMutation({
     mutationFn: (to: string) => moveKnowledgeFile(scope, path, to),
-    onSuccess: async (_, to) => {
-      toast.success(t('knowledge.renamed'));
+    onSuccess: async (relinked, to) => {
+      toast.success(
+        relinked.length > 0
+          ? t('knowledge.renamed_relinked', { count: relinked.length })
+          : t('knowledge.renamed'),
+      );
       setRenaming(null);
       await refresh();
       onMoved(to);
@@ -108,6 +119,8 @@ export function FileEditor({
   const content = file.data?.content ?? '';
   const text = draft ?? content;
   const dirty = draft !== null && draft !== content;
+  const description = file.data?.description;
+  const verifiedAt = file.data?.verifiedAt;
 
   return (
     <div data-agent-knowledge-editor={path} className="flex h-full min-h-0 flex-col">
@@ -143,6 +156,16 @@ export function FileEditor({
           </span>
         )}
         <span className="flex-1" />
+        {renaming === null && (
+          <ChromeButton
+            size="sm"
+            aria-label={t('knowledge.history.title')}
+            title={t('knowledge.history.title')}
+            onClick={() => setHistory(true)}
+          >
+            <History className="h-3.5 w-3.5" />
+          </ChromeButton>
+        )}
         {canEdit && renaming === null && (
           <>
             <ViewTabs<FileMode>
@@ -206,7 +229,14 @@ export function FileEditor({
           </>
         ) : markdown ? (
           <div className="px-6 py-5">
-            <MarkdownMessage content={text} variant="article" />
+            {(description || verifiedAt) && (
+              <p data-agent-knowledge-meta className="mb-4 text-xs text-tx-2">
+                {description}
+                {description && verifiedAt ? ' · ' : ''}
+                {verifiedAt ? t('knowledge.verified', { time: formatMicrosActive(verifiedAt) }) : ''}
+              </p>
+            )}
+            <MarkdownMessage content={withoutFrontmatter(text)} variant="article" />
           </div>
         ) : (
           <pre className="whitespace-pre-wrap break-words px-4 py-3 font-mono text-xs leading-5 text-tx-1">
@@ -227,6 +257,14 @@ export function FileEditor({
         </div>
       )}
 
+      <RevisionHistory
+        scope={scope}
+        path={path}
+        open={history}
+        onOpenChange={setHistory}
+        canEdit={canEdit}
+        onRestored={() => setDraft(null)}
+      />
       <ConfirmDialog
         open={deleting}
         onOpenChange={setDeleting}
