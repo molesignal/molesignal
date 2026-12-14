@@ -1842,11 +1842,11 @@ paths:
   /api/v1/alerts/rules/{id}:
     put: { summary: Update (rule threshold change resets consecutive counter) }
     delete: { summary: Delete }
-  /api/v1/alerts/escalations: { post: { summary: Create escalation policy } }
-  /api/v1/alerts/incidents: { get: { summary: List incidents } }
-  /api/v1/alerts/incidents/{id}/ack: { post: { summary: Ack } }
-  /api/v1/alerts/incidents/{id}/resolve: { post: { summary: Resolve } }
-  /api/v1/alerts/incidents/{id}/business-impact:
+  /api/v1/oncall/escalations: { post: { summary: Create escalation policy } }
+  /api/v1/incidents: { get: { summary: List incidents } }
+  /api/v1/incidents/{id}/ack: { post: { summary: Ack } }
+  /api/v1/incidents/{id}/resolve: { post: { summary: Resolve } }
+  /api/v1/incidents/{id}/business-impact:
     get:
       summary: For each business key the spans carry, the values whose requests to the incident's services failed most around its trigger (needs streams.query or sys.telemetry.read)
 
