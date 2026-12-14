@@ -4,8 +4,8 @@
 //! 排班的覆盖时段：谁在什么时候值班，由后端按排班时区、夏令时和生效时段算好，前端只负责画。
 //!
 //! - 排班的列表和详情都带 `coverage`：从一天前到 14 天后的时段（[`schedule_view`]）；
-//! - `GET /schedules/{id}/coverage?from=&to=`：任意一段，最长 90 天；
-//! - `POST /schedules/coverage-preview`：编辑中、还没保存的排班的时段，给编辑抽屉预览用。
+//! - `GET /oncall/schedules/{id}/coverage?from=&to=`：任意一段，最长 90 天；
+//! - `POST /oncall/schedules/coverage-preview`：编辑中、还没保存的排班的时段，给编辑抽屉预览用。
 
 use axum::{
     Extension, Json, Router,
@@ -38,8 +38,8 @@ const DEFAULT_PREVIEW_MICROS: i64 = 7 * DAY_MICROS;
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/schedules/{id}/coverage", get(coverage))
-        .route("/schedules/coverage-preview", post(preview))
+        .route("/oncall/schedules/{id}/coverage", get(coverage))
+        .route("/oncall/schedules/coverage-preview", post(preview))
 }
 
 /// 排班本身加上从一天前到 14 天后的覆盖时段。
@@ -90,7 +90,7 @@ fn range(
 }
 
 #[resource_permission(
-    action = "schedules.read",
+    action = "oncall.schedules.read",
     resource = Schedule,
     id = Id::from_string(id),
     bind = schedule
@@ -128,7 +128,7 @@ fn default_enabled() -> bool {
     true
 }
 
-#[permission("schedules.read")]
+#[permission("oncall.schedules.read")]
 async fn preview(
     Extension(ctx): Extension<IamContext>,
     Json(req): Json<PreviewReq>,

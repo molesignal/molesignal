@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! 节假日日历（读要 `alerts.calendars.read`，改要 `alerts.calendars.manage`）：
+//! 节假日日历（读要 `oncall.calendars.read`，改要 `oncall.calendars.manage`）：
 //!
-//! - `GET /api/v1/alerts/holiday-calendars`、`POST`（`{name, description, days}`）；
-//! - `GET|PUT|DELETE /api/v1/alerts/holiday-calendars/{id}`：被引用着的不能删（409）；
-//! - `GET /api/v1/alerts/holiday-calendars/{id}/references`：哪些地方引用了它；
-//! - `POST /api/v1/alerts/holiday-calendars/parse`（`{content}`）：读 ICS，返回每一天，只给预览，
+//! - `GET /api/v1/oncall/holiday-calendars`、`POST`（`{name, description, days}`）；
+//! - `GET|PUT|DELETE /api/v1/oncall/holiday-calendars/{id}`：被引用着的不能删（409）；
+//! - `GET /api/v1/oncall/holiday-calendars/{id}/references`：哪些地方引用了它；
+//! - `POST /api/v1/oncall/holiday-calendars/parse`（`{content}`）：读 ICS，返回每一天，只给预览，
 //!   不存。
 
 use axum::{
@@ -40,18 +40,18 @@ const MAX_ICS_BYTES: usize = 2 * 1024 * 1024;
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route(
-            "/alerts/holiday-calendars",
+            "/oncall/holiday-calendars",
             get(list_calendars).post(create_calendar),
         )
-        .route("/alerts/holiday-calendars/parse", post(parse_calendar))
+        .route("/oncall/holiday-calendars/parse", post(parse_calendar))
         .route(
-            "/alerts/holiday-calendars/{id}",
+            "/oncall/holiday-calendars/{id}",
             get(get_calendar)
                 .put(update_calendar)
                 .delete(delete_calendar),
         )
         .route(
-            "/alerts/holiday-calendars/{id}/references",
+            "/oncall/holiday-calendars/{id}/references",
             get(calendar_references),
         )
 }
@@ -80,7 +80,7 @@ struct ParseRequest {
     content: String,
 }
 
-#[permission("alerts.calendars.read")]
+#[permission("oncall.calendars.read")]
 async fn list_calendars(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -88,7 +88,7 @@ async fn list_calendars(
     Ok(Json(state.alerting.holidays.list(&ctx.org_id).await?))
 }
 
-#[permission("alerts.calendars.read")]
+#[permission("oncall.calendars.read")]
 async fn get_calendar(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -99,7 +99,7 @@ async fn get_calendar(
     ))
 }
 
-#[permission("alerts.calendars.manage")]
+#[permission("oncall.calendars.manage")]
 async fn create_calendar(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -125,7 +125,7 @@ async fn create_calendar(
     Ok(Json(created))
 }
 
-#[permission("alerts.calendars.manage")]
+#[permission("oncall.calendars.manage")]
 async fn update_calendar(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -152,7 +152,7 @@ async fn update_calendar(
     Ok(Json(updated))
 }
 
-#[permission("alerts.calendars.manage")]
+#[permission("oncall.calendars.manage")]
 async fn delete_calendar(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -174,7 +174,7 @@ async fn delete_calendar(
     Ok(Json(json!({ "deleted": true })))
 }
 
-#[permission("alerts.calendars.read")]
+#[permission("oncall.calendars.read")]
 async fn calendar_references(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -189,7 +189,7 @@ async fn calendar_references(
     ))
 }
 
-#[permission("alerts.calendars.manage")]
+#[permission("oncall.calendars.manage")]
 async fn parse_calendar(
     State(_state): State<AppState>,
     Extension(_ctx): Extension<IamContext>,

@@ -97,13 +97,9 @@ async fn act(state: &AppState, reference: &ReplyRef, action: ReplyAction, via: A
     let mut done = 0;
 
     for alert_id in &reference.alert_ids {
-        let Ok(incident) = authorize_resource::<Incident>(
-            state,
-            &ctx,
-            alert_id.clone(),
-            "alerts.incidents.acknowledge",
-        )
-        .await
+        let Ok(incident) =
+            authorize_resource::<Incident>(state, &ctx, alert_id.clone(), "incidents.acknowledge")
+                .await
         else {
             continue;
         };

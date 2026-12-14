@@ -58,7 +58,7 @@ fn buttons() -> AlertButtons {
         ],
         open: Some((
             "Open in MoleSignal".into(),
-            "https://ms.example/alerts/incidents/inc-1".into(),
+            "https://ms.example/incidents/detail/inc-1".into(),
         )),
         ..AlertButtons::default()
     }
@@ -219,7 +219,7 @@ async fn an_alert_goes_out_as_html_with_its_buttons() {
         keyboard[1],
         json!([{
             "text": "Open in MoleSignal",
-            "url": "https://ms.example/alerts/incidents/inc-1",
+            "url": "https://ms.example/incidents/detail/inc-1",
         }])
     );
 }
@@ -276,7 +276,7 @@ fn acknowledge_all_keeps_only_its_link() {
     let bundle = AlertButtons {
         actions: vec![(AlertAction::AcknowledgeAll, "Acknowledge all".into())],
         alert_ids: vec!["inc-1".into(), "inc-2".into()],
-        open: Some(("Open".into(), "https://ms.example/alerts/incidents".into())),
+        open: Some(("Open".into(), "https://ms.example/incidents".into())),
         ..buttons()
     };
 
@@ -284,7 +284,7 @@ fn acknowledge_all_keeps_only_its_link() {
 
     assert_eq!(
         fields["reply_markup"]["inline_keyboard"],
-        json!([[{ "text": "Open", "url": "https://ms.example/alerts/incidents" }]])
+        json!([[{ "text": "Open", "url": "https://ms.example/incidents" }]])
     );
 }
 

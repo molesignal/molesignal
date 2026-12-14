@@ -23,10 +23,10 @@ use crate::api::AppState;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/alerts/incident_groups", get(list))
-        .route("/alerts/incident_groups/{id}", get(get_one))
-        .route("/alerts/incident_groups/{id}/ack", post(ack))
-        .route("/alerts/incident_groups/{id}/resolve", post(resolve))
+        .route("/incidents/groups", get(list))
+        .route("/incidents/groups/{id}", get(get_one))
+        .route("/incidents/groups/{id}/ack", post(ack))
+        .route("/incidents/groups/{id}/resolve", post(resolve))
 }
 
 #[derive(Debug, Deserialize)]
@@ -70,7 +70,7 @@ fn to_resp(g: IncidentGroup) -> GroupResp {
     }
 }
 
-#[permission("alerts.incidents.read")]
+#[permission("incidents.read")]
 async fn list(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -87,7 +87,7 @@ async fn list(
     Ok(Json(groups.into_iter().map(to_resp).collect()))
 }
 
-#[permission("alerts.incidents.read")]
+#[permission("incidents.read")]
 async fn get_one(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -102,7 +102,7 @@ async fn get_one(
     Ok(Json(to_resp(g)))
 }
 
-#[permission("alerts.incidents.acknowledge")]
+#[permission("incidents.acknowledge")]
 async fn ack(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -185,7 +185,7 @@ async fn member_incidents(
         .collect())
 }
 
-#[permission("alerts.incidents.acknowledge")]
+#[permission("incidents.acknowledge")]
 async fn resolve(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,

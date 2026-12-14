@@ -175,7 +175,8 @@ impl LogInspectionRunRepository for PgLogInspectionRepository {
     }
 
     async fn finish(&self, run_id: &Id, completion: RunCompletion) -> Result<bool> {
-        // 记录与巡检行在一条语句里改：记录已经被别处结束时两处都不动。
+        // 记录、巡检行与结论的跟进在一条语句里改：记录已经被别处结束时都不动。判出需关注、异常或
+        // 未判定时打开跟进：已解决的重新打开，已忽略的保持忽略，都记下这次执行。
         let finished: Option<String> = sqlx::query_scalar(
             "WITH finished AS (
                  UPDATE log_inspection_runs
@@ -184,7 +185,24 @@ impl LogInspectionRunRepository for PgLogInspectionRepository {
                         tool_calls = $11, prompt_tokens = $12, completion_tokens = $13,
                         finished_at = $14
                   WHERE id = $1 AND status IN ('queued', 'running')
-              RETURNING inspection_id
+              RETURNING inspection_id, org_id
+             ),
+             flagged AS (
+                 INSERT INTO log_inspection_issues AS issue
+                        (inspection_id, org_id, status, run_id, level, summary, opened_at,
+                         seen_at, updated_at)
+                 SELECT finished.inspection_id, finished.org_id, 'open', $1, $3, $4, $14, $14, $14
+                   FROM finished
+                  WHERE $3 IN ('attention', 'abnormal', 'unknown')
+                 ON CONFLICT (inspection_id) DO UPDATE
+                    SET run_id = EXCLUDED.run_id, level = EXCLUDED.level,
+                        summary = EXCLUDED.summary, seen_at = EXCLUDED.seen_at,
+                        status = CASE WHEN issue.status = 'resolved' THEN 'open'
+                                      ELSE issue.status END,
+                        opened_at = CASE WHEN issue.status = 'resolved' THEN EXCLUDED.opened_at
+                                         ELSE issue.opened_at END,
+                        resolved_at = CASE WHEN issue.status = 'resolved' THEN NULL
+                                           ELSE issue.resolved_at END
              )
              UPDATE log_inspections AS inspection
                 SET last_run_at = $14, last_run_status = $2, last_run_level = $3

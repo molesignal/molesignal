@@ -395,7 +395,7 @@ mod tests {
         TicketDraft {
             summary: "[critical] Checkout errors".into(),
             lines: vec!["Checkout errors".into(), "severity: critical".into()],
-            link: "https://molesignal.example.com/alerts/incidents/inc-1".into(),
+            link: "https://molesignal.example.com/incidents/detail/inc-1".into(),
             severity: "critical".into(),
             priority: priority.map(str::to_string),
             labels: vec!["molesignal".into()],

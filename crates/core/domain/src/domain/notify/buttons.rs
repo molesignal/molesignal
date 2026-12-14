@@ -180,7 +180,7 @@ impl AlertButtons {
                 (
                     label.clone(),
                     format!(
-                        "{}/alerts/incidents/{alert_id}",
+                        "{}/incidents/detail/{alert_id}",
                         base.trim().trim_end_matches('/')
                     ),
                 )
@@ -207,7 +207,7 @@ impl AlertButtons {
             open: labels.open.as_ref().map(|(label, base)| {
                 (
                     label.clone(),
-                    format!("{}/alerts/incidents", base.trim().trim_end_matches('/')),
+                    format!("{}/incidents", base.trim().trim_end_matches('/')),
                 )
             }),
             callback: labels.callback.clone(),
@@ -425,7 +425,7 @@ mod tests {
             open.open,
             Some((
                 "在 MoleSignal 中查看".to_string(),
-                "https://molesignal.example/alerts/incidents/incident-1".to_string(),
+                "https://molesignal.example/incidents/detail/incident-1".to_string(),
             ))
         );
 
@@ -510,7 +510,7 @@ mod tests {
         );
         assert_eq!(
             buttons.open.as_ref().map(|(_, url)| url.as_str()),
-            Some("https://molesignal.example/alerts/incidents")
+            Some("https://molesignal.example/incidents")
         );
 
         let mut message = message();

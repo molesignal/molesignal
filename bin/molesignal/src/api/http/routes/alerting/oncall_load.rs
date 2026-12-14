@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! `GET /alerts/insights/oncall-load`：每个人的值班负担（值班时长、告警通知、夜里与周末、被吵醒的
+//! `GET /incidents/insights/oncall-load`：每个人的值班负担（值班时长、告警通知、夜里与周末、被吵醒的
 //! 晚上，以及先接手的事件）。
 
 use axum::{
@@ -19,7 +19,7 @@ use crate::{
 };
 
 pub(super) fn routes() -> Router<AppState> {
-    Router::new().route("/alerts/insights/oncall-load", get(get_oncall_load))
+    Router::new().route("/incidents/insights/oncall-load", get(get_oncall_load))
 }
 
 #[derive(Debug, Deserialize)]
@@ -40,7 +40,7 @@ struct OncallLoadResponse {
     people: Vec<PersonLoad>,
 }
 
-#[permission("alerts.incidents.read")]
+#[permission("incidents.read")]
 async fn get_oncall_load(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,

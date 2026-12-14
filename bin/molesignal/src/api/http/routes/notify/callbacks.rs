@@ -14,7 +14,7 @@
 //!   也包括企业微信自建应用「接收消息」的地址（路由在 `wecom_callback`）。
 //!
 //! 认出回复的是哪条短信或哪通电话后，以它的接收人的身份确认或解决里面的告警，要有
-//! `alerts.incidents.acknowledge`。回复不对、找不到、没有权限时照样答 2xx，免得服务商反复重推。
+//! `incidents.acknowledge`。回复不对、找不到、没有权限时照样答 2xx，免得服务商反复重推。
 
 use std::collections::BTreeMap;
 

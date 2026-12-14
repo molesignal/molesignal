@@ -28,6 +28,7 @@ pub mod function;
 pub mod i18n_language;
 pub mod iam;
 pub mod intake;
+pub mod issue;
 pub mod log_inspection;
 
 pub mod masking;

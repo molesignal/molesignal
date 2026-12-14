@@ -3,10 +3,10 @@
 
 //! Kubernetes 集群的登记，给 Kubernetes 修复动作用：
 //!
-//! - `GET/POST /alerts/remediation/clusters`、`PUT/DELETE /alerts/remediation/clusters/{id}`：看要
-//!   `alerts.remediation.read`，改要 `alerts.remediation.manage`。ServiceAccount Token 不出库，修改时留空保持原样；还有动作在用的
+//! - `GET/POST /incidents/remediation/clusters`、`PUT/DELETE /incidents/remediation/clusters/{id}`：看要
+//!   `incidents.remediation.read`，改要 `incidents.remediation.manage`。ServiceAccount Token 不出库，修改时留空保持原样；还有动作在用的
 //!   集群不能删。
-//! - `POST /alerts/remediation/clusters/{id}/test`：读一次集群版本。
+//! - `POST /incidents/remediation/clusters/{id}/test`：读一次集群版本。
 
 use axum::{
     Extension, Json, Router,
@@ -29,14 +29,17 @@ use crate::{
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route(
-            "/alerts/remediation/clusters",
+            "/incidents/remediation/clusters",
             get(list_clusters).post(create_cluster),
         )
         .route(
-            "/alerts/remediation/clusters/{id}",
+            "/incidents/remediation/clusters/{id}",
             put(update_cluster).delete(delete_cluster),
         )
-        .route("/alerts/remediation/clusters/{id}/test", post(test_cluster))
+        .route(
+            "/incidents/remediation/clusters/{id}/test",
+            post(test_cluster),
+        )
 }
 
 #[derive(Deserialize)]
@@ -50,7 +53,7 @@ struct ClusterReq {
     token: String,
 }
 
-#[permission("alerts.remediation.read")]
+#[permission("incidents.remediation.read")]
 async fn list_clusters(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -65,7 +68,7 @@ async fn list_clusters(
     Ok(Json(json!({ "clusters": clusters })))
 }
 
-#[permission("alerts.remediation.manage")]
+#[permission("incidents.remediation.manage")]
 async fn create_cluster(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -109,7 +112,7 @@ async fn create_cluster(
     Ok(Json(serde_json::to_value(saved).unwrap_or(Value::Null)))
 }
 
-#[permission("alerts.remediation.manage")]
+#[permission("incidents.remediation.manage")]
 async fn update_cluster(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -152,7 +155,7 @@ async fn update_cluster(
     Ok(Json(serde_json::to_value(saved).unwrap_or(Value::Null)))
 }
 
-#[permission("alerts.remediation.manage")]
+#[permission("incidents.remediation.manage")]
 async fn delete_cluster(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -189,7 +192,7 @@ async fn delete_cluster(
     Ok(Json(json!({ "deleted": true })))
 }
 
-#[permission("alerts.remediation.manage")]
+#[permission("incidents.remediation.manage")]
 async fn test_cluster(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,

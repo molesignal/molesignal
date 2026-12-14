@@ -52,6 +52,15 @@ pub struct WarRoom {
     pub url: String,
 }
 
+/// 列表上标出的作战室与会议：只带进去的地址。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IncidentRooms {
+    pub incident_id: Id,
+    pub war_room: Option<WarRoom>,
+    pub meeting_url: Option<String>,
+}
+
 /// 一个事件的重大事件处置。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -240,6 +249,8 @@ impl StatusUpdate {
 #[async_trait]
 pub trait IncidentResponseRepository: Send + Sync {
     async fn get(&self, org_id: &Id, incident_id: &Id) -> Result<Option<IncidentResponse>>;
+    /// 这些事件里开了作战室或会议的，列表上标出来。
+    async fn rooms(&self, org_id: &Id, incident_ids: &[Id]) -> Result<Vec<IncidentRooms>>;
     async fn save(&self, response: IncidentResponse) -> Result<IncidentResponse>;
     async fn list_tasks(&self, org_id: &Id, incident_id: &Id) -> Result<Vec<IncidentTask>>;
     async fn save_task(&self, task: IncidentTask) -> Result<IncidentTask>;

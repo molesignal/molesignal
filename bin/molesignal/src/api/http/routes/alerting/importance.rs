@@ -3,9 +3,9 @@
 
 //! 组织的优先级与紧急度档位：
 //!
-//! - `GET /api/v1/alerts/importance`（`alerts.importance.read`）：`{levels, updated_by, updated_at}`；没改过时是
+//! - `GET /api/v1/incidents/importance`（`incidents.importance.read`）：`{levels, updated_by, updated_at}`；没改过时是
 //!   内置的档位。
-//! - `PUT /api/v1/alerts/importance`（`alerts.importance.manage`）：`{priorities, urgencies}`，整份换掉。
+//! - `PUT /api/v1/incidents/importance`（`incidents.importance.manage`）：`{priorities, urgencies}`，整份换掉。
 
 use axum::{Extension, Json, Router, extract::State, routing::get};
 use domain::{
@@ -22,12 +22,12 @@ use crate::api::{AppState, http::routes::activity_audit};
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new().route(
-        "/alerts/importance",
+        "/incidents/importance",
         get(get_importance).put(put_importance),
     )
 }
 
-#[permission("alerts.importance.read")]
+#[permission("incidents.importance.read")]
 async fn get_importance(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -35,7 +35,7 @@ async fn get_importance(
     Ok(Json(state.alerting.importance.stored(&ctx.org_id).await?))
 }
 
-#[permission("alerts.importance.manage")]
+#[permission("incidents.importance.manage")]
 async fn put_importance(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,

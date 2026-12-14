@@ -62,13 +62,13 @@ pub(crate) fn build_router_with_limits(
         .merge(routes::changes::intake_routes().with_state(state.clone()))
         // /api/v1/intake/heartbeats/<token>：心跳规则的打卡地址，地址里的 Token 自鉴权。
         .merge(routes::alerting::heartbeat_routes().with_state(state.clone()))
-        // /api/v1/public/tickets/jira/<connector>：Jira 的 Webhook，验连接器 Webhook 密钥签的 X-Hub-Signature。
+        // /api/v1/public/incidents/tickets/jira/<connector>：Jira 的 Webhook，验连接器 Webhook 密钥签的 X-Hub-Signature。
         .merge(routes::alerting::ticket_webhook_routes().with_state(state.clone()))
         // /api/v1/public/im/teams/<connector>/messages：Teams 的回调，验 Bot Framework 的令牌。
         .merge(routes::agent::im::public_routes().with_state(state.clone()))
         // /api/v1/public/notify/<connector>/{replies,keypress}：短信回复、电话按键，验服务商签名或回调 Token。
         .merge(routes::notify::public_routes().with_state(state.clone()))
-        // /api/v1/public/calendar/<token>.ics：值班日历的订阅，地址里的 Token 自鉴权，按订阅人重新核对权限。
+        // /api/v1/public/oncall/calendar/<token>.ics：值班日历的订阅，地址里的 Token 自鉴权，按订阅人重新核对权限。
         .merge(routes::schedule_calendar::public_routes().with_state(state.clone()))
         // Probe Artifact 上传：任务 lease token 自鉴权，不接受用户 Bearer。
         .merge(routes::synthetics::artifact_upload_routes().with_state(state.clone()));

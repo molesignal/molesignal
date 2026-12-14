@@ -409,14 +409,10 @@ mod tests {
         assert!(!without.available);
         assert_eq!(
             without.unavailable_reason.as_deref(),
-            Some("需要 alerts.incidents.read 权限")
+            Some("需要 incidents.read 权限")
         );
 
-        let with = describe(
-            rca,
-            &member(&["agent.use", "alerts.incidents.read"]),
-            &texts(),
-        );
+        let with = describe(rca, &member(&["agent.use", "incidents.read"]), &texts());
         assert!(with.available);
         assert_eq!(with.unavailable_reason, None);
     }

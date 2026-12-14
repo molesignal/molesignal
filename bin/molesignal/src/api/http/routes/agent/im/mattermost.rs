@@ -394,7 +394,7 @@ mod tests {
                 actions,
                 open: Some((
                     "Open in MoleSignal".into(),
-                    "https://ms.example.com/alerts/incidents/inc-1".into(),
+                    "https://ms.example.com/incidents/detail/inc-1".into(),
                 )),
                 ..AlertButtons::default()
             },

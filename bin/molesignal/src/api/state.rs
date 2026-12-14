@@ -193,8 +193,10 @@ pub struct AlertingState {
     pub heartbeats: Arc<dyn domain::alerting::heartbeat::HeartbeatRepository>,
     /// 修复动作：定义、在事件上发起、审批后执行与验证。
     pub remediation: Arc<crate::app::alerting::RemediationService>,
-    /// 工单：Jira 与飞书项目的连接器、建单、同步与评论。
+    /// 工单：Jira、ServiceNow、飞书项目、GitHub、GitLab 与 Linear 的连接器、建单、同步与评论。
     pub tickets: Arc<crate::app::alerting::TicketService>,
+    /// 问题：APM 错误、RUM 错误与日志巡检结论汇在一起列，改巡检结论的跟进，为它们建单。
+    pub issues: Arc<crate::app::issues::IssueService>,
     /// 重大事件：宣布、角色、作战室、任务、进展与组织设置。
     pub response: Arc<crate::app::alerting::IncidentResponseService>,
     /// 内部复盘与改进项。

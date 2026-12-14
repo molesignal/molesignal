@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! 排班的导入导出：`GET /api/v1/schedules/export?ids=`、`POST /api/v1/schedules/import`
-//! （`schedules.read` / `schedules.create`）。导入除了自家的包，也接受 PagerDuty、Opsgenie 的 API
+//! 排班的导入导出：`GET /api/v1/oncall/schedules/export?ids=`、`POST /api/v1/oncall/schedules/import`
+//! （`oncall.schedules.read` / `oncall.schedules.create`）。导入除了自家的包，也接受 PagerDuty、Opsgenie 的 API
 //! 响应（见 [`crate::app::alerting::oncall_transfer::foreign`]）。
 
 use axum::{
@@ -27,7 +27,7 @@ use crate::{
     },
 };
 
-#[permission("schedules.read")]
+#[permission("oncall.schedules.read")]
 pub(super) async fn export_schedules(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -49,7 +49,7 @@ pub(super) async fn export_schedules(
     ))
 }
 
-#[permission("schedules.create")]
+#[permission("oncall.schedules.create")]
 pub(super) async fn import_schedules(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,

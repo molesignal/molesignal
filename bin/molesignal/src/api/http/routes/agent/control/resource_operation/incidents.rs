@@ -2,7 +2,7 @@
 // Copyright (c) 2026 MoleSignal Authors
 
 //! Mole Agent 提议、人批准之后手动建事件：以批准执行的人的身份建，参数同
-//! `POST /api/v1/alerts/incidents`。
+//! `POST /api/v1/incidents`。
 
 use agent::model::ApprovalRequest;
 use domain::{alerting::timeline::ActionVia, iam::IamContext};

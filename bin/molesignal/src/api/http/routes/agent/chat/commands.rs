@@ -190,7 +190,7 @@ async fn rca(
         state,
         ctx,
         Id::from_string(incident_id),
-        "alerts.incidents.read",
+        "incidents.read",
     )
     .await
     {

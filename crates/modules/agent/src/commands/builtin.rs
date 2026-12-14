@@ -94,7 +94,7 @@ pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
     task("dashboard"),
     BuiltinCommand {
         suggest: Some(Suggest::Incidents),
-        permission: Some("alerts.incidents.read"),
+        permission: Some("incidents.read"),
         ..task("rca")
     },
     control("compact"),
@@ -137,7 +137,7 @@ mod tests {
 
         assert_eq!(
             find_builtin("rca").unwrap().permission,
-            Some("alerts.incidents.read")
+            Some("incidents.read")
         );
         assert!(find_builtin("RCA").is_none());
     }

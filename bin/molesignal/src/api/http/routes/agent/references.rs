@@ -90,7 +90,7 @@ async fn search(
     let wants = |kind: ReferenceKind| query.kind.is_none_or(|want| want == kind);
     let mut results = Vec::new();
 
-    if wants(ReferenceKind::Incident) && ctx.has_permission("alerts.incidents.read") {
+    if wants(ReferenceKind::Incident) && ctx.has_permission("incidents.read") {
         let since = TimestampMicros(TimestampMicros::now().0 - 7 * SERVICE_WINDOW_MICROS);
         let mut incidents = state
             .alerting
@@ -108,15 +108,7 @@ async fn search(
                 break;
             }
 
-            if allowed(
-                &state,
-                &ctx,
-                "alerts.incidents.read",
-                "alert",
-                &incident.id.0,
-            )
-            .await
-            {
+            if allowed(&state, &ctx, "incidents.read", "alert", &incident.id.0).await {
                 let detail = format!("{:?} · {:?}", incident.severity, incident.status);
                 results.push(result(
                     ReferenceKind::Incident,
@@ -315,10 +307,9 @@ pub(crate) async fn resolve(
 
         let (label, facts) = match reference.kind {
             ReferenceKind::Incident => {
-                let incident: Incident =
-                    authorize_resource(state, ctx, id, "alerts.incidents.read")
-                        .await
-                        .map_err(|_| unavailable(&reference))?;
+                let incident: Incident = authorize_resource(state, ctx, id, "incidents.read")
+                    .await
+                    .map_err(|_| unavailable(&reference))?;
 
                 (
                     incident.summary.clone(),

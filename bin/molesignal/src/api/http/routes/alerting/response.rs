@@ -3,16 +3,16 @@
 
 //! 重大事件与内部复盘：
 //!
-//! - `GET /alerts/incidents/{id}/response`：宣布了没有、角色、作战室、会议、任务；
-//! - `POST /alerts/incidents/{id}/declare`、`PUT /alerts/incidents/{id}/roles`、
-//!   `POST /alerts/incidents/{id}/tasks`、`PUT/DELETE /alerts/incidents/{id}/tasks/{task_id}`、
-//!   `POST /alerts/incidents/{id}/status-updates`：处置（宣布要 `alerts.incidents.escalate`，其余要 `alerts.incidents.update`）；
-//! - `GET/PUT /alerts/response/settings`：组织的设置（看要 `alerts.response.read`，改要 `alerts.response.manage`）。会议的密钥
+//! - `GET /incidents/{id}/response`：宣布了没有、角色、作战室、会议、任务；
+//! - `POST /incidents/{id}/declare`、`PUT /incidents/{id}/roles`、
+//!   `POST /incidents/{id}/tasks`、`PUT/DELETE /incidents/{id}/tasks/{task_id}`、
+//!   `POST /incidents/{id}/status-updates`：处置（宣布要 `incidents.escalate`，其余要 `incidents.update`）；
+//! - `GET/PUT /incidents/response/settings`：组织的设置（看要 `incidents.response.read`，改要 `incidents.response.manage`）。会议的密钥
 //!   随 `secrets` 写入，只写不读，读出来只有 `secrets_set`；还带上能建作战室的连接器类型 `war_room_types`；
-//! - `GET /alerts/postmortems`、`GET/POST /alerts/incidents/{id}/postmortem`、`PUT /alerts/postmortems/{id}`、
-//!   `POST /alerts/postmortems/{id}/actions`、`PUT/DELETE /alerts/postmortems/{id}/actions/{action_id}`、
-//!   `POST /alerts/postmortems/{id}/actions/{action_id}/ticket`：复盘（看要 `postmortems.read`，改要
-//!   `postmortems.manage`）。
+//! - `GET /incidents/postmortems`、`GET/POST /incidents/{id}/postmortem`、`PUT /incidents/postmortems/{id}`、
+//!   `POST /incidents/postmortems/{id}/actions`、`PUT/DELETE /incidents/postmortems/{id}/actions/{action_id}`、
+//!   `POST /incidents/postmortems/{id}/actions/{action_id}/ticket`：复盘（看要 `incidents.postmortems.read`，改要
+//!   `incidents.postmortems.manage`）。
 
 use std::collections::BTreeMap;
 
@@ -43,32 +43,32 @@ use crate::{
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/alerts/incidents/{id}/response", get(get_response))
-        .route("/alerts/incidents/{id}/declare", post(declare))
-        .route("/alerts/incidents/{id}/roles", put(assign_role))
-        .route("/alerts/incidents/{id}/tasks", post(add_task))
+        .route("/incidents/{id}/response", get(get_response))
+        .route("/incidents/{id}/declare", post(declare))
+        .route("/incidents/{id}/roles", put(assign_role))
+        .route("/incidents/{id}/tasks", post(add_task))
         .route(
-            "/alerts/incidents/{id}/tasks/{taskId}",
+            "/incidents/{id}/tasks/{taskId}",
             put(update_task).delete(delete_task),
         )
-        .route("/alerts/incidents/{id}/status-updates", post(status_update))
+        .route("/incidents/{id}/status-updates", post(status_update))
         .route(
-            "/alerts/response/settings",
+            "/incidents/response/settings",
             get(get_settings).put(save_settings),
         )
-        .route("/alerts/postmortems", get(list_postmortems))
+        .route("/incidents/postmortems", get(list_postmortems))
         .route(
-            "/alerts/incidents/{id}/postmortem",
+            "/incidents/{id}/postmortem",
             get(incident_postmortem).post(create_postmortem),
         )
-        .route("/alerts/postmortems/{id}", put(update_postmortem))
-        .route("/alerts/postmortems/{id}/actions", post(add_action))
+        .route("/incidents/postmortems/{id}", put(update_postmortem))
+        .route("/incidents/postmortems/{id}/actions", post(add_action))
         .route(
-            "/alerts/postmortems/{id}/actions/{actionId}",
+            "/incidents/postmortems/{id}/actions/{actionId}",
             put(update_action).delete(delete_action),
         )
         .route(
-            "/alerts/postmortems/{id}/actions/{actionId}/ticket",
+            "/incidents/postmortems/{id}/actions/{actionId}/ticket",
             post(action_ticket),
         )
 }
@@ -88,7 +88,7 @@ async fn response_json(state: &AppState, incident: &Incident) -> Result<Value> {
     Ok(json!({ "response": response, "tasks": tasks }))
 }
 
-#[resource_permission(action = "alerts.incidents.read", resource = Incident, id = Id::from_string(id), bind = incident)]
+#[resource_permission(action = "incidents.read", resource = Incident, id = Id::from_string(id), bind = incident)]
 async fn get_response(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -104,7 +104,7 @@ struct DeclareReq {
     commander_id: Option<Id>,
 }
 
-#[resource_permission(action = "alerts.incidents.escalate", resource = Incident, id = Id::from_string(id), bind = incident)]
+#[resource_permission(action = "incidents.escalate", resource = Incident, id = Id::from_string(id), bind = incident)]
 async fn declare(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -138,7 +138,7 @@ struct RoleReq {
     user_id: Option<Id>,
 }
 
-#[resource_permission(action = "alerts.incidents.update", resource = Incident, id = Id::from_string(id), bind = incident)]
+#[resource_permission(action = "incidents.update", resource = Incident, id = Id::from_string(id), bind = incident)]
 async fn assign_role(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -166,7 +166,7 @@ struct TaskReq {
     done: Option<bool>,
 }
 
-#[resource_permission(action = "alerts.incidents.update", resource = Incident, id = Id::from_string(id), bind = incident)]
+#[resource_permission(action = "incidents.update", resource = Incident, id = Id::from_string(id), bind = incident)]
 async fn add_task(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -187,7 +187,7 @@ async fn add_task(
     Ok(Json(serde_json::to_value(task).unwrap_or(Value::Null)))
 }
 
-#[resource_permission(action = "alerts.incidents.update", resource = Incident, id = Id::from_string(id), bind = incident)]
+#[resource_permission(action = "incidents.update", resource = Incident, id = Id::from_string(id), bind = incident)]
 async fn update_task(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -210,7 +210,7 @@ async fn update_task(
     Ok(Json(serde_json::to_value(task).unwrap_or(Value::Null)))
 }
 
-#[resource_permission(action = "alerts.incidents.update", resource = Incident, id = Id::from_string(id), bind = incident)]
+#[resource_permission(action = "incidents.update", resource = Incident, id = Id::from_string(id), bind = incident)]
 async fn delete_task(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -229,7 +229,7 @@ async fn delete_task(
     Ok(Json(json!({ "deleted": true })))
 }
 
-#[resource_permission(action = "alerts.incidents.update", resource = Incident, id = Id::from_string(id), bind = incident)]
+#[resource_permission(action = "incidents.update", resource = Incident, id = Id::from_string(id), bind = incident)]
 async fn status_update(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -245,7 +245,7 @@ async fn status_update(
     Ok(Json(json!({ "sent": true })))
 }
 
-#[permission("alerts.response.read")]
+#[permission("incidents.response.read")]
 async fn get_settings(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -280,7 +280,7 @@ struct SettingsReq {
     secrets: BTreeMap<String, String>,
 }
 
-#[permission("alerts.response.manage")]
+#[permission("incidents.response.manage")]
 async fn save_settings(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -305,7 +305,7 @@ async fn save_settings(
     Ok(Json(settings_json(&saved)))
 }
 
-#[permission("postmortems.read")]
+#[permission("incidents.postmortems.read")]
 async fn list_postmortems(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -326,13 +326,13 @@ async fn postmortem_json(state: &AppState, postmortem: &Postmortem) -> Result<Va
     Ok(json!({ "postmortem": postmortem, "actions": actions }))
 }
 
-#[resource_permission(action = "alerts.incidents.read", resource = Incident, id = Id::from_string(id), bind = incident)]
+#[resource_permission(action = "incidents.read", resource = Incident, id = Id::from_string(id), bind = incident)]
 async fn incident_postmortem(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>> {
-    crate::api::http::middleware::Permission::require_key(&ctx, "postmortems.read")?;
+    crate::api::http::middleware::Permission::require_key(&ctx, "incidents.postmortems.read")?;
 
     match state
         .alerting
@@ -354,14 +354,14 @@ struct CreatePostmortemReq {
     body: String,
 }
 
-#[resource_permission(action = "alerts.incidents.read", resource = Incident, id = Id::from_string(id), bind = incident)]
+#[resource_permission(action = "incidents.read", resource = Incident, id = Id::from_string(id), bind = incident)]
 async fn create_postmortem(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
     Path(id): Path<String>,
     Json(req): Json<CreatePostmortemReq>,
 ) -> Result<Json<Value>> {
-    crate::api::http::middleware::Permission::require_key(&ctx, "postmortems.manage")?;
+    crate::api::http::middleware::Permission::require_key(&ctx, "incidents.postmortems.manage")?;
 
     let postmortem = state
         .alerting
@@ -407,7 +407,7 @@ async fn own_postmortem(state: &AppState, ctx: &IamContext, id: &str) -> Result<
         .ok_or_else(|| Error::not_found("postmortem not found"))
 }
 
-#[permission("postmortems.manage")]
+#[permission("incidents.postmortems.manage")]
 async fn update_postmortem(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -446,7 +446,7 @@ struct ActionReq {
     status: Option<ActionItemStatus>,
 }
 
-#[permission("postmortems.manage")]
+#[permission("incidents.postmortems.manage")]
 async fn add_action(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -468,7 +468,7 @@ async fn add_action(
     Ok(Json(serde_json::to_value(item).unwrap_or(Value::Null)))
 }
 
-#[permission("postmortems.manage")]
+#[permission("incidents.postmortems.manage")]
 async fn update_action(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -494,7 +494,7 @@ async fn update_action(
     Ok(Json(serde_json::to_value(item).unwrap_or(Value::Null)))
 }
 
-#[permission("postmortems.manage")]
+#[permission("incidents.postmortems.manage")]
 async fn delete_action(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -525,7 +525,7 @@ struct ActionTicketReq {
     connector_id: Id,
 }
 
-#[permission("postmortems.manage")]
+#[permission("incidents.postmortems.manage")]
 async fn action_ticket(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,

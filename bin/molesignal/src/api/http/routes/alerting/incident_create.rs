@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! 手动建事件（`alerts.incidents.create`）：`POST /api/v1/alerts/incidents`。
+//! 手动建事件（`incidents.create`）：`POST /api/v1/incidents`。
 //!
 //! 请求见 [`NewIncident`]：标题、说明、严重度、紧急度、优先级、交给谁（按路由分派、团队、升级策略
 //! 或指定成员）、受影响的服务、标签，以及要不要同时宣布为重大事件。返回建好的事件。
@@ -26,7 +26,7 @@ fn assignment_kind(assign: &NewIncidentAssignment) -> &'static str {
     }
 }
 
-#[permission("alerts.incidents.create")]
+#[permission("incidents.create")]
 pub(super) async fn create_incident(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,

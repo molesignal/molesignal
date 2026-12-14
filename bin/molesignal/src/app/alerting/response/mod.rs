@@ -237,7 +237,7 @@ impl IncidentResponseService {
             update.impact.clone(),
             update.current.clone(),
             update.next.clone(),
-            format!("{}/alerts/incidents/{}", self.external_url, incident.id),
+            format!("{}/incidents/detail/{}", self.external_url, incident.id),
         ]
         .into_iter()
         .filter(|line| !line.is_empty())

@@ -518,7 +518,7 @@ mod tests {
             actions: vec![(AlertAction::Acknowledge, "Acknowledge".into())],
             open: Some((
                 "Open in MoleSignal".into(),
-                "https://molesignal.example.com/alerts/incidents/inc-1".into(),
+                "https://molesignal.example.com/incidents/detail/inc-1".into(),
             )),
             callback: None,
         }
@@ -693,7 +693,7 @@ mod tests {
         assert_eq!(embed["title"], "Disk full on db-1");
         assert_eq!(
             embed["url"],
-            "https://molesignal.example.com/alerts/incidents/inc-1"
+            "https://molesignal.example.com/incidents/detail/inc-1"
         );
         assert_eq!(embed["color"], 0xE8710A);
         assert_eq!(

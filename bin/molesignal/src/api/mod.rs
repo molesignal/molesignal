@@ -10,7 +10,7 @@
 //! - `/api/v1/dashboards/*` -> dashboard
 //! - `/api/v1/alerts/*`     -> alerting（规则）
 //! - `/api/v1/incidents/*`  -> alerting（事件）
-//! - `/api/v1/schedules/*`  -> alerting（排班）
+//! - `/api/v1/oncall/schedules/*`  -> alerting（排班）
 //! - `/api/v1/escalations/*`-> alerting（升级策略）
 //! - `/api/v1/channels/*`   -> alerting（通知渠道）
 //! - `/api/v1/orgs/*`       -> IAM

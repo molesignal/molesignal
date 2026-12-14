@@ -82,18 +82,18 @@ const WHITELIST_PREFIXES: &[&str] = &[
     "/api/v1/instance",  // 实例公开信息：signin 页读 signup_enabled
     "/api/v1/healthz",
     "/metrics",
-    "/s/",                           // 资源分享 token 交换 share session
-    "/api/v1/public/share",          // HttpOnly share session 自鉴权
-    "/api/v1/files/stream/",         // 文件下载 token 自带授权
-    "/api/v1/public/avatars/",       // 头像公开读：<img src> 不带 Bearer
-    "/api/v1/public/status-pages/",  // 客户状态页公开快照
-    "/api/v1/public/automations/",   // 自动化的 API 触发：规则自己的令牌自鉴权
-    "/api/v1/public/im/",            // Teams 的回调：handler 验 Bot Framework 签的令牌
-    "/api/v1/public/notify/",        // 短信回复、电话按键：handler 验服务商签名或回调 Token
-    "/api/v1/public/calendar/",      // 值班日历订阅：地址里的 Token 自鉴权
-    "/api/v1/intake/heartbeats/",    // 心跳规则的打卡：地址里的 Token 自鉴权
-    "/api/v1/public/tickets/",       // Jira 的 Webhook：handler 验 X-Hub-Signature
-    "/api/v1/synthetics/artifacts/", // Probe lease token 自鉴权的 Artifact 上传
+    "/s/",                               // 资源分享 token 交换 share session
+    "/api/v1/public/share",              // HttpOnly share session 自鉴权
+    "/api/v1/files/stream/",             // 文件下载 token 自带授权
+    "/api/v1/public/avatars/",           // 头像公开读：<img src> 不带 Bearer
+    "/api/v1/public/status-pages/",      // 客户状态页公开快照
+    "/api/v1/public/automations/",       // 自动化的 API 触发：规则自己的令牌自鉴权
+    "/api/v1/public/im/",                // Teams 的回调：handler 验 Bot Framework 签的令牌
+    "/api/v1/public/notify/",            // 短信回复、电话按键：handler 验服务商签名或回调 Token
+    "/api/v1/public/oncall/calendar/",   // 值班日历订阅：地址里的 Token 自鉴权
+    "/api/v1/intake/heartbeats/",        // 心跳规则的打卡：地址里的 Token 自鉴权
+    "/api/v1/public/incidents/tickets/", // Jira 的 Webhook：handler 验 X-Hub-Signature
+    "/api/v1/synthetics/artifacts/",     // Probe lease token 自鉴权的 Artifact 上传
     // Push 型 connector 接入：外部平台带不了 Bearer，由 handler 用 X-Connector-Token 自鉴权。
     "/api/v1/_kinesis_firehose",
     "/api/v1/_gcp_pubsub",

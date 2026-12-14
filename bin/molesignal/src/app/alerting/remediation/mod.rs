@@ -229,7 +229,7 @@ impl RemediationService {
         incident: &Incident,
         run: &RemediationRun,
     ) -> Result<String> {
-        let url = format!("{}/alerts/incidents/{}", self.external_url, incident.id);
+        let url = format!("{}/incidents/detail/{}", self.external_url, incident.id);
         let vars = template_vars(incident, &url, &run.inputs);
 
         match &action.target {

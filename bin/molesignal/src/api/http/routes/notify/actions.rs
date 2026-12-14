@@ -10,7 +10,7 @@
 //! - `POST /api/v1/public/notify/actions/{token}`: does it, once.
 //!
 //! The token is the authority: only its digest is stored, it lasts a day and acts once. The
-//! person still needs `alerts.incidents.acknowledge` on the alert at the time of the press.
+//! person still needs `incidents.acknowledge` on the alert at the time of the press.
 //! Refusals carry a `code`: `expired` (404), `used` and `inactive` (409), `no_access` (403).
 
 use agent::runs::RunPrincipal;
@@ -135,7 +135,7 @@ async fn press(State(state): State<AppState>, Path(token): Path<String>) -> Resu
         &state,
         &ctx,
         grant.alert_id.clone(),
-        "alerts.incidents.acknowledge",
+        "incidents.acknowledge",
     )
     .await
     {

@@ -3,12 +3,12 @@
 
 //! 工单：
 //!
-//! - `GET/POST /alerts/tickets/connectors`、`PUT/DELETE /alerts/tickets/connectors/{id}`、
-//!   `POST /alerts/tickets/connectors/{id}/test`：Jira、ServiceNow 与飞书项目的连接器（看要
-//!   `alerts.tickets.read`，改要 `alerts.tickets.manage`）。秘密不出库，保存时留空的保持原样。
-//! - `GET /alerts/tickets/sites`：飞书项目各平台的地址，页面按所选平台显示。
-//! - `GET/POST /alerts/incidents/{id}/tickets`：事件关联的工单，建一张（要 `alerts.incidents.tickets`）；
-//! - `POST /api/v1/public/tickets/jira/{connector}`：Jira 的 Webhook，不带登录，验 `X-Hub-Signature`；
+//! - `GET/POST /incidents/tickets/connectors`、`PUT/DELETE /incidents/tickets/connectors/{id}`、
+//!   `POST /incidents/tickets/connectors/{id}/test`：Jira、ServiceNow、飞书项目、GitHub、GitLab 与 Linear 的
+//!   连接器（看要 `incidents.ticket_connectors.read`，改要 `incidents.ticket_connectors.manage`）。秘密不出库，保存时留空的保持原样。
+//! - `GET /incidents/tickets/sites`：飞书项目各平台的地址，页面按所选平台显示。
+//! - `GET/POST /incidents/{id}/tickets`：事件关联的工单，建一张（要 `incidents.tickets.create`）；
+//! - `POST /api/v1/public/incidents/tickets/jira/{connector}`：Jira 的 Webhook，不带登录，验 `X-Hub-Signature`；
 //!   没设 Webhook 密钥的连接器不收。
 
 use std::collections::BTreeMap;
@@ -34,7 +34,7 @@ use serde_json::{Value, json};
 
 use crate::api::{AppState, http::routes::activity_audit};
 
-const WEBHOOK_PREFIX: &str = "/api/v1/public/tickets/jira/";
+const WEBHOOK_PREFIX: &str = "/api/v1/public/incidents/tickets/jira/";
 
 /// Webhook 的请求体最多读多少字节。
 const MAX_WEBHOOK_BYTES: usize = 1024 * 1024;
@@ -52,24 +52,27 @@ const SECRET_KEYS: [&str; 6] = [
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route(
-            "/alerts/tickets/connectors",
+            "/incidents/tickets/connectors",
             get(list_connectors).post(create_connector),
         )
         .route(
-            "/alerts/tickets/connectors/{id}",
+            "/incidents/tickets/connectors/{id}",
             put(update_connector).delete(delete_connector),
         )
-        .route("/alerts/tickets/connectors/{id}/test", post(test_connector))
-        .route("/alerts/tickets/sites", get(list_sites))
         .route(
-            "/alerts/incidents/{id}/tickets",
+            "/incidents/tickets/connectors/{id}/test",
+            post(test_connector),
+        )
+        .route("/incidents/tickets/sites", get(list_sites))
+        .route(
+            "/incidents/{id}/tickets",
             get(incident_tickets).post(create_ticket),
         )
 }
 
 pub fn public_routes() -> Router<AppState> {
     Router::new().route(
-        "/api/v1/public/tickets/jira/{connector}",
+        "/api/v1/public/incidents/tickets/jira/{connector}",
         post(jira_webhook).layer(DefaultBodyLimit::max(MAX_WEBHOOK_BYTES)),
     )
 }
@@ -142,22 +145,10 @@ impl ConnectorReq {
 
         connector.validate()?;
 
-        let required = match connector.system {
-            TicketSystem::Jira => "apiToken",
-            TicketSystem::Meegle => "pluginSecret",
-            TicketSystem::Servicenow => connector.servicenow()?.required_secret(),
-        };
+        let (required, missing) = connector.required_secret()?;
 
         if connector.secret(required).is_none() {
-            return Err(Error::invalid(match required {
-                "apiToken" => {
-                    "Jira needs an API token (Cloud) or a personal access token (Data Center)"
-                }
-                "pluginSecret" => "Meegle needs the plugin secret",
-                "password" => "ServiceNow basic authentication needs the password",
-                "clientSecret" => "ServiceNow OAuth needs the client secret",
-                _ => "ServiceNow needs the API key",
-            }));
+            return Err(Error::invalid(missing));
         }
 
         Ok(connector)
@@ -181,7 +172,7 @@ fn connector_json(connector: &TicketConnector) -> Value {
 }
 
 /// 飞书项目各平台的地址：页面按所选的平台显示，不能改。
-#[permission("alerts.tickets.read")]
+#[permission("incidents.ticket_connectors.read")]
 async fn list_sites(Extension(ctx): Extension<IamContext>) -> Result<Json<Value>> {
     let meegle: Vec<Value> = MEEGLE_SITES
         .iter()
@@ -191,7 +182,7 @@ async fn list_sites(Extension(ctx): Extension<IamContext>) -> Result<Json<Value>
     Ok(Json(json!({ "meegle": meegle })))
 }
 
-#[permission("alerts.tickets.read")]
+#[permission("incidents.ticket_connectors.read")]
 async fn list_connectors(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -208,7 +199,7 @@ async fn list_connectors(
     Ok(Json(json!({ "connectors": connectors })))
 }
 
-#[permission("alerts.tickets.manage")]
+#[permission("incidents.ticket_connectors.manage")]
 async fn create_connector(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -232,7 +223,7 @@ async fn create_connector(
     Ok(Json(connector_json(&saved)))
 }
 
-#[permission("alerts.tickets.manage")]
+#[permission("incidents.ticket_connectors.manage")]
 async fn update_connector(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -262,7 +253,7 @@ async fn update_connector(
     Ok(Json(connector_json(&saved)))
 }
 
-#[permission("alerts.tickets.manage")]
+#[permission("incidents.ticket_connectors.manage")]
 async fn delete_connector(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -293,7 +284,7 @@ async fn delete_connector(
     Ok(Json(json!({ "deleted": true })))
 }
 
-#[permission("alerts.tickets.manage")]
+#[permission("incidents.ticket_connectors.manage")]
 async fn test_connector(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -330,7 +321,7 @@ async fn audit(state: &AppState, ctx: &IamContext, what: &str, connector: &Ticke
 }
 
 #[resource_permission(
-    action = "alerts.incidents.read",
+    action = "incidents.read",
     resource = Incident,
     id = Id::from_string(id),
     bind = incident
@@ -357,7 +348,7 @@ struct TicketReq {
 }
 
 #[resource_permission(
-    action = "alerts.incidents.tickets",
+    action = "incidents.tickets.create",
     resource = Incident,
     id = Id::from_string(id),
     bind = incident

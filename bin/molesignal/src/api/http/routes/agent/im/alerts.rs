@@ -3,7 +3,7 @@
 
 //! 告警卡片上的按钮。开了「在 IM 里回答」的飞书 App、Slack App 发出的告警通知带着确认、解决与
 //! 「在 MoleSignal 中查看」（[`ImAlertButtons`]）。点了以后对上点的人，按他在 MoleSignal 里的权限
-//! （`alerts.incidents.acknowledge`，与在 MoleSignal 里确认、解决一样）确认或解决告警，换上按告警现在的样子
+//! （`incidents.acknowledge`，与在 MoleSignal 里确认、解决一样）确认或解决告警，换上按告警现在的样子
 //! 重写的卡片，再告诉他做成了没有（[`act`]）。
 //!
 //! 只认已验证的通知身份：对不上人时私下发绑定链接，对上多个人时不做。
@@ -262,7 +262,7 @@ pub(crate) async fn carry_out(
         state,
         &ctx,
         Id::from_string(action.value.alert_id.clone()),
-        "alerts.incidents.acknowledge",
+        "incidents.acknowledge",
     )
     .await
     {
@@ -345,7 +345,7 @@ async fn acknowledge_all(
             state,
             ctx,
             Id::from_string(alert_id.clone()),
-            "alerts.incidents.acknowledge",
+            "incidents.acknowledge",
         )
         .await
         else {

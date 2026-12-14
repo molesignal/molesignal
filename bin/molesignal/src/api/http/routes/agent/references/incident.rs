@@ -59,7 +59,7 @@ async fn readable(
     let mut kept = Vec::with_capacity(similar.len());
 
     for incident in similar {
-        if super::allowed(state, ctx, "alerts.incidents.read", "alert", &incident.id.0).await {
+        if super::allowed(state, ctx, "incidents.read", "alert", &incident.id.0).await {
             kept.push(incident);
         }
     }

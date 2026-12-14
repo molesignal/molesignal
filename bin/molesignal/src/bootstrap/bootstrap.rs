@@ -20,6 +20,7 @@ use postgres::{
     MetaStore,
     cipher::CipherRootKey,
     repositories::{
+        issues::PgIssueRepository,
         org_profiles::PgOrgProfileRepository,
         rum_applications::PgRumApplicationRepository,
         rum_issues::{PgRumIssueRepository, PgRumVersionRepository},
@@ -797,6 +798,11 @@ pub async fn build_state(settings: &Settings) -> Result<AppState> {
             swaps: shift_swaps,
             heartbeats: alert_heartbeats,
             remediation: alert_remediation,
+            issues: Arc::new(crate::app::issues::IssueService::new(
+                Arc::new(PgIssueRepository::new(core.pool.clone())),
+                alert_tickets.clone(),
+                settings.http.external_url.clone(),
+            )),
             tickets: alert_tickets,
             response: incident_response,
             postmortems: incident_postmortems,

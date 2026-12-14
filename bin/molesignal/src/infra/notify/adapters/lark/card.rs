@@ -192,7 +192,7 @@ mod tests {
             actions: vec![(AlertAction::Resolve, "解决".into())],
             open: Some((
                 "在 MoleSignal 中查看".into(),
-                "https://example/alerts/incidents/incident-1".into(),
+                "https://example/incidents/detail/incident-1".into(),
             )),
             callback: None,
         };
@@ -224,7 +224,7 @@ mod tests {
         );
         assert_eq!(
             actions[1]["url"],
-            "https://example/alerts/incidents/incident-1"
+            "https://example/incidents/detail/incident-1"
         );
 
         let mut resolved = message.clone();

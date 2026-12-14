@@ -5,7 +5,7 @@
 //!
 //! 由两处复用，逻辑单点不漂移：
 //! - 后台 `rca_sweeper`（bootstrap，依赖 api）周期对活跃 incident 自动生成；
-//! - `POST /alerts/incidents/{id}/rca`（HTTP）按需手动触发。
+//! - `POST /incidents/{id}/rca`（HTTP）按需手动触发。
 //!
 //! provider key 解密即用即弃，绝不落库/日志；provider/model/token/prompt_hash 一并写
 

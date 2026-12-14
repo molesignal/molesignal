@@ -156,7 +156,7 @@ async fn begin(
     Permission::require_resource(
         state,
         ctx,
-        "alerts.incidents.read",
+        "incidents.read",
         &ctx.org_id,
         "alert",
         &incident.id.0,

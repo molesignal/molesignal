@@ -1,14 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! 工单：把事件同步到 Jira、ServiceNow 或飞书项目（Meegle）。
+//! 工单：把事件同步到 Jira、ServiceNow、飞书项目（Meegle）、GitHub Issues、GitLab Issues 或 Linear。
 //!
 //! - 连接器存站点、凭证（加密）、建单用的项目与类型、严重度到优先级的映射，以及解决事件时怎么
 //!   流转、哪些状态算完结。
 //! - 什么时候建单：事件上手动建；自动规则（标签条件同路由规则，加最低严重度）；宣布重大事件时；
 //!   复盘改进项一项一单。
 //! - 回传：每 5 分钟轮询关联中的工单，Jira 也可以配 Webhook。工单完结时默认不解决事件，连接器上可开。
-//!   哪些状态算完结：Jira 看状态类别，飞书项目和 ServiceNow 看连接器上列的状态。
+//!   哪些状态算完结：Jira 看状态类别，飞书项目和 ServiceNow 看连接器上列的状态，GitHub 与 GitLab 看
+//!   关没关，Linear 看状态类型（已完成或已取消）。
+//! - 各系统的设置在子模块里，`TicketConnector` 按系统读出、校验。
+
+mod github;
+mod gitlab;
+mod jira;
+mod linear;
+mod meegle;
+mod servicenow;
 
 use std::collections::BTreeMap;
 
@@ -17,6 +26,14 @@ use kernel::{Error, Result, ids::Id, time::TimestampMicros};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use self::{
+    github::{GITHUB_API_URL, GitHubSettings},
+    gitlab::{GITLAB_SITE_URL, GitLabIssueType, GitLabSettings},
+    jira::{JiraDeployment, JiraSettings},
+    linear::{LINEAR_API_URL, LinearSettings, linear_priority},
+    meegle::{MEEGLE_SITES, MeegleSettings, MeegleSite},
+    servicenow::{ServiceNowAuth, ServiceNowSettings, servicenow_impact_and_urgency},
+};
 use super::{
     incident::{Incident, Severity},
     routing::{LabelCondition, conditions_hold, validate_label_conditions},
@@ -31,6 +48,9 @@ pub enum TicketSystem {
     Jira,
     Meegle,
     Servicenow,
+    Github,
+    Gitlab,
+    Linear,
 }
 
 impl TicketSystem {
@@ -39,6 +59,9 @@ impl TicketSystem {
             Self::Jira => "jira",
             Self::Meegle => "meegle",
             Self::Servicenow => "servicenow",
+            Self::Github => "github",
+            Self::Gitlab => "gitlab",
+            Self::Linear => "linear",
         }
     }
 
@@ -47,6 +70,9 @@ impl TicketSystem {
             "jira" => Ok(Self::Jira),
             "meegle" => Ok(Self::Meegle),
             "servicenow" => Ok(Self::Servicenow),
+            "github" => Ok(Self::Github),
+            "gitlab" => Ok(Self::Gitlab),
+            "linear" => Ok(Self::Linear),
             other => Err(Error::invalid(format!("unknown ticket system `{other}`"))),
         }
     }
@@ -95,7 +121,7 @@ pub struct TicketConnector {
     /// 不是秘密的设置：站点、项目、类型、映射、流转（见 `JiraSettings`、`MeegleSettings`）。
     pub settings: Value,
     /// 秘密：Jira 的 API Token / PAT 与 Webhook 密钥，飞书项目的插件密钥，ServiceNow 的密码、客户端密钥或
-    /// API Key。读出来给页面时不带。
+    /// API Key，GitHub 与 GitLab 的访问令牌（`apiToken`），Linear 的 API Key。读出来给页面时不带。
     #[serde(default, skip_serializing)]
     pub secrets: BTreeMap<String, String>,
     /// 页面上看哪些秘密已经设了。
@@ -119,186 +145,34 @@ pub struct TicketConnector {
     pub updated_at: TimestampMicros,
 }
 
-/// Jira 部署方式：Cloud 用邮箱 + API Token 和 REST v3；Data Center 用个人访问令牌和 REST v2。
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum JiraDeployment {
-    #[default]
-    Cloud,
-    DataCenter,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct JiraSettings {
-    pub site_url: String,
-    #[serde(default)]
-    pub deployment: JiraDeployment,
-    /// Cloud 的账号邮箱。
-    #[serde(default)]
-    pub email: String,
-    pub project_key: String,
-    pub issue_type: String,
-    /// 严重度 → 优先级名字；没写的不设优先级。
-    #[serde(default)]
-    pub priorities: BTreeMap<String, String>,
-    #[serde(default)]
-    pub labels: Vec<String>,
-    /// 建单时其他字段的默认值（Jira 字段 ID → 值）。
-    #[serde(default)]
-    pub fields: serde_json::Map<String, Value>,
-    /// 解决事件时走的流转（名字或 ID）；空着时找第一个通往完结类状态的流转。
-    #[serde(default)]
-    pub resolve_transition: String,
-}
-
-/// 飞书项目的平台：国内是飞书项目，海外是 Meegle。地址随平台定，不能改。
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MeegleSite {
-    #[default]
-    Feishu,
-    Lark,
-}
-
-/// 各平台的地址，第一个是默认的。
-pub const MEEGLE_SITES: [(MeegleSite, &str); 2] = [
-    (MeegleSite::Feishu, "https://project.feishu.cn"),
-    (MeegleSite::Lark, "https://meegle.com"),
-];
-
-impl MeegleSite {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Feishu => "feishu",
-            Self::Lark => "lark",
-        }
-    }
-
-    pub fn base_url(self) -> &'static str {
-        MEEGLE_SITES
-            .iter()
-            .find(|(site, _)| *site == self)
-            .map_or(MEEGLE_SITES[0].1, |(_, url)| url)
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MeegleSettings {
-    /// 平台：飞书项目或 Meegle，地址随它定。
-    #[serde(default)]
-    pub site: MeegleSite,
-    pub plugin_id: String,
-    /// 以谁的身份（user_key）。
-    pub user_key: String,
-    /// 空间（project_key）。
-    pub project_key: String,
-    pub work_item_type_key: String,
-    /// 优先级字段的 key；空着不设优先级。
-    #[serde(default)]
-    pub priority_field: String,
-    /// 严重度 → 优先级选项的值。
-    #[serde(default)]
-    pub priorities: BTreeMap<String, String>,
-    /// 建单时其他字段的默认值（field_key → 值）。
-    #[serde(default)]
-    pub fields: serde_json::Map<String, Value>,
-    /// 状态流：解决事件时走的流转 ID。
-    #[serde(default)]
-    pub resolve_transition_id: Option<i64>,
-    /// 节点流：解决事件时完成的节点 ID。
-    #[serde(default)]
-    pub resolve_node_id: String,
-    /// 算完结的状态 key。
-    #[serde(default)]
-    pub done_states: Vec<String>,
-}
-
-/// ServiceNow 怎么认证。
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ServiceNowAuth {
-    /// 用户名和密码（秘密 `password`）。
-    #[default]
-    Basic,
-    /// OAuth 客户端凭证（秘密 `client_secret`）。
-    Oauth,
-    /// API Key（秘密 `api_key`）。
-    ApiKey,
-}
-
-fn servicenow_table() -> String {
-    "incident".into()
-}
-
-fn servicenow_resolve_state() -> String {
-    "6".into()
-}
-
-fn servicenow_close_code() -> String {
-    "Solution provided".into()
-}
-
-fn servicenow_done_states() -> Vec<String> {
-    ["6", "7", "8"].map(str::to_string).to_vec()
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ServiceNowSettings {
-    /// 实例地址，如 `https://acme.service-now.com`。
-    pub instance_url: String,
-    #[serde(default)]
-    pub auth: ServiceNowAuth,
-    /// 基本认证的用户名。
-    #[serde(default)]
-    pub username: String,
-    /// OAuth 的客户端 ID。
-    #[serde(default)]
-    pub client_id: String,
-    /// 建单的表；要继承 `task`。
-    #[serde(default = "servicenow_table")]
-    pub table: String,
-    /// 分派组（`sys_id`）。
-    #[serde(default)]
-    pub assignment_group: String,
-    /// 提单人（`sys_id`）。
-    #[serde(default)]
-    pub caller_id: String,
-    #[serde(default)]
-    pub category: String,
-    /// 严重度或优先级 → `impact/urgency`，只写一个数字时两个都用它；没写的不设。
-    #[serde(default)]
-    pub priorities: BTreeMap<String, String>,
-    /// 建单时其他字段的默认值（字段名 → 值）。
-    #[serde(default)]
-    pub fields: serde_json::Map<String, Value>,
-    /// 解决事件时写的 `state` 的值。
-    #[serde(default = "servicenow_resolve_state")]
-    pub resolve_state: String,
-    /// 解决事件时写的 `close_code`；空着不写。各实例的选项不一样。
-    #[serde(default = "servicenow_close_code")]
-    pub close_code: String,
-    /// 算完结的 `state` 的值。
-    #[serde(default = "servicenow_done_states")]
-    pub done_states: Vec<String>,
-}
-
 impl TicketConnector {
-    pub fn servicenow(&self) -> Result<ServiceNowSettings> {
-        serde_json::from_value(self.settings.clone())
-            .map_err(|error| Error::invalid(format!("ServiceNow settings: {error}")))
-    }
-
     pub fn jira(&self) -> Result<JiraSettings> {
-        serde_json::from_value(self.settings.clone())
-            .map_err(|error| Error::invalid(format!("Jira settings: {error}")))
+        self.settings_as("Jira")
     }
 
     pub fn meegle(&self) -> Result<MeegleSettings> {
+        self.settings_as("Meegle")
+    }
+
+    pub fn servicenow(&self) -> Result<ServiceNowSettings> {
+        self.settings_as("ServiceNow")
+    }
+
+    pub fn github(&self) -> Result<GitHubSettings> {
+        self.settings_as("GitHub")
+    }
+
+    pub fn gitlab(&self) -> Result<GitLabSettings> {
+        self.settings_as("GitLab")
+    }
+
+    pub fn linear(&self) -> Result<LinearSettings> {
+        self.settings_as("Linear")
+    }
+
+    fn settings_as<T: serde::de::DeserializeOwned>(&self, system: &str) -> Result<T> {
         serde_json::from_value(self.settings.clone())
-            .map_err(|error| Error::invalid(format!("Meegle settings: {error}")))
+            .map_err(|error| Error::invalid(format!("{system} settings: {error}")))
     }
 
     pub fn secret(&self, key: &str) -> Option<&str> {
@@ -308,7 +182,29 @@ impl TicketConnector {
             .filter(|value| !value.trim().is_empty())
     }
 
-    /// 名字、站点与系统要的字段都在。
+    /// 这个连接器一定要设的秘密，和没设时怎么说。
+    pub fn required_secret(&self) -> Result<(&'static str, &'static str)> {
+        Ok(match self.system {
+            TicketSystem::Jira => (
+                "apiToken",
+                "Jira needs an API token (Cloud) or a personal access token (Data Center)",
+            ),
+            TicketSystem::Meegle => ("pluginSecret", "Meegle needs the plugin secret"),
+            TicketSystem::Servicenow => match self.servicenow()?.required_secret() {
+                "password" => (
+                    "password",
+                    "ServiceNow basic authentication needs the password",
+                ),
+                "clientSecret" => ("clientSecret", "ServiceNow OAuth needs the client secret"),
+                _ => ("apiKey", "ServiceNow needs the API key"),
+            },
+            TicketSystem::Github => ("apiToken", "GitHub needs an access token"),
+            TicketSystem::Gitlab => ("apiToken", "GitLab needs an access token"),
+            TicketSystem::Linear => ("apiKey", "Linear needs an API key"),
+        })
+    }
+
+    /// 名字、站点与系统要的字段都在；设置按校验后的样子写回。
     pub fn validate(&mut self) -> Result<()> {
         self.name = self.name.trim().to_string();
 
@@ -318,142 +214,82 @@ impl TicketConnector {
 
         validate_label_conditions(&self.auto.conditions)?;
 
-        match self.system {
+        self.settings = match self.system {
             TicketSystem::Jira => {
                 let mut jira = self.jira()?;
-                jira.site_url = site(&jira.site_url)?;
-                jira.project_key = jira.project_key.trim().to_string();
-                jira.issue_type = jira.issue_type.trim().to_string();
-
-                if jira.project_key.is_empty() || jira.issue_type.is_empty() {
-                    return Err(Error::invalid(
-                        "Jira needs the project key and the issue type",
-                    ));
-                }
-
-                if jira.deployment == JiraDeployment::Cloud && jira.email.trim().is_empty() {
-                    return Err(Error::invalid(
-                        "Jira Cloud signs in with the account's email",
-                    ));
-                }
-
-                self.settings = serde_json::to_value(jira)
-                    .map_err(|error| Error::internal(format!("Jira settings: {error}")))?;
+                jira.validate()?;
+                settings_value(jira)?
             }
             TicketSystem::Meegle => {
                 let meegle = self.meegle()?;
-
-                let named = [
-                    &meegle.plugin_id,
-                    &meegle.user_key,
-                    &meegle.project_key,
-                    &meegle.work_item_type_key,
-                ];
-
-                if named.iter().any(|value| value.trim().is_empty()) {
-                    return Err(Error::invalid(
-                        "Meegle needs the plugin ID, user key, project key and work item type",
-                    ));
-                }
-
-                self.settings = serde_json::to_value(meegle)
-                    .map_err(|error| Error::internal(format!("Meegle settings: {error}")))?;
+                meegle.validate()?;
+                settings_value(meegle)?
             }
             TicketSystem::Servicenow => {
                 let mut servicenow = self.servicenow()?;
                 servicenow.validate()?;
-
-                self.settings = serde_json::to_value(servicenow)
-                    .map_err(|error| Error::internal(format!("ServiceNow settings: {error}")))?;
+                settings_value(servicenow)?
             }
-        }
+            TicketSystem::Github => {
+                let mut github = self.github()?;
+                github.validate()?;
+                settings_value(github)?
+            }
+            TicketSystem::Gitlab => {
+                let mut gitlab = self.gitlab()?;
+                gitlab.validate()?;
+                settings_value(gitlab)?
+            }
+            TicketSystem::Linear => {
+                let mut linear = self.linear()?;
+                linear.validate()?;
+                settings_value(linear)?
+            }
+        };
 
         Ok(())
     }
 }
 
-/// 优先级映射里写的 `impact/urgency`，或一个数字两边都用。ServiceNow 的这两个字段是数字。
-pub fn servicenow_impact_and_urgency(mapped: &str) -> Option<(String, String)> {
-    let mapped = mapped.trim();
-
-    let (impact, urgency) = match mapped.split_once('/') {
-        Some((impact, urgency)) => (impact.trim(), urgency.trim()),
-        None => (mapped, mapped),
-    };
-
-    let number = |value: &str| !value.is_empty() && value.chars().all(|c| c.is_ascii_digit());
-
-    (number(impact) && number(urgency)).then(|| (impact.to_string(), urgency.to_string()))
+fn settings_value(settings: impl Serialize) -> Result<Value> {
+    serde_json::to_value(settings)
+        .map_err(|error| Error::internal(format!("ticket connector settings: {error}")))
 }
 
-impl ServiceNowSettings {
-    fn validate(&mut self) -> Result<()> {
-        self.instance_url = site(&self.instance_url)?;
-        self.table = self.table.trim().to_string();
-        self.resolve_state = self.resolve_state.trim().to_string();
+/// 名字列表：去掉首尾空白，丢掉空的和重复的，不超过 `max` 个、每个不超过 `max_chars` 个字。
+fn names(values: Vec<String>, what: &str, max: usize, max_chars: usize) -> Result<Vec<String>> {
+    let mut kept: Vec<String> = Vec::new();
 
-        let table_name = !self.table.is_empty()
-            && self
-                .table
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    for value in values {
+        let value = value.trim().to_string();
 
-        if !table_name {
-            return Err(Error::invalid(
-                "the ServiceNow table is a name like `incident`",
-            ));
+        if value.is_empty() || kept.contains(&value) {
+            continue;
         }
 
-        match self.auth {
-            ServiceNowAuth::Basic if self.username.trim().is_empty() => {
-                return Err(Error::invalid("basic authentication needs the user name"));
-            }
-            ServiceNowAuth::Oauth if self.client_id.trim().is_empty() => {
-                return Err(Error::invalid("OAuth needs the client ID"));
-            }
-            _ => {}
-        }
-
-        self.priorities
-            .retain(|_, mapped| !mapped.trim().is_empty());
-
-        // 写错了不会报错，只是建单时没有优先级：保存时就说。
-        if let Some((key, mapped)) = self
-            .priorities
-            .iter()
-            .find(|(_, mapped)| servicenow_impact_and_urgency(mapped).is_none())
-        {
+        if value.chars().count() > max_chars {
             return Err(Error::invalid(format!(
-                "the ServiceNow priority of `{key}` is impact/urgency like 2/1, or one number: \
-                 `{mapped}` is neither"
+                "a {what} has at most {max_chars} characters: `{value}` is longer"
             )));
         }
 
-        if self.resolve_state.is_empty() {
-            self.resolve_state = servicenow_resolve_state();
-        }
-
-        self.done_states = std::mem::take(&mut self.done_states)
-            .into_iter()
-            .map(|state| state.trim().to_string())
-            .filter(|state| !state.is_empty())
-            .collect();
-
-        if self.done_states.is_empty() {
-            self.done_states = servicenow_done_states();
-        }
-
-        Ok(())
+        kept.push(value);
     }
 
-    /// 这种认证方式要的秘密。
-    pub const fn required_secret(&self) -> &'static str {
-        match self.auth {
-            ServiceNowAuth::Basic => "password",
-            ServiceNowAuth::Oauth => "clientSecret",
-            ServiceNowAuth::ApiKey => "apiKey",
-        }
+    if kept.len() > max {
+        return Err(Error::invalid(format!("at most {max} {what}s")));
     }
+
+    Ok(kept)
+}
+
+/// 优先级映射：丢掉值是空的。
+fn mapped(priorities: BTreeMap<String, String>) -> BTreeMap<String, String> {
+    priorities
+        .into_iter()
+        .map(|(key, value)| (key, value.trim().to_string()))
+        .filter(|(_, value)| !value.is_empty())
+        .collect()
 }
 
 /// 站点地址：https 开头，去掉结尾的斜杠。
@@ -467,25 +303,60 @@ fn site(url: &str) -> Result<String> {
     Ok(url.to_string())
 }
 
-/// 一个事件关联的一张工单。
+/// 工单挂在什么上：一个事件，或「问题」里的一项。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TicketSubject {
+    Incident,
+    ApmError,
+    RumError,
+    LogInspection,
+}
+
+impl TicketSubject {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Incident => "incident",
+            Self::ApmError => "apm_error",
+            Self::RumError => "rum_error",
+            Self::LogInspection => "log_inspection",
+        }
+    }
+
+    pub fn parse(value: &str) -> Result<Self> {
+        match value {
+            "incident" => Ok(Self::Incident),
+            "apm_error" => Ok(Self::ApmError),
+            "rum_error" => Ok(Self::RumError),
+            "log_inspection" => Ok(Self::LogInspection),
+            other => Err(Error::invalid(format!("unknown ticket subject `{other}`"))),
+        }
+    }
+}
+
+/// 在工单系统里建的一张单。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct IncidentTicket {
+pub struct Ticket {
     pub id: Id,
     pub org_id: Id,
-    pub incident_id: Id,
+    pub subject_kind: TicketSubject,
+    /// 事件 ID、APM 错误组的指纹、RUM issue 的 ID 或日志巡检的 ID。
+    pub subject_id: Id,
     pub connector_id: Id,
     pub system: TicketSystem,
-    /// Jira 的 issue ID、飞书项目的工作项 ID、ServiceNow 的 `sys_id`。
+    /// Jira 的 issue ID、飞书项目的工作项 ID、ServiceNow 的 `sys_id`、GitHub 与 GitLab 的 issue 编号、
+    /// Linear 的 issue ID。
     pub external_id: String,
-    /// Jira 的 issue key（如 `OPS-42`）、ServiceNow 的编号（如 `INC0010042`）；飞书项目同 ID。
+    /// Jira 的 issue key（如 `OPS-42`）、ServiceNow 的编号（如 `INC0010042`）、GitHub 与 GitLab 的
+    /// `仓库#编号`、Linear 的编号；飞书项目同 ID。
     pub external_key: String,
     pub url: String,
     /// 工单现在的状态名。
     #[serde(default)]
     pub status: String,
     pub done: bool,
-    /// 上次同步时事件的状态，看出事件从那以后有没有被确认、解决。
+    /// 上次同步时事件的状态，看出事件从那以后有没有被确认、解决；问题上的单不用。
     #[serde(default)]
     pub incident_status: String,
     pub created_by: Option<Id>,
@@ -498,6 +369,18 @@ pub struct IncidentTicket {
     pub action_item_id: Option<Id>,
 }
 
+impl Ticket {
+    /// 挂在事件上时是那个事件。
+    pub fn incident_id(&self) -> Option<&Id> {
+        (self.subject_kind == TicketSubject::Incident).then_some(&self.subject_id)
+    }
+
+    /// 跟着事件写评论、流转、解决事件的单：挂在事件上、不是为复盘改进项建的。
+    pub fn follows_incident(&self) -> bool {
+        self.subject_kind == TicketSubject::Incident && self.action_item_id.is_none()
+    }
+}
+
 #[async_trait]
 pub trait TicketRepository: Send + Sync {
     async fn list_connectors(&self, org_id: &Id) -> Result<Vec<TicketConnector>>;
@@ -508,21 +391,28 @@ pub trait TicketRepository: Send + Sync {
     async fn save_connector(&self, connector: TicketConnector) -> Result<TicketConnector>;
     async fn delete_connector(&self, org_id: &Id, id: &Id) -> Result<bool>;
 
-    async fn create_ticket(&self, ticket: IncidentTicket) -> Result<IncidentTicket>;
-    async fn update_ticket(&self, ticket: IncidentTicket) -> Result<IncidentTicket>;
-    async fn list_for_incident(&self, org_id: &Id, incident_id: &Id)
-    -> Result<Vec<IncidentTicket>>;
-    /// 没完结、上次同步早于 `before` 的。
-    async fn due_for_sync(
+    async fn create_ticket(&self, ticket: Ticket) -> Result<Ticket>;
+    async fn update_ticket(&self, ticket: Ticket) -> Result<Ticket>;
+    /// 挂在一个事件或一个问题上的单，先建的在前。
+    async fn list_for(
         &self,
-        before: TimestampMicros,
-        limit: i64,
-    ) -> Result<Vec<IncidentTicket>>;
+        org_id: &Id,
+        subject_kind: TicketSubject,
+        subject_id: &Id,
+    ) -> Result<Vec<Ticket>>;
+
+    async fn list_for_incident(&self, org_id: &Id, incident_id: &Id) -> Result<Vec<Ticket>> {
+        self.list_for(org_id, TicketSubject::Incident, incident_id)
+            .await
+    }
+
+    /// 没完结、上次同步早于 `before` 的。
+    async fn due_for_sync(&self, before: TimestampMicros, limit: i64) -> Result<Vec<Ticket>>;
     async fn find_by_external(
         &self,
         connector_id: &Id,
         external_key: &str,
-    ) -> Result<Option<IncidentTicket>>;
+    ) -> Result<Option<Ticket>>;
 }
 
 #[cfg(test)]
@@ -671,6 +561,90 @@ mod tests {
         assert!(empty_done.validate().is_ok());
         assert_eq!(empty_done.servicenow().unwrap().done_states.len(), 3);
         assert_eq!(empty_done.servicenow().unwrap().required_secret(), "apiKey");
+    }
+
+    #[test]
+    fn github_needs_a_repository_and_defaults_to_github_com() {
+        let mut fine = connector(
+            TicketSystem::Github,
+            json!({"owner": " acme ", "repo": "ops.runbooks", "labels": [" incident ", "", "incident"], "priorities": {"critical": "sev1", "info": " "}}),
+        );
+        assert!(fine.validate().is_ok());
+
+        let settings = fine.github().unwrap();
+        assert_eq!(settings.api_url, GITHUB_API_URL);
+        assert_eq!(settings.repository_path(), "/repos/acme/ops.runbooks");
+        assert_eq!(settings.labels, vec!["incident"]);
+        assert!(!settings.priorities.contains_key("info"));
+
+        let mut enterprise = connector(
+            TicketSystem::Github,
+            json!({"apiUrl": "https://ghe.acme.com/api/v3/", "owner": "acme", "repo": "ops"}),
+        );
+        assert!(enterprise.validate().is_ok());
+        assert_eq!(
+            enterprise.github().unwrap().api_url,
+            "https://ghe.acme.com/api/v3"
+        );
+
+        for (owner, repo) in [("acme", ""), ("ac/me", "ops"), ("acme", "ops?x=1")] {
+            let mut wrong = connector(TicketSystem::Github, json!({"owner": owner, "repo": repo}));
+            assert!(wrong.validate().is_err(), "{owner}/{repo}");
+        }
+    }
+
+    #[test]
+    fn gitlab_needs_a_project_and_labels_without_commas() {
+        let mut fine = connector(
+            TicketSystem::Gitlab,
+            json!({"project": "/platform/ops/", "issueType": "incident"}),
+        );
+        assert!(fine.validate().is_ok());
+
+        let settings = fine.gitlab().unwrap();
+        assert_eq!(settings.site_url, GITLAB_SITE_URL);
+        assert_eq!(settings.issue_type, GitLabIssueType::Incident);
+        assert_eq!(
+            settings.project_path(),
+            "https://gitlab.com/api/v4/projects/platform%2Fops"
+        );
+
+        let mut comma = connector(
+            TicketSystem::Gitlab,
+            json!({"project": "42", "priorities": {"critical": "priority::1,urgent"}}),
+        );
+        assert!(comma.validate().is_err());
+
+        let mut plain = connector(
+            TicketSystem::Gitlab,
+            json!({"siteUrl": "http://gitlab.local", "project": "ops"}),
+        );
+        assert!(plain.validate().is_err());
+    }
+
+    #[test]
+    fn linear_needs_its_team_and_priorities_from_one_to_four() {
+        let mut fine = connector(
+            TicketSystem::Linear,
+            json!({"teamKey": " OPS ", "priorities": {"critical": "1", "P2": " 2 ", "info": ""}}),
+        );
+        assert!(fine.validate().is_ok());
+
+        let settings = fine.linear().unwrap();
+        assert_eq!(settings.team_key, "OPS");
+        assert_eq!(settings.priorities.len(), 2);
+        assert_eq!(fine.required_secret().unwrap().0, "apiKey");
+
+        for wrong in ["0", "5", "urgent"] {
+            let mut connector = connector(
+                TicketSystem::Linear,
+                json!({"teamKey": "OPS", "priorities": {"critical": wrong}}),
+            );
+            assert!(connector.validate().is_err(), "{wrong}");
+        }
+
+        let mut no_team = connector(TicketSystem::Linear, json!({"teamKey": "O-PS"}));
+        assert!(no_team.validate().is_err());
     }
 
     #[test]

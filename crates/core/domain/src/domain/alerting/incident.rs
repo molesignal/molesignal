@@ -90,7 +90,7 @@ pub struct TriggeringSample {
 }
 
 /// AI 生成的 incident 根因分析（RCA）。后台 sweeper 调 LLM 产出后写回，每个
-/// incident 至多一条；`GET /alerts/incidents/{id}/rca` 读取。provider/model/token/
+/// incident 至多一条；`GET /incidents/{id}/rca` 读取。provider/model/token/
 /// prompt_hash 一并落库，便于审计与成本追溯。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

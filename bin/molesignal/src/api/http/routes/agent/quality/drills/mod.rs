@@ -111,7 +111,7 @@ async fn candidates(
         let readable = Permission::require_resource(
             &state,
             &ctx,
-            "alerts.incidents.read",
+            "incidents.read",
             &ctx.org_id,
             "alert",
             &row.incident_id.0,
@@ -171,7 +171,7 @@ async fn create(
         &state,
         &ctx,
         Id::from_string(request.incident_id.trim()),
-        "alerts.incidents.read",
+        "incidents.read",
     )
     .await?;
 

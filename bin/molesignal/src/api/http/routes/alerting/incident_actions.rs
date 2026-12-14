@@ -3,20 +3,20 @@
 
 //! 事件的处理接口：转派、增派、立即升级、暂缓、改严重度、合并、备注、时间线与批量处理。
 //!
-//! - `POST   /api/v1/alerts/incidents/{id}/reassign`    转派给成员、团队或升级策略
-//! - `POST   /api/v1/alerts/incidents/{id}/responders`  增派成员
-//! - `POST   /api/v1/alerts/incidents/{id}/escalate`    立即升级到某一步
-//! - `POST   /api/v1/alerts/incidents/{id}/snooze`      暂缓；`DELETE` 取消暂缓
-//! - `PUT    /api/v1/alerts/incidents/{id}/severity`    改严重度
-//! - `PUT    /api/v1/alerts/incidents/{id}/priority`    改优先级（[`super::incident_importance`]）
-//! - `PUT    /api/v1/alerts/incidents/{id}/urgency`     改紧急度（同上）
-//! - `POST   /api/v1/alerts/incidents/{id}/merge`       把别的事件并入它
-//! - `POST   /api/v1/alerts/incidents/{id}/notes`       写备注
-//! - `GET    /api/v1/alerts/incidents/{id}/timeline`    时间线（`alerts.incidents.read`）
-//! - `POST   /api/v1/alerts/incidents/bulk`             批量处理
+//! - `POST   /api/v1/incidents/{id}/reassign`    转派给成员、团队或升级策略
+//! - `POST   /api/v1/incidents/{id}/responders`  增派成员
+//! - `POST   /api/v1/incidents/{id}/escalate`    立即升级到某一步
+//! - `POST   /api/v1/incidents/{id}/snooze`      暂缓；`DELETE` 取消暂缓
+//! - `PUT    /api/v1/incidents/{id}/severity`    改严重度
+//! - `PUT    /api/v1/incidents/{id}/priority`    改优先级（[`super::incident_importance`]）
+//! - `PUT    /api/v1/incidents/{id}/urgency`     改紧急度（同上）
+//! - `POST   /api/v1/incidents/{id}/merge`       把别的事件并入它
+//! - `POST   /api/v1/incidents/{id}/notes`       写备注
+//! - `GET    /api/v1/incidents/{id}/timeline`    时间线（`incidents.read`）
+//! - `POST   /api/v1/incidents/bulk`             批量处理
 //!
-//! 除时间线外都要对每个涉及的事件有权限：转派、增派、改严重度、写备注要 `alerts.incidents.update`，
-//! 升级、合并要 `alerts.incidents.escalate`，暂缓、批量处理要 `alerts.incidents.acknowledge`。
+//! 除时间线外都要对每个涉及的事件有权限：转派、增派、改严重度、写备注要 `incidents.update`，
+//! 升级、合并要 `incidents.escalate`，暂缓、批量处理要 `incidents.acknowledge`。
 
 use axum::{
     Extension, Json, Router,
@@ -44,18 +44,15 @@ use crate::{
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/alerts/incidents/bulk", post(bulk))
-        .route("/alerts/incidents/{id}/reassign", post(reassign))
-        .route("/alerts/incidents/{id}/responders", post(add_responders))
-        .route("/alerts/incidents/{id}/escalate", post(escalate))
-        .route(
-            "/alerts/incidents/{id}/snooze",
-            post(snooze).delete(cancel_snooze),
-        )
-        .route("/alerts/incidents/{id}/severity", put(set_severity))
-        .route("/alerts/incidents/{id}/merge", post(merge))
-        .route("/alerts/incidents/{id}/notes", post(add_note))
-        .route("/alerts/incidents/{id}/timeline", get(timeline))
+        .route("/incidents/bulk", post(bulk))
+        .route("/incidents/{id}/reassign", post(reassign))
+        .route("/incidents/{id}/responders", post(add_responders))
+        .route("/incidents/{id}/escalate", post(escalate))
+        .route("/incidents/{id}/snooze", post(snooze).delete(cancel_snooze))
+        .route("/incidents/{id}/severity", put(set_severity))
+        .route("/incidents/{id}/merge", post(merge))
+        .route("/incidents/{id}/notes", post(add_note))
+        .route("/incidents/{id}/timeline", get(timeline))
 }
 
 #[derive(Debug, Deserialize)]
@@ -112,7 +109,7 @@ pub(super) fn incident_json(incident: Incident) -> Json<Value> {
 }
 
 #[resource_permission(
-    action = "alerts.incidents.update",
+    action = "incidents.update",
     resource = Incident,
     id = Id::from_string(id),
     bind = incident
@@ -133,7 +130,7 @@ async fn reassign(
 }
 
 #[resource_permission(
-    action = "alerts.incidents.update",
+    action = "incidents.update",
     resource = Incident,
     id = Id::from_string(id),
     bind = incident
@@ -154,7 +151,7 @@ async fn add_responders(
 }
 
 #[resource_permission(
-    action = "alerts.incidents.escalate",
+    action = "incidents.escalate",
     resource = Incident,
     id = Id::from_string(id),
     bind = incident
@@ -177,7 +174,7 @@ async fn escalate(
 }
 
 #[resource_permission(
-    action = "alerts.incidents.acknowledge",
+    action = "incidents.acknowledge",
     resource = Incident,
     id = Id::from_string(id),
     bind = incident
@@ -198,7 +195,7 @@ async fn snooze(
 }
 
 #[resource_permission(
-    action = "alerts.incidents.acknowledge",
+    action = "incidents.acknowledge",
     resource = Incident,
     id = Id::from_string(id),
     bind = incident
@@ -218,7 +215,7 @@ async fn cancel_snooze(
 }
 
 #[resource_permission(
-    action = "alerts.incidents.update",
+    action = "incidents.update",
     resource = Incident,
     id = Id::from_string(id),
     bind = incident
@@ -239,7 +236,7 @@ async fn set_severity(
 }
 
 #[resource_permission(
-    action = "alerts.incidents.escalate",
+    action = "incidents.escalate",
     resource = Incident,
     id = Id::from_string(id),
     bind = incident
@@ -252,13 +249,8 @@ async fn merge(
 ) -> Result<Json<Value>> {
     // 并入的每个事件也要有处理它的权限。
     for source_id in &req.source_ids {
-        authorize_resource::<Incident>(
-            &state,
-            &ctx,
-            source_id.clone(),
-            "alerts.incidents.escalate",
-        )
-        .await?;
+        authorize_resource::<Incident>(&state, &ctx, source_id.clone(), "incidents.escalate")
+            .await?;
     }
 
     let incident = state
@@ -271,7 +263,7 @@ async fn merge(
 }
 
 #[resource_permission(
-    action = "alerts.incidents.update",
+    action = "incidents.update",
     resource = Incident,
     id = Id::from_string(id),
     bind = incident
@@ -297,7 +289,7 @@ async fn add_note(
 }
 
 #[resource_permission(
-    action = "alerts.incidents.read",
+    action = "incidents.read",
     resource = Incident,
     id = Id::from_string(id),
     bind = incident
@@ -316,7 +308,7 @@ async fn timeline(
     Ok(Json(serde_json::to_value(timeline).unwrap_or(Value::Null)))
 }
 
-#[permission("alerts.incidents.acknowledge")]
+#[permission("incidents.acknowledge")]
 async fn bulk(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -344,13 +336,8 @@ async fn bulk(
     let mut results = Vec::new();
 
     for id in ids {
-        match authorize_resource::<Incident>(
-            &state,
-            &ctx,
-            id.clone(),
-            "alerts.incidents.acknowledge",
-        )
-        .await
+        match authorize_resource::<Incident>(&state, &ctx, id.clone(), "incidents.acknowledge")
+            .await
         {
             Ok(_) => allowed.push(id),
             Err(error) => results.push(BulkResult {

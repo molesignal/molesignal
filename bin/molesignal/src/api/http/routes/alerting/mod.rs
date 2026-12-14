@@ -13,11 +13,13 @@ mod importance;
 mod incident_actions;
 mod incident_create;
 mod incident_importance;
+mod incident_list;
 mod incident_related;
 mod inhibitions;
 mod intake;
 mod oncall_load;
 mod oncall_transfer;
+mod postmortem_actions;
 mod remediation;
 mod remediation_clusters;
 mod resources;
@@ -30,7 +32,7 @@ mod source_mailbox;
 mod sources;
 mod tickets;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 use axum::{
     Extension, Json, Router,
@@ -77,23 +79,23 @@ pub fn routes() -> Router<AppState> {
             get(get_rule).put(update_rule).delete(delete_rule),
         )
         .route(
-            "/alerts/incidents",
-            get(list_incidents).post(incident_create::create_incident),
+            "/incidents",
+            get(incident_list::list_incidents).post(incident_create::create_incident),
         )
-        .route("/alerts/insights", get(get_insights))
-        .route("/alerts/incidents/{id}", get(get_incident))
+        .route("/incidents/insights", get(get_insights))
+        .route("/incidents/{id}", get(get_incident))
         .route(
-            "/alerts/incidents/{id}/rca",
+            "/incidents/{id}/rca",
             get(get_incident_rca).post(generate_incident_rca),
         )
-        .route("/alerts/incidents/{id}/ack", post(ack_incident))
-        .route("/alerts/incidents/{id}/resolve", post(resolve_incident))
+        .route("/incidents/{id}/ack", post(ack_incident))
+        .route("/incidents/{id}/resolve", post(resolve_incident))
         .route(
-            "/alerts/escalations",
+            "/oncall/escalations",
             get(list_escalations).post(create_escalation),
         )
         .route(
-            "/alerts/escalations/{id}",
+            "/oncall/escalations/{id}",
             get(get_escalation)
                 .put(update_escalation)
                 .delete(delete_escalation),
@@ -117,6 +119,7 @@ pub fn routes() -> Router<AppState> {
         .merge(remediation_clusters::routes())
         .merge(tickets::routes())
         .merge(response::routes())
+        .merge(postmortem_actions::routes())
 }
 
 #[derive(Debug, Deserialize)]
@@ -446,85 +449,8 @@ async fn delete_rule(
 
 // ---- incidents ----
 
-/// list endpoint 只暴露最小跨信号 handle（top 1 trace_id / host / service），
-/// 并且去掉 `triggering_query.sample_values` 以控制大列表的 payload 体积。
-/// drawer 打开时通过 `GET /alerts/incidents/{id}` 获取完整 context。
-const LIST_HANDLES_PER_INCIDENT: usize = 1;
-
-fn shrink_for_list(mut i: Incident) -> Incident {
-    i.trace_ids.truncate(LIST_HANDLES_PER_INCIDENT);
-    i.host_ids.truncate(LIST_HANDLES_PER_INCIDENT);
-    i.affected_services.truncate(LIST_HANDLES_PER_INCIDENT);
-    // detail-only：list 不携带触发查询样本，避免 1000 个 incident × 20 行样本的 payload 膨胀。
-    i.triggering_query = None;
-    i
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct IncidentListQuery {
-    /// `active`（默认）只返回 open / acknowledged；`all` 返回窗口内历史，
-    /// 并始终合并仍活跃的长周期事件，避免超过窗口的未恢复事件消失。
-    scope: Option<String>,
-    /// `scope=all` 的回看窗口。默认 7 天，限制在 1 小时到 365 天。
-    window_secs: Option<u64>,
-}
-
-#[permission("alerts.incidents.read")]
-async fn list_incidents(
-    State(state): State<AppState>,
-    Extension(ctx): Extension<IamContext>,
-    Query(query): Query<IncidentListQuery>,
-) -> Result<Json<Value>> {
-    let mut incidents = if query.scope.as_deref() == Some("all") {
-        let window_secs = query
-            .window_secs
-            .unwrap_or(7 * 24 * 60 * 60)
-            .clamp(60 * 60, 365 * 24 * 60 * 60);
-
-        let since = TimestampMicros(
-            TimestampMicros::now().0 - i64::try_from(window_secs).unwrap_or(i64::MAX) * 1_000_000,
-        );
-
-        let mut recent = state
-            .alerting
-            .service
-            .incidents
-            .list_since(&ctx.org_id, since)
-            .await?;
-
-        let active = state
-            .alerting
-            .service
-            .list_incidents_active(&ctx.org_id)
-            .await?;
-
-        let mut seen: HashSet<String> = recent.iter().map(|item| item.id.0.clone()).collect();
-
-        recent.extend(
-            active
-                .into_iter()
-                .filter(|item| seen.insert(item.id.0.clone())),
-        );
-
-        recent
-    } else {
-        state
-            .alerting
-            .service
-            .list_incidents_active(&ctx.org_id)
-            .await?
-    };
-
-    // 并入了别的事件的只在主事件详情里列出。
-    incidents.retain(|item| !item.is_merged());
-    incidents.sort_by_key(|item| std::cmp::Reverse(item.created_at.0));
-    let items: Vec<Incident> = incidents.into_iter().map(shrink_for_list).collect();
-    Ok(Json(serde_json::to_value(items).unwrap()))
-}
-
 #[resource_permission(
-    action = "alerts.incidents.read",
+    action = "incidents.read",
     resource = Incident,
     id = Id::from_string(id),
     bind = incident
@@ -539,7 +465,7 @@ async fn get_incident(
 
 /// AI 根因分析（RCA）：后台 sweeper 异步产出，尚未生成时返 404。
 #[resource_permission(
-    action = "alerts.incidents.read",
+    action = "incidents.read",
     resource = Incident,
     id = Id::from_string(id),
     bind = incident
@@ -568,7 +494,7 @@ struct IncidentRcaGenerateQuery {
 
 /// 按需手动触发 RCA 生成（同步调 LLM，返回生成结果）。需 AlertWrite + agent feature。
 #[resource_permission(
-    action = "alerts.incidents.rca",
+    action = "incidents.rca",
     resource = Incident,
     id = Id::from_string(id),
     bind = incident
@@ -608,7 +534,7 @@ async fn generate_incident_rca(
 }
 
 #[resource_permission(
-    action = "alerts.incidents.acknowledge",
+    action = "incidents.acknowledge",
     resource = Incident,
     id = Id::from_string(id),
     bind = incident
@@ -633,7 +559,7 @@ async fn ack_incident(
 }
 
 #[resource_permission(
-    action = "alerts.incidents.acknowledge",
+    action = "incidents.acknowledge",
     resource = Incident,
     id = Id::from_string(id),
     bind = incident
@@ -720,7 +646,7 @@ fn top_counts(counts: HashMap<String, u32>, n: usize) -> Vec<CountItem> {
     v
 }
 
-#[permission("alerts.incidents.read")]
+#[permission("incidents.read")]
 async fn get_insights(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -820,7 +746,7 @@ async fn get_insights(
 }
 
 // ---- escalations ----
-#[permission("alerts.escalations.read")]
+#[permission("oncall.escalations.read")]
 async fn list_escalations(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -830,7 +756,7 @@ async fn list_escalations(
     ))
 }
 
-#[permission("alerts.escalations.manage")]
+#[permission("oncall.escalations.manage")]
 async fn create_escalation(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -878,7 +804,7 @@ async fn create_escalation(
 }
 
 #[resource_permission(
-    action = "alerts.escalations.read",
+    action = "oncall.escalations.read",
     resource = EscalationPolicy,
     id = Id::from_string(id),
     bind = policy
@@ -892,7 +818,7 @@ async fn get_escalation(
 }
 
 #[resource_permission(
-    action = "alerts.escalations.manage",
+    action = "oncall.escalations.manage",
     resource = EscalationPolicy,
     id = Id::from_string(id),
     bind = existing
@@ -945,7 +871,7 @@ async fn update_escalation(
 }
 
 #[resource_permission(
-    action = "alerts.escalations.delete",
+    action = "oncall.escalations.delete",
     resource = EscalationPolicy,
     id = Id::from_string(id),
     bind = policy

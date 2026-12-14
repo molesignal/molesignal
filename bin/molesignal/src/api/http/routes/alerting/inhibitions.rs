@@ -9,10 +9,10 @@
 //! - `GET    /api/v1/alerts/inhibit-rules/{id}`         详情
 //! - `PUT    /api/v1/alerts/inhibit-rules/{id}`         修改
 //! - `DELETE /api/v1/alerts/inhibit-rules/{id}`         删除
-//! - `POST   /api/v1/alerts/incidents/{id}/inhibition/lift`  照常通知：这个事件不再被抑制
+//! - `POST   /api/v1/incidents/{id}/inhibition/lift`  照常通知：这个事件不再被抑制
 //!
 //! 看规则要 `alerts.inhibitions.read`，改要 `alerts.inhibitions.manage`；放开一个事件要对它有
-//! `alerts.incidents.update`。规则随联邦同步，各集群按自己的事件判定。
+//! `incidents.update`。规则随联邦同步，各集群按自己的事件判定。
 
 use axum::{
     Extension, Json, Router,
@@ -53,7 +53,7 @@ pub(super) fn routes() -> Router<AppState> {
             "/alerts/inhibit-rules/{id}",
             get(get_one).put(update).delete(remove),
         )
-        .route("/alerts/incidents/{id}/inhibition/lift", post(lift))
+        .route("/incidents/{id}/inhibition/lift", post(lift))
 }
 
 fn yes() -> bool {
@@ -312,7 +312,7 @@ async fn remove(
 }
 
 #[resource_permission(
-    action = "alerts.incidents.update",
+    action = "incidents.update",
     resource = Incident,
     id = Id::from_string(id),
     bind = incident

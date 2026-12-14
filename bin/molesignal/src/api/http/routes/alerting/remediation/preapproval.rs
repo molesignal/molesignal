@@ -3,17 +3,17 @@
 
 //! Pre-approval of remediation actions:
 //!
-//! - `GET /alerts/remediation/preapproval`: the organization's switch and, for every action with a
+//! - `GET /incidents/remediation/preapproval`: the organization's switch and, for every action with a
 //!   pre-approval, how many runs went out in its window and where it stands
-//!   (`alerts.remediation.read`).
-//! - `PUT /alerts/remediation/preapproval`: turn it on or off.
-//! - `PUT /alerts/remediation/actions/{id}/preapproval`: set an action's pre-approval; the person
+//!   (`incidents.remediation.read`).
+//! - `PUT /incidents/remediation/preapproval`: turn it on or off.
+//! - `PUT /incidents/remediation/actions/{id}/preapproval`: set an action's pre-approval; the person
 //!   who sets it is its first approver, and setting it again starts the approvers over.
-//! - `DELETE /alerts/remediation/actions/{id}/preapproval`: take it away.
-//! - `POST /alerts/remediation/actions/{id}/preapproval/confirm`: another person confirms it (an
+//! - `DELETE /incidents/remediation/actions/{id}/preapproval`: take it away.
+//! - `POST /incidents/remediation/actions/{id}/preapproval/confirm`: another person confirms it (an
 //!   L3 action needs two people, and an edit of the action takes the approvals away).
 //!
-//! Changes take `alerts.remediation.preapprove`, and pre-approving also takes `agent.approve`, as
+//! Changes take `incidents.remediation.preapprove`, and pre-approving also takes `agent.approve`, as
 //! approving does: nobody pre-approves what they could not approve. A pre-approval is given by a
 //! person signed in, not by an API token. Channels are checked like a log inspection's: the
 //! connector is in the organization and takes the group or address. Every change is audited.
@@ -42,15 +42,15 @@ use crate::api::{AppState, http::routes::activity_audit};
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route(
-            "/alerts/remediation/preapproval",
+            "/incidents/remediation/preapproval",
             get(read_settings).put(switch),
         )
         .route(
-            "/alerts/remediation/actions/{id}/preapproval",
+            "/incidents/remediation/actions/{id}/preapproval",
             put(set).delete(clear),
         )
         .route(
-            "/alerts/remediation/actions/{id}/preapproval/confirm",
+            "/incidents/remediation/actions/{id}/preapproval/confirm",
             post(confirm),
         )
 }
@@ -73,7 +73,7 @@ struct PreapprovalReq {
     channels: Vec<PreapprovalChannel>,
 }
 
-#[permission("alerts.remediation.read")]
+#[permission("incidents.remediation.read")]
 async fn read_settings(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -106,7 +106,7 @@ async fn read_settings(
     ))
 }
 
-#[permission("alerts.remediation.preapprove")]
+#[permission("incidents.remediation.preapprove")]
 async fn switch(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -139,7 +139,7 @@ async fn switch(
     Ok(Json(json!({ "enabled": req.enabled })))
 }
 
-#[permission("alerts.remediation.preapprove")]
+#[permission("incidents.remediation.preapprove")]
 async fn set(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -194,7 +194,7 @@ async fn set(
     Ok(Json(json!({ "preapproval": preapproval })))
 }
 
-#[permission("alerts.remediation.preapprove")]
+#[permission("incidents.remediation.preapprove")]
 async fn clear(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -217,7 +217,7 @@ async fn clear(
     Ok(Json(json!({ "cleared": true })))
 }
 
-#[permission("alerts.remediation.preapprove")]
+#[permission("incidents.remediation.preapprove")]
 async fn confirm(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,

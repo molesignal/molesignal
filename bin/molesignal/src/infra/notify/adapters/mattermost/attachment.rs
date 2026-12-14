@@ -314,7 +314,7 @@ mod tests {
             ],
             open: Some((
                 "Open in MoleSignal".into(),
-                "https://ms.example.com/alerts/incidents/inc-1".into(),
+                "https://ms.example.com/incidents/detail/inc-1".into(),
             )),
             callback: callback.map(str::to_string),
         }
@@ -361,7 +361,7 @@ mod tests {
         assert_eq!(attachment["title"], "CRITICAL · Disk full");
         assert_eq!(
             attachment["title_link"],
-            "https://ms.example.com/alerts/incidents/inc-1"
+            "https://ms.example.com/incidents/detail/inc-1"
         );
         assert_eq!(attachment["text"], "Disk on **db-1** is at `97%`.");
         assert_eq!(actions.len(), 3);
@@ -416,7 +416,7 @@ mod tests {
         assert!(attachment.get("actions").is_none());
         assert_eq!(
             attachment["title_link"],
-            "https://ms.example.com/alerts/incidents/inc-1"
+            "https://ms.example.com/incidents/detail/inc-1"
         );
     }
 

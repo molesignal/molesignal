@@ -69,7 +69,7 @@ fn complete_alert_attributes(attributes: &mut Value, rule: Option<&AlertRule>, e
     {
         attributes
             .entry("incident_url")
-            .or_insert_with(|| Value::String(format!("{base}/alerts/incidents/{alert_id}")));
+            .or_insert_with(|| Value::String(format!("{base}/incidents/detail/{alert_id}")));
     }
 
     let Some(rule) = rule else {
@@ -253,7 +253,7 @@ mod tests {
 
         assert_eq!(
             attributes["incident_url"],
-            "https://molesignal.example.com/alerts/incidents/incident-1"
+            "https://molesignal.example.com/incidents/detail/incident-1"
         );
         assert_eq!(
             attributes["rule"]["description"],

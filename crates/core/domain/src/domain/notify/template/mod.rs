@@ -303,7 +303,7 @@ pub fn notify_template_field_catalog() -> Vec<NotifyTemplateField> {
             "{{incident.url}}",
             Incident,
             &alert_categories,
-            "https://molesignal.example.com/alerts/incidents/inc_01H...",
+            "https://molesignal.example.com/incidents/detail/inc_01H...",
             &alert_events,
         ),
         field(

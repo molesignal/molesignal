@@ -3,10 +3,10 @@
 
 //! 值班日历的订阅：
 //!
-//! - `GET/POST /schedules/calendar-feeds`、`DELETE /schedules/calendar-feeds/{id}`：自己的订阅，新建或
+//! - `GET/POST /oncall/schedules/calendar-feeds`、`DELETE /oncall/schedules/calendar-feeds/{id}`：自己的订阅，新建或
 //!   重置时给出一次地址；
-//! - `GET /api/v1/public/calendar/{token}.ics`：日历应用来读的地址，不带登录，靠地址里的 Token。每次读
-//!   都按订阅人重新核对：账号和组织还能用，仍有 `schedules.read`；对不上一律 404。
+//! - `GET /api/v1/public/oncall/calendar/{token}.ics`：日历应用来读的地址，不带登录，靠地址里的 Token。每次读
+//!   都按订阅人重新核对：账号和组织还能用，仍有 `oncall.schedules.read`；对不上一律 404。
 
 use std::collections::HashMap;
 
@@ -35,19 +35,19 @@ use crate::{
     app::alerting::oncall::{CalendarTexts, render_ics},
 };
 
-const PUBLIC_PREFIX: &str = "/api/v1/public/calendar/";
+const PUBLIC_PREFIX: &str = "/api/v1/public/oncall/calendar/";
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route(
-            "/schedules/calendar-feeds",
+            "/oncall/schedules/calendar-feeds",
             get(list_feeds).post(create_feed),
         )
-        .route("/schedules/calendar-feeds/{id}", delete(delete_feed))
+        .route("/oncall/schedules/calendar-feeds/{id}", delete(delete_feed))
 }
 
 pub fn public_routes() -> Router<AppState> {
-    Router::new().route("/api/v1/public/calendar/{file}", get(calendar))
+    Router::new().route("/api/v1/public/oncall/calendar/{file}", get(calendar))
 }
 
 #[derive(Deserialize)]
@@ -58,7 +58,7 @@ struct CreateFeedReq {
     schedule_id: Option<String>,
 }
 
-#[permission("schedules.read")]
+#[permission("oncall.schedules.read")]
 async fn list_feeds(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -83,7 +83,7 @@ async fn list_feeds(
     Ok(Json(json!({ "feeds": feeds })))
 }
 
-#[permission("schedules.calendar_feeds.manage")]
+#[permission("oncall.schedules.calendar_feeds.manage")]
 async fn create_feed(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -96,8 +96,13 @@ async fn create_feed(
         .filter(|id| !id.is_empty())
     {
         Some(id) => Some(
-            authorize_resource::<Schedule>(&state, &ctx, Id::from_string(id), "schedules.read")
-                .await?,
+            authorize_resource::<Schedule>(
+                &state,
+                &ctx,
+                Id::from_string(id),
+                "oncall.schedules.read",
+            )
+            .await?,
         ),
         None => None,
     };
@@ -127,7 +132,7 @@ async fn create_feed(
     })))
 }
 
-#[permission("schedules.calendar_feeds.manage")]
+#[permission("oncall.schedules.calendar_feeds.manage")]
 async fn delete_feed(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -189,9 +194,13 @@ async fn render(state: &AppState, token: &str) -> Result<Option<String>> {
     let mut names = HashMap::new();
 
     if let Some(schedule_id) = &feed.schedule_id {
-        let Ok(schedule) =
-            authorize_resource::<Schedule>(state, &ctx, schedule_id.clone(), "schedules.read")
-                .await
+        let Ok(schedule) = authorize_resource::<Schedule>(
+            state,
+            &ctx,
+            schedule_id.clone(),
+            "oncall.schedules.read",
+        )
+        .await
         else {
             return Ok(None);
         };
@@ -210,7 +219,7 @@ async fn render(state: &AppState, token: &str) -> Result<Option<String>> {
             &feed,
             &texts,
             &names,
-            |schedule_id| format!("{base}/alerts/schedules/{schedule_id}"),
+            |schedule_id| format!("{base}/oncall/schedules/{schedule_id}"),
             now,
         )
         .await?;
@@ -244,7 +253,9 @@ async fn subscriber(state: &AppState, feed: &CalendarFeed) -> Option<IamContext>
     let mut context = principal.unresolved_context(&feed.org_id);
     state.iam.access.enrich_context(&mut context).await.ok()?;
 
-    context.has_permission("schedules.read").then_some(context)
+    context
+        .has_permission("oncall.schedules.read")
+        .then_some(context)
 }
 
 /// 排班里会出现的人的名字：轮换成员和替班的人。

@@ -15,7 +15,7 @@ use wiremock::{
 
 use super::*;
 
-const OPEN_URL: &str = "https://molesignal.example.com/alerts/incidents/inc-1";
+const OPEN_URL: &str = "https://molesignal.example.com/incidents/detail/inc-1";
 const ACK_URL: &str = "https://molesignal.example.com/api/v1/public/notify/actions/t1";
 const API: &str = "/_matrix/client/v3";
 

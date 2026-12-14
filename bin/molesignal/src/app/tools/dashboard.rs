@@ -273,26 +273,26 @@ fn execution_mode_reviews(ctx: &ToolInvocationContext) -> Result<Option<i32>> {
 pub(crate) fn operation_policy(action: &str) -> Result<(RiskLevel, &'static str)> {
     match action {
         "acknowledge_alert" | "resolve_alert" | "snooze_alert" => {
-            Ok((RiskLevel::L2, "alerts.incidents.acknowledge"))
+            Ok((RiskLevel::L2, "incidents.acknowledge"))
         }
         "reassign_alert"
         | "add_alert_responders"
         | "lift_alert_inhibition"
         | "set_alert_severity"
         | "set_alert_priority"
-        | "set_alert_urgency" => Ok((RiskLevel::L2, "alerts.incidents.update")),
-        "escalate_alert" | "merge_alerts" => Ok((RiskLevel::L2, "alerts.incidents.escalate")),
-        "create_incident" => Ok((RiskLevel::L2, "alerts.incidents.create")),
-        "note_alert" => Ok((RiskLevel::L1, "alerts.incidents.update")),
+        | "set_alert_urgency" => Ok((RiskLevel::L2, "incidents.update")),
+        "escalate_alert" | "merge_alerts" => Ok((RiskLevel::L2, "incidents.escalate")),
+        "create_incident" => Ok((RiskLevel::L2, "incidents.create")),
+        "note_alert" => Ok((RiskLevel::L1, "incidents.update")),
         // 从页面发起时按动作自己设的 L2 或 L3；Mole Agent 提议的一律按 L3。
-        "run_remediation_action" => Ok((RiskLevel::L3, "alerts.incidents.remediate")),
+        "run_remediation_action" => Ok((RiskLevel::L3, "incidents.remediation.run")),
         "create_incident_ticket" | "assign_incident_role" | "add_incident_task" => {
-            Ok((RiskLevel::L1, "alerts.incidents.update"))
+            Ok((RiskLevel::L1, "incidents.update"))
         }
         "declare_major_incident" | "post_incident_update" => {
-            Ok((RiskLevel::L2, "alerts.incidents.escalate"))
+            Ok((RiskLevel::L2, "incidents.escalate"))
         }
-        "draft_incident_postmortem" => Ok((RiskLevel::L1, "postmortems.manage")),
+        "draft_incident_postmortem" => Ok((RiskLevel::L1, "incidents.postmortems.manage")),
         "create_dashboard" => Ok((RiskLevel::L1, "dashboards.create")),
         "run_synthetic_monitor" | "pause_synthetic_monitor" | "resume_synthetic_monitor" => {
             Ok((RiskLevel::L2, "synthetics.monitors.manage"))

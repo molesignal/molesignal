@@ -81,7 +81,7 @@ fn listed(calls: &[QueuedCall], external_url: &str) -> NotifyMessage {
                 .metadata
                 .get("alert_id")
                 .filter(|_| !base.is_empty())
-                .map(|alert_id| format!("{base}/alerts/incidents/{alert_id}"));
+                .map(|alert_id| format!("{base}/incidents/detail/{alert_id}"));
 
             (headline(&call.message).to_string(), link)
         })

@@ -278,7 +278,7 @@ mod tests {
                     "fallback": "CRITICAL · Disk full",
                     "color": "#D93025",
                     "title": "CRITICAL · Disk full",
-                    "title_link": "https://ms.example.com/alerts/incidents/inc-1",
+                    "title_link": "https://ms.example.com/incidents/detail/inc-1",
                     "text": "Disk is at 97%.",
                     "fields": [{ "short": true, "title": "Host", "value": "db-1" }],
                 }],

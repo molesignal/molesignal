@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use domain::{
     alerting::{
         incident::{Incident, IncidentStatus},
-        ticket::{IncidentTicket, TicketConnector},
+        ticket::{Ticket, TicketConnector},
     },
     i18n_language::LanguagePack,
 };
@@ -102,7 +102,7 @@ impl TicketService {
     async fn tell(
         &self,
         connector: &TicketConnector,
-        ticket: &IncidentTicket,
+        ticket: &Ticket,
         incident: &Incident,
         texts: &LanguagePack,
     ) -> Result<()> {

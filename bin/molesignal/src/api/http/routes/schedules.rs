@@ -46,14 +46,17 @@ async fn saved_schedule_response(state: &AppState, org: &Id, s: Schedule) -> Jso
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/schedules", get(list).post(create))
-        .route("/schedules/{id}", get(get_one).put(update).delete(delete))
-        .route("/schedules/{id}/overrides", post(add_override))
+        .route("/oncall/schedules", get(list).post(create))
         .route(
-            "/schedules/{id}/overrides/{overrideId}",
+            "/oncall/schedules/{id}",
+            get(get_one).put(update).delete(delete),
+        )
+        .route("/oncall/schedules/{id}/overrides", post(add_override))
+        .route(
+            "/oncall/schedules/{id}/overrides/{overrideId}",
             axum::routing::put(update_override).delete(remove_override),
         )
-        .route("/schedules/{id}/on-call", get(who_is_on_call))
+        .route("/oncall/schedules/{id}/on-call", get(who_is_on_call))
 }
 
 #[async_trait::async_trait]
@@ -116,7 +119,7 @@ struct OverrideReq {
     pub reason: String,
 }
 
-#[permission("schedules.read")]
+#[permission("oncall.schedules.read")]
 async fn list(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -132,7 +135,7 @@ async fn list(
     )))
 }
 
-#[permission("schedules.create")]
+#[permission("oncall.schedules.create")]
 async fn create(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -196,7 +199,7 @@ async fn create(
 }
 
 #[resource_permission(
-    action = "schedules.read",
+    action = "oncall.schedules.read",
     resource = Schedule,
     id = Id::from_string(id),
     bind = schedule
@@ -210,7 +213,7 @@ async fn get_one(
 }
 
 #[resource_permission(
-    action = "schedules.update",
+    action = "oncall.schedules.update",
     resource = Schedule,
     id = Id::from_string(id),
     bind = existing
@@ -279,7 +282,7 @@ async fn update(
 }
 
 #[resource_permission(
-    action = "schedules.delete",
+    action = "oncall.schedules.delete",
     resource = Schedule,
     id = Id::from_string(id),
     bind = existing
@@ -320,7 +323,7 @@ async fn delete(
 }
 
 #[resource_permission(
-    action = "schedules.overrides.manage",
+    action = "oncall.schedules.overrides.manage",
     resource = Schedule,
     id = Id::from_string(id),
     bind = schedule
@@ -389,7 +392,7 @@ async fn add_override(
 }
 
 #[resource_permission(
-    action = "schedules.overrides.manage",
+    action = "oncall.schedules.overrides.manage",
     resource = Schedule,
     id = Id::from_string(id),
     bind = schedule
@@ -444,7 +447,7 @@ async fn update_override(
 }
 
 #[resource_permission(
-    action = "schedules.overrides.manage",
+    action = "oncall.schedules.overrides.manage",
     resource = Schedule,
     id = Id::from_string(id),
     bind = schedule
@@ -489,7 +492,7 @@ async fn remove_override(
 }
 
 #[resource_permission(
-    action = "schedules.read",
+    action = "oncall.schedules.read",
     resource = Schedule,
     id = Id::from_string(id),
     bind = schedule

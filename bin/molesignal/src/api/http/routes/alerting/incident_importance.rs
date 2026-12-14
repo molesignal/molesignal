@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! 改事件的优先级与紧急度（`alerts.incidents.update`）：
+//! 改事件的优先级与紧急度（`incidents.update`）：
 //!
-//! - `PUT /api/v1/alerts/incidents/{id}/priority` `{"priority": "P2" | null}`
-//! - `PUT /api/v1/alerts/incidents/{id}/urgency` `{"urgency": "high" | "low"}`：从低调到高时未确认的
+//! - `PUT /api/v1/incidents/{id}/priority` `{"priority": "P2" | null}`
+//! - `PUT /api/v1/incidents/{id}/urgency` `{"urgency": "high" | "low"}`：从低调到高时未确认的
 //!   事件从第一级重新通知。
 
 use axum::{
@@ -25,8 +25,8 @@ use crate::api::AppState;
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/alerts/incidents/{id}/priority", put(set_priority))
-        .route("/alerts/incidents/{id}/urgency", put(set_urgency))
+        .route("/incidents/{id}/priority", put(set_priority))
+        .route("/incidents/{id}/urgency", put(set_urgency))
 }
 
 #[derive(Deserialize)]
@@ -41,7 +41,7 @@ struct UrgencyReq {
 }
 
 #[resource_permission(
-    action = "alerts.incidents.update",
+    action = "incidents.update",
     resource = Incident,
     id = Id::from_string(id),
     bind = incident
@@ -62,7 +62,7 @@ async fn set_priority(
 }
 
 #[resource_permission(
-    action = "alerts.incidents.update",
+    action = "incidents.update",
     resource = Incident,
     id = Id::from_string(id),
     bind = incident

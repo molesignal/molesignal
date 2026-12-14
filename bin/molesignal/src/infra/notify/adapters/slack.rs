@@ -659,7 +659,7 @@ mod tests {
             ],
             open: Some((
                 "Open in MoleSignal".into(),
-                "https://example/alerts/incidents/incident-1".into(),
+                "https://example/incidents/detail/incident-1".into(),
             )),
             callback: None,
         };
@@ -696,7 +696,7 @@ mod tests {
         );
         assert_eq!(
             actions["elements"][2]["url"],
-            "https://example/alerts/incidents/incident-1"
+            "https://example/incidents/detail/incident-1"
         );
 
         let resolved = slack_card(&message, &AlertButtons::default(), None);

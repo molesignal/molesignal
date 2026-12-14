@@ -829,7 +829,7 @@ function seedServiceGraph(orgId) {
 // ---------- Seed: control plane ----------
 
 async function seedControlPlane(api, { directDb = true } = {}) {
-  const escalation = await api.post('/alerts/escalations', {
+  const escalation = await api.post('/oncall/escalations', {
     name: `seed-escalation-${STAMP}`,
     steps: [
       {
@@ -856,7 +856,7 @@ async function seedControlPlane(api, { directDb = true } = {}) {
     annotations: { runbook: 'https://example.com/runbooks/checkout-errors' },
   });
 
-  const schedule = await api.post('/schedules', {
+  const schedule = await api.post('/oncall/schedules', {
     name: `seed primary on-call ${STAMP}`,
     description: 'Production core alert escalation routing.',
     timezone: 'UTC',
@@ -872,7 +872,7 @@ async function seedControlPlane(api, { directDb = true } = {}) {
     ],
     overrides: [],
   });
-  await api.post(`/schedules/${schedule.id}/overrides`, {
+  await api.post(`/oncall/schedules/${schedule.id}/overrides`, {
     userId: api.userId,
     startAt: NOW_US - 600_000_000,
     endAt: NOW_US + 600_000_000,

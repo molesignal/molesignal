@@ -8,7 +8,7 @@
 //! 确认、2 是解决；只回一位数时按这个号码最近的一条处理。电话按 1 确认、按 2 解决，按键的回调带着
 //! 引用的 ID。
 //!
-//! 回复或按键以引用里记的接收人的身份处理告警，要有 `alerts.incidents.acknowledge`。
+//! 回复或按键以引用里记的接收人的身份处理告警，要有 `incidents.acknowledge`。
 
 use async_trait::async_trait;
 use kernel::{Result, ids::Id, time::TimestampMicros};

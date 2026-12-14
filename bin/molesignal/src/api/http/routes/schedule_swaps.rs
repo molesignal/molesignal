@@ -3,10 +3,10 @@
 
 //! 换班申请：
 //!
-//! - `GET /schedules/swaps`：我发起的和请我的；
-//! - `GET/POST /schedules/{id}/swaps`：一个排班的申请，发起一份；
-//! - `POST /schedules/{id}/swaps/{swap_id}/{accept|decline|cancel}`：被请的人答复，发起的人撤回；
-//! - `POST /schedules/{id}/swaps/{swap_id}/{approve|reject}`：排班要批准时，有管理权限的人批准或驳回。
+//! - `GET /oncall/schedules/swaps`：我发起的和请我的；
+//! - `GET/POST /oncall/schedules/{id}/swaps`：一个排班的申请，发起一份；
+//! - `POST /oncall/schedules/{id}/swaps/{swap_id}/{accept|decline|cancel}`：被请的人答复，发起的人撤回；
+//! - `POST /oncall/schedules/{id}/swaps/{swap_id}/{approve|reject}`：排班要批准时，有管理权限的人批准或驳回。
 //!
 //! 能看排班就能发起和答复，生效的替班由对方的接受（和管理员的批准）带来。
 
@@ -36,13 +36,19 @@ use crate::{
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/schedules/swaps", get(mine))
-        .route("/schedules/{id}/swaps", get(list).post(request))
-        .route("/schedules/{id}/swaps/{swapId}/accept", post(accept))
-        .route("/schedules/{id}/swaps/{swapId}/decline", post(decline))
-        .route("/schedules/{id}/swaps/{swapId}/cancel", post(cancel))
-        .route("/schedules/{id}/swaps/{swapId}/approve", post(approve))
-        .route("/schedules/{id}/swaps/{swapId}/reject", post(reject))
+        .route("/oncall/schedules/swaps", get(mine))
+        .route("/oncall/schedules/{id}/swaps", get(list).post(request))
+        .route("/oncall/schedules/{id}/swaps/{swapId}/accept", post(accept))
+        .route(
+            "/oncall/schedules/{id}/swaps/{swapId}/decline",
+            post(decline),
+        )
+        .route("/oncall/schedules/{id}/swaps/{swapId}/cancel", post(cancel))
+        .route(
+            "/oncall/schedules/{id}/swaps/{swapId}/approve",
+            post(approve),
+        )
+        .route("/oncall/schedules/{id}/swaps/{swapId}/reject", post(reject))
 }
 
 #[derive(Deserialize)]
@@ -55,7 +61,7 @@ struct SwapReq {
     note: String,
 }
 
-#[permission("schedules.read")]
+#[permission("oncall.schedules.read")]
 async fn mine(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -84,7 +90,7 @@ async fn mine(
 }
 
 #[resource_permission(
-    action = "schedules.read",
+    action = "oncall.schedules.read",
     resource = Schedule,
     id = Id::from_string(id),
     bind = schedule
@@ -105,7 +111,7 @@ async fn list(
 }
 
 #[resource_permission(
-    action = "schedules.swaps.request",
+    action = "oncall.schedules.swaps.request",
     resource = Schedule,
     id = Id::from_string(id),
     bind = schedule
@@ -137,7 +143,7 @@ async fn request(
 }
 
 #[resource_permission(
-    action = "schedules.swaps.request",
+    action = "oncall.schedules.swaps.request",
     resource = Schedule,
     id = Id::from_string(id),
     bind = schedule
@@ -157,7 +163,7 @@ async fn accept(
 }
 
 #[resource_permission(
-    action = "schedules.swaps.request",
+    action = "oncall.schedules.swaps.request",
     resource = Schedule,
     id = Id::from_string(id),
     bind = schedule
@@ -177,7 +183,7 @@ async fn decline(
 }
 
 #[resource_permission(
-    action = "schedules.swaps.request",
+    action = "oncall.schedules.swaps.request",
     resource = Schedule,
     id = Id::from_string(id),
     bind = schedule
@@ -199,7 +205,7 @@ async fn cancel(
 }
 
 #[resource_permission(
-    action = "schedules.swaps.approve",
+    action = "oncall.schedules.swaps.approve",
     resource = Schedule,
     id = Id::from_string(id),
     bind = schedule
@@ -219,7 +225,7 @@ async fn approve(
 }
 
 #[resource_permission(
-    action = "schedules.swaps.approve",
+    action = "oncall.schedules.swaps.approve",
     resource = Schedule,
     id = Id::from_string(id),
     bind = schedule

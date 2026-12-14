@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! 写给工单的内容：一张单的标题与描述，和工作区默认语言的文字（`alerting.ticket.*`）。
+//! 写给工单的内容：一张单的标题与描述（事件的，或「问题」里一项的），和工作区默认语言的文字
+//! （`alerting.ticket.*`）。
 
 use domain::{
     alerting::incident::Incident,
     i18n_language::{FALLBACK_LANGUAGE_CODE, LanguagePack},
+    issue::IssueSummary,
 };
 use kernel::ids::Id;
 
 use super::TicketService;
 
-/// 根因摘要最多写多少字进工单。
+/// 根因摘要、问题的消息最多写多少字进工单。
 const MAX_ROOT_CAUSE_CHARS: usize = 1_000;
 
 /// 要建的一张单。
@@ -42,6 +44,35 @@ impl TicketDraft {
             .and_then(|priority| priorities.get(priority))
             .or_else(|| priorities.get(&self.severity))
     }
+
+    /// 连接器上的固定标签、这张单的标签，再加上映射出的优先级标签，去掉重复。
+    pub fn labels_with(&self, fixed: &[String], priority: Option<&String>) -> Vec<String> {
+        let mut labels: Vec<String> = Vec::new();
+
+        for label in fixed.iter().chain(self.labels.iter()).chain(priority) {
+            if !labels.contains(label) {
+                labels.push(label.clone());
+            }
+        }
+
+        labels
+    }
+}
+
+/// 描述写成 Markdown：各段之间空一行，最后是事件的地址。
+pub(super) fn markdown(draft: &TicketDraft) -> String {
+    let mut blocks = draft
+        .lines
+        .iter()
+        .filter(|line| !line.is_empty())
+        .cloned()
+        .collect::<Vec<_>>();
+
+    if !draft.link.is_empty() {
+        blocks.push(draft.link.clone());
+    }
+
+    blocks.join("\n\n")
 }
 
 impl TicketService {
@@ -101,6 +132,48 @@ impl TicketService {
                 .map(|priority| priority.as_str().to_string()),
             labels: vec!["molesignal".to_string()],
             incident_id: incident.id.to_string(),
+        }
+    }
+
+    /// 「问题」里一项的单：标题是 `[来源] 标题`，描述写在哪、状态、代表性的消息和打开它的地址。
+    pub async fn issue_draft(
+        &self,
+        org_id: &Id,
+        issue: &IssueSummary,
+        link: String,
+    ) -> TicketDraft {
+        let texts = self.texts(org_id).await;
+        let mut lines = vec![text(&texts, "issue_heading", &[("title", &issue.title)])];
+        let place = [issue.scope.as_str(), issue.scope_detail.as_str()]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+
+        lines.push(text(&texts, "issue_where", &[("scope", &place)]));
+        lines.push(text(
+            &texts,
+            "issue_status",
+            &[("status", issue.status.as_str())],
+        ));
+
+        if !issue.detail.is_empty() {
+            let detail = issue
+                .detail
+                .chars()
+                .take(MAX_ROOT_CAUSE_CHARS)
+                .collect::<String>();
+            lines.push(text(&texts, "issue_detail", &[("detail", &detail)]));
+        }
+
+        TicketDraft {
+            summary: format!("[{}] {}", issue.kind.as_str(), issue.title),
+            lines,
+            link,
+            severity: String::new(),
+            priority: None,
+            labels: vec!["molesignal".to_string(), "issue".to_string()],
+            incident_id: issue.id.clone(),
         }
     }
 

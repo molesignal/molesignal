@@ -11,7 +11,7 @@
 //! - `DELETE /api/v1/alerts/sources/{id}`             删除，并解决它的活跃事件（`alerts.sources.manage`）
 //! - `POST   /api/v1/alerts/sources/{id}/token`       轮换 Token，旧的立即失效（`alerts.sources.manage`）
 //! - `GET    /api/v1/alerts/sources/{id}/requests`    最近收到的请求（`alerts.sources.read`）
-//! - `GET    /api/v1/alerts/incidents/{id}/source`    外部事件的来源与分组里的告警（`alerts.incidents.read`）
+//! - `GET    /api/v1/incidents/{id}/source`    外部事件的来源与分组里的告警（`incidents.read`）
 //!
 //! 来源随联邦同步（Token 的哈希一起），接口从不返回哈希。
 
@@ -62,7 +62,7 @@ pub(super) fn routes() -> Router<AppState> {
             axum::routing::post(rotate_token),
         )
         .route("/alerts/sources/{id}/requests", get(requests))
-        .route("/alerts/incidents/{id}/source", get(incident_source))
+        .route("/incidents/{id}/source", get(incident_source))
 }
 
 fn yes() -> bool {
@@ -335,7 +335,7 @@ async fn requests(
 }
 
 #[resource_permission(
-    action = "alerts.incidents.read",
+    action = "incidents.read",
     resource = Incident,
     id = Id::from_string(id),
     bind = incident

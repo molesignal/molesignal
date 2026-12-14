@@ -3,10 +3,10 @@
 
 //! 升级策略、排班、路由规则的导入导出（见 [`crate::app::alerting::oncall_transfer`]）：
 //!
-//! - `GET /api/v1/alerts/escalations/export?ids=`、`POST /api/v1/alerts/escalations/import`
-//!   （`alerts.escalations.read` / `alerts.escalations.manage`）；
-//! - `GET /api/v1/schedules/export?ids=`、`POST /api/v1/schedules/import`（`schedules.read` /
-//!   `schedules.create`）；
+//! - `GET /api/v1/oncall/escalations/export?ids=`、`POST /api/v1/oncall/escalations/import`
+//!   （`oncall.escalations.read` / `oncall.escalations.manage`）；
+//! - `GET /api/v1/oncall/schedules/export?ids=`、`POST /api/v1/oncall/schedules/import`（`oncall.schedules.read` /
+//!   `oncall.schedules.create`）；
 //! - `GET /api/v1/alerts/routing/rules/export`、`POST /api/v1/alerts/routing/rules/import`
 //!   （`alerts.routing.read` / `alerts.routing.manage`）：包里的规则按包里的先后排在最前面，其余的保持原来的先后。
 //!
@@ -61,11 +61,11 @@ const ROUTING_DROP: [&str; 6] = [
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/alerts/escalations/export", get(export_policies))
-        .route("/alerts/escalations/import", post(import_policies))
-        .route("/schedules/export", get(schedules::export_schedules))
+        .route("/oncall/escalations/export", get(export_policies))
+        .route("/oncall/escalations/import", post(import_policies))
+        .route("/oncall/schedules/export", get(schedules::export_schedules))
         .route(
-            "/schedules/import",
+            "/oncall/schedules/import",
             post(schedules::import_schedules).layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES)),
         )
         .route("/alerts/routing/rules/export", get(export_routing))
@@ -186,7 +186,7 @@ fn one() -> u32 {
     1
 }
 
-#[permission("alerts.escalations.read")]
+#[permission("oncall.escalations.read")]
 async fn export_policies(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -208,7 +208,7 @@ async fn export_policies(
     ))
 }
 
-#[permission("alerts.escalations.manage")]
+#[permission("oncall.escalations.manage")]
 async fn import_policies(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,

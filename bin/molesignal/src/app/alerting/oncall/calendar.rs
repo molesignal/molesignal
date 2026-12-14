@@ -261,7 +261,7 @@ mod tests {
                 start: TimestampMicros(1_790_000_000_000_000),
                 end: TimestampMicros(1_790_086_400_000_000),
                 summary: "值班：支付, 主排班; 夜间".into(),
-                description: "https://ms.example.com/alerts/schedules/sch-1".into(),
+                description: "https://ms.example.com/oncall/schedules/sch-1".into(),
             }],
             TimestampMicros(1_789_000_000_000_000),
         );

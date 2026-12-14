@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! 工单连接器与事件关联的工单。连接器的秘密（Jira 的 API Token / PAT 与 Webhook 密钥、飞书项目的
-//! 插件密钥）用根密钥加密后单独存；列表里只说哪些已经设了。
+//! 工单连接器与建出的工单（挂在事件或问题上）。连接器的秘密（Jira 的 API Token / PAT 与 Webhook
+//! 密钥、飞书项目的插件密钥、各系统的访问令牌）用根密钥加密后单独存；列表里只说哪些已经设了。
 
 use std::collections::BTreeMap;
 
 use async_trait::async_trait;
 use domain::alerting::ticket::{
-    IncidentTicket, TicketAutoRule, TicketComments, TicketConnector, TicketRepository, TicketSystem,
+    Ticket, TicketAutoRule, TicketComments, TicketConnector, TicketRepository, TicketSubject,
+    TicketSystem,
 };
 use kernel::{Error, Result, ids::Id, time::TimestampMicros};
 use sqlx::{PgPool, Row, types::Json};
@@ -32,7 +33,7 @@ const CONNECTOR_COLS: &str = "id, org_id, name, system, settings, secret_nonce, 
      enabled, created_at, updated_at";
 
 const TICKET_COLS: &str =
-    "id, org_id, incident_id, connector_id, system, external_id, external_key,
+    "id, org_id, subject_kind, subject_id, connector_id, system, external_id, external_key,
      url, status, done, incident_status, created_by, created_at, synced_at,
      last_error, action_item_id";
 
@@ -93,13 +94,15 @@ impl PgTicketRepository {
     }
 }
 
-fn row_to_ticket(row: &sqlx::postgres::PgRow) -> Result<IncidentTicket> {
+fn row_to_ticket(row: &sqlx::postgres::PgRow) -> Result<Ticket> {
     let system: String = row.try_get("system").map_err(sqlx_err)?;
+    let subject_kind: String = row.try_get("subject_kind").map_err(sqlx_err)?;
 
-    Ok(IncidentTicket {
+    Ok(Ticket {
         id: Id(row.try_get("id").map_err(sqlx_err)?),
         org_id: Id(row.try_get("org_id").map_err(sqlx_err)?),
-        incident_id: Id(row.try_get("incident_id").map_err(sqlx_err)?),
+        subject_kind: TicketSubject::parse(&subject_kind)?,
+        subject_id: Id(row.try_get("subject_id").map_err(sqlx_err)?),
         connector_id: Id(row.try_get("connector_id").map_err(sqlx_err)?),
         system: TicketSystem::parse(&system)?,
         external_id: row.try_get("external_id").map_err(sqlx_err)?,
@@ -240,17 +243,18 @@ impl TicketRepository for PgTicketRepository {
         Ok(deleted > 0)
     }
 
-    async fn create_ticket(&self, ticket: IncidentTicket) -> Result<IncidentTicket> {
+    async fn create_ticket(&self, ticket: Ticket) -> Result<Ticket> {
         sqlx::query(
-            "INSERT INTO incident_tickets
-                (id, org_id, incident_id, connector_id, system, external_id, external_key, url,
-                 status, done, incident_status, created_by, created_at, synced_at,
-                 last_error, action_item_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+            "INSERT INTO tickets
+                (id, org_id, subject_kind, subject_id, connector_id, system, external_id,
+                 external_key, url, status, done, incident_status, created_by, created_at,
+                 synced_at, last_error, action_item_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
         )
         .bind(&ticket.id.0)
         .bind(&ticket.org_id.0)
-        .bind(&ticket.incident_id.0)
+        .bind(ticket.subject_kind.as_str())
+        .bind(&ticket.subject_id.0)
         .bind(&ticket.connector_id.0)
         .bind(ticket.system.as_str())
         .bind(&ticket.external_id)
@@ -271,9 +275,9 @@ impl TicketRepository for PgTicketRepository {
         Ok(ticket)
     }
 
-    async fn update_ticket(&self, ticket: IncidentTicket) -> Result<IncidentTicket> {
+    async fn update_ticket(&self, ticket: Ticket) -> Result<Ticket> {
         sqlx::query(
-            "UPDATE incident_tickets
+            "UPDATE tickets
                 SET status = $3, done = $4, incident_status = $5, synced_at = $6,
                     last_error = $7, url = $8
               WHERE id = $1 AND org_id = $2",
@@ -293,18 +297,20 @@ impl TicketRepository for PgTicketRepository {
         Ok(ticket)
     }
 
-    async fn list_for_incident(
+    async fn list_for(
         &self,
         org_id: &Id,
-        incident_id: &Id,
-    ) -> Result<Vec<IncidentTicket>> {
+        subject_kind: TicketSubject,
+        subject_id: &Id,
+    ) -> Result<Vec<Ticket>> {
         let rows = sqlx::query(&format!(
-            "SELECT {TICKET_COLS} FROM incident_tickets
-              WHERE org_id = $1 AND incident_id = $2
+            "SELECT {TICKET_COLS} FROM tickets
+              WHERE org_id = $1 AND subject_kind = $2 AND subject_id = $3
               ORDER BY created_at"
         ))
         .bind(&org_id.0)
-        .bind(&incident_id.0)
+        .bind(subject_kind.as_str())
+        .bind(&subject_id.0)
         .fetch_all(&self.pool)
         .await
         .map_err(sqlx_err)?;
@@ -312,13 +318,9 @@ impl TicketRepository for PgTicketRepository {
         rows.iter().map(row_to_ticket).collect()
     }
 
-    async fn due_for_sync(
-        &self,
-        before: TimestampMicros,
-        limit: i64,
-    ) -> Result<Vec<IncidentTicket>> {
+    async fn due_for_sync(&self, before: TimestampMicros, limit: i64) -> Result<Vec<Ticket>> {
         let rows = sqlx::query(&format!(
-            "SELECT {TICKET_COLS} FROM incident_tickets
+            "SELECT {TICKET_COLS} FROM tickets
               WHERE NOT done AND synced_at <= $1
               ORDER BY synced_at
               LIMIT $2"
@@ -336,9 +338,9 @@ impl TicketRepository for PgTicketRepository {
         &self,
         connector_id: &Id,
         external_key: &str,
-    ) -> Result<Option<IncidentTicket>> {
+    ) -> Result<Option<Ticket>> {
         sqlx::query(&format!(
-            "SELECT {TICKET_COLS} FROM incident_tickets
+            "SELECT {TICKET_COLS} FROM tickets
               WHERE connector_id = $1 AND external_key = $2"
         ))
         .bind(&connector_id.0)

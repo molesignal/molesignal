@@ -125,7 +125,7 @@ impl IncidentResponseService {
     fn intro(&self, incident: &Incident, response: &IncidentResponse) -> String {
         let mut lines = vec![
             format!("[{}] {}", incident.severity.as_str(), incident.summary),
-            format!("{}/alerts/incidents/{}", self.external_url, incident.id),
+            format!("{}/incidents/detail/{}", self.external_url, incident.id),
         ];
 
         if let Some(meeting) = &response.meeting_url {

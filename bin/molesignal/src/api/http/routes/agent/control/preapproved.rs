@@ -171,7 +171,7 @@ async fn tell(
             .as_deref()
             .or(completed.execution.error.as_deref())
             .unwrap_or_default(),
-        url: (!base.is_empty()).then(|| format!("{base}/alerts/incidents/{}", incident.id)),
+        url: (!base.is_empty()).then(|| format!("{base}/incidents/detail/{}", incident.id)),
     };
 
     let message = notice_message(&pack, &facts)?;
@@ -307,7 +307,7 @@ mod tests {
             approvers: "Alice, Bob",
             succeeded,
             result: "HTTP 201: queued",
-            url: Some("https://ms.example.com/alerts/incidents/inc-1".into()),
+            url: Some("https://ms.example.com/incidents/detail/inc-1".into()),
         }
     }
 
@@ -325,7 +325,7 @@ mod tests {
             assert!(ran.text.contains("HTTP 201: queued"), "{language}");
             assert!(
                 ran.text
-                    .contains("https://ms.example.com/alerts/incidents/inc-1"),
+                    .contains("https://ms.example.com/incidents/detail/inc-1"),
                 "{language}"
             );
             assert_eq!(failed.metadata["result"], "failed");

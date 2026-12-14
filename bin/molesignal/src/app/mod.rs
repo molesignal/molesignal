@@ -24,6 +24,7 @@ pub mod egress;
 pub mod entities;
 pub mod iam;
 pub mod intake;
+pub mod issues;
 pub mod log_inspection;
 pub mod log_patterns;
 pub mod mcp;

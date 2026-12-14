@@ -207,13 +207,8 @@ pub(super) async fn execute(
 
             // 并入的每个事件也要有处理它的权限。
             for source_id in &source_ids {
-                authorize_resource::<Incident>(
-                    state,
-                    ctx,
-                    source_id.clone(),
-                    "alerts.incidents.escalate",
-                )
-                .await?;
+                authorize_resource::<Incident>(state, ctx, source_id.clone(), "incidents.escalate")
+                    .await?;
             }
 
             actions.merge(&actor, id, &source_ids).await?;

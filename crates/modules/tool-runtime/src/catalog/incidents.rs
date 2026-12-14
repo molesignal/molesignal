@@ -18,21 +18,21 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
                 "urgency": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "An urgency key of the organization: high, low, or one it added."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 50}
             })),
-            vec!["alerts.incidents.read"],
+            vec!["incidents.read"],
             vec!["Incidents", "Alerts"],
         ),
         BuiltinToolKind::GetIncident => (
             "Get one incident and its alert-rule context by incident id.",
             "incidents",
             json!({"type": "object", "required": ["incidentId"], "properties": {"incidentId": {"type": "string"}}, "additionalProperties": false}),
-            vec!["alerts.incidents.read"],
+            vec!["incidents.read"],
             vec!["Incidents"],
         ),
         BuiltinToolKind::GetIncidentRca => (
             "Get the latest persisted root-cause analysis for an incident.",
             "incidents",
             json!({"type": "object", "required": ["incidentId"], "properties": {"incidentId": {"type": "string"}}, "additionalProperties": false}),
-            vec!["alerts.incidents.read"],
+            vec!["incidents.read"],
             vec!["Incidents", "RCA"],
         ),
         BuiltinToolKind::GetIncidentInsights => (
@@ -42,7 +42,7 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
                 "timeRange": time_range_schema(),
                 "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}
             })),
-            vec!["alerts.incidents.read"],
+            vec!["incidents.read"],
             vec!["Incidents", "Insights"],
         ),
         BuiltinToolKind::GetSimilarIncidents => (
@@ -55,7 +55,7 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
                     "limit": {"type": "integer", "minimum": 1, "maximum": 10, "default": 5}
                 }, "additionalProperties": false
             }),
-            vec!["alerts.incidents.read"],
+            vec!["incidents.read"],
             vec!["Incidents", "Similar", "Investigation"],
         ),
         BuiltinToolKind::ListChanges => (
@@ -69,7 +69,7 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
                 "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}
             })),
             vec![
-                "alerts.incidents.read",
+                "incidents.read",
                 "apm.deployments.read",
                 "apm.services.read",
                 "dashboards.annotations.read",
@@ -82,14 +82,14 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
             "Acknowledge one open incident.",
             "incidents",
             proposal_input("incidentId"),
-            vec!["alerts.incidents.acknowledge"],
+            vec!["incidents.acknowledge"],
             vec!["Incidents", "Acknowledge"],
         ),
         BuiltinToolKind::ResolveIncident => (
             "Resolve one open or acknowledged incident.",
             "incidents",
             proposal_input("incidentId"),
-            vec!["alerts.incidents.acknowledge"],
+            vec!["incidents.acknowledge"],
             vec!["Incidents", "Resolve"],
         ),
         BuiltinToolKind::ReassignIncident => (
@@ -111,7 +111,7 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
                 }),
                 &["to"],
             ),
-            vec!["alerts.incidents.update"],
+            vec!["incidents.update"],
             vec!["Incidents", "Reassign"],
         ),
         BuiltinToolKind::AddIncidentResponders => (
@@ -123,7 +123,7 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
                 }),
                 &["userIds"],
             ),
-            vec!["alerts.incidents.update"],
+            vec!["incidents.update"],
             vec!["Incidents", "Responders"],
         ),
         BuiltinToolKind::EscalateIncident => (
@@ -135,7 +135,7 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
                 }),
                 &[],
             ),
-            vec!["alerts.incidents.escalate"],
+            vec!["incidents.escalate"],
             vec!["Incidents", "Escalate"],
         ),
         BuiltinToolKind::SnoozeIncident => (
@@ -147,14 +147,14 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
                 }),
                 &["durationSecs"],
             ),
-            vec!["alerts.incidents.acknowledge"],
+            vec!["incidents.acknowledge"],
             vec!["Incidents", "Snooze"],
         ),
         BuiltinToolKind::LiftIncidentInhibition => (
             "Stop an inhibit rule from holding back one active incident: its held notifications go out and the incident is not inhibited again.",
             "incidents",
             proposal_with(json!({}), &[]),
-            vec!["alerts.incidents.update"],
+            vec!["incidents.update"],
             vec!["Incidents", "Inhibitions"],
         ),
         BuiltinToolKind::SetIncidentSeverity => (
@@ -166,7 +166,7 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
                 }),
                 &["severity"],
             ),
-            vec!["alerts.incidents.update"],
+            vec!["incidents.update"],
             vec!["Incidents", "Severity"],
         ),
         BuiltinToolKind::SetIncidentPriority => (
@@ -182,7 +182,7 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
                 }),
                 &["priority"],
             ),
-            vec!["alerts.incidents.update"],
+            vec!["incidents.update"],
             vec!["Incidents", "Priority"],
         ),
         BuiltinToolKind::SetIncidentUrgency => (
@@ -196,7 +196,7 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
                 }),
                 &["urgency"],
             ),
-            vec!["alerts.incidents.update"],
+            vec!["incidents.update"],
             vec!["Incidents", "Urgency"],
         ),
         BuiltinToolKind::CreateIncident => (
@@ -205,7 +205,7 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
              escalation policy or people are named.",
             "incidents",
             create_incident_input(),
-            vec!["alerts.incidents.create"],
+            vec!["incidents.create"],
             vec!["Incidents", "Create"],
         ),
         BuiltinToolKind::MergeIncidents => (
@@ -217,7 +217,7 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
                 }),
                 &["sourceIds"],
             ),
-            vec!["alerts.incidents.escalate"],
+            vec!["incidents.escalate"],
             vec!["Incidents", "Merge"],
         ),
         BuiltinToolKind::AddIncidentNote => (
@@ -229,28 +229,28 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
                 }),
                 &["text"],
             ),
-            vec!["alerts.incidents.update"],
+            vec!["incidents.update"],
             vec!["Incidents", "Notes"],
         ),
         BuiltinToolKind::GetIncidentTickets => (
-            "List the tickets made for one incident in Jira, ServiceNow or Meegle, with their status.",
+            "List the tickets made for one incident in Jira, ServiceNow, Meegle, GitHub, GitLab or Linear, with their status.",
             "incidents",
             json!({"type": "object", "required": ["incidentId"], "properties": {"incidentId": {"type": "string"}}, "additionalProperties": false}),
-            vec!["alerts.incidents.read"],
+            vec!["incidents.read"],
             vec!["Incidents", "Tickets"],
         ),
         BuiltinToolKind::CreateTicket => (
-            "Make a ticket for one incident with a Jira, ServiceNow or Meegle connector (one per connector).",
+            "Make a ticket for one incident with a ticket connector: Jira, ServiceNow, Meegle, GitHub, GitLab or Linear (one per connector).",
             "incidents",
             proposal_with(json!({"connectorId": {"type": "string"}}), &["connectorId"]),
-            vec!["alerts.incidents.tickets"],
+            vec!["incidents.tickets.create"],
             vec!["Incidents", "Tickets"],
         ),
         BuiltinToolKind::ListRemediationActions => (
             "List the remediation actions one incident can run, with the parameters each asks for.",
             "incidents",
             json!({"type": "object", "required": ["incidentId"], "properties": {"incidentId": {"type": "string"}}, "additionalProperties": false}),
-            vec!["alerts.remediation.read"],
+            vec!["incidents.remediation.read"],
             vec!["Incidents", "Remediation"],
         ),
         BuiltinToolKind::RunRemediationAction => (
@@ -263,14 +263,14 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
                 }),
                 &["actionId"],
             ),
-            vec!["alerts.incidents.remediate"],
+            vec!["incidents.remediation.run"],
             vec!["Incidents", "Remediation"],
         ),
         BuiltinToolKind::DeclareMajorIncident => (
             "Declare one incident a major incident: roles, a war room, the checklist and stakeholder updates.",
             "incidents",
             proposal_with(json!({"commanderId": {"type": "string"}}), &[]),
-            vec!["alerts.incidents.escalate"],
+            vec!["incidents.escalate"],
             vec!["Incidents", "Major incident"],
         ),
         BuiltinToolKind::AssignIncidentRole => (
@@ -283,7 +283,7 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
                 }),
                 &["role"],
             ),
-            vec!["alerts.incidents.escalate"],
+            vec!["incidents.escalate"],
             vec!["Incidents", "Major incident"],
         ),
         BuiltinToolKind::PostIncidentUpdate => (
@@ -297,7 +297,7 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
                 }),
                 &[],
             ),
-            vec!["alerts.incidents.escalate"],
+            vec!["incidents.escalate"],
             vec!["Incidents", "Major incident"],
         ),
         BuiltinToolKind::AddIncidentTask => (
@@ -307,7 +307,7 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
                 json!({"title": {"type": "string", "minLength": 1, "maxLength": 200}}),
                 &["title"],
             ),
-            vec!["alerts.incidents.escalate"],
+            vec!["incidents.escalate"],
             vec!["Incidents", "Major incident"],
         ),
         BuiltinToolKind::DraftIncidentPostmortem => (
@@ -320,14 +320,14 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
                 }),
                 &["body"],
             ),
-            vec!["postmortems.manage"],
+            vec!["incidents.postmortems.manage"],
             vec!["Incidents", "Postmortem"],
         ),
         BuiltinToolKind::GetIncidentTimeline => (
             "Get the timeline of one incident: who was notified, what people did, notes, and the incidents merged into it.",
             "incidents",
             json!({"type": "object", "required": ["incidentId"], "properties": {"incidentId": {"type": "string"}}, "additionalProperties": false}),
-            vec!["alerts.incidents.read"],
+            vec!["incidents.read"],
             vec!["Incidents", "Timeline"],
         ),
         BuiltinToolKind::ListOnCallSchedules => (
@@ -336,21 +336,21 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
             object_schema(
                 json!({"enabledOnly": {"type": "boolean", "default": true}, "atTime": timestamp_schema()}),
             ),
-            vec!["schedules.read"],
+            vec!["oncall.schedules.read"],
             vec!["On-call", "Schedules"],
         ),
         BuiltinToolKind::GetOnCallSchedule => (
             "Get one on-call schedule by id.",
             "on_call",
             json!({"type": "object", "required": ["scheduleId"], "properties": {"scheduleId": {"type": "string"}}, "additionalProperties": false}),
-            vec!["schedules.read"],
+            vec!["oncall.schedules.read"],
             vec!["On-call", "Schedules"],
         ),
         BuiltinToolKind::GetCurrentOnCall => (
             "Resolve current on-call owners for one schedule or all enabled schedules.",
             "on_call",
             object_schema(json!({"scheduleId": {"type": "string"}, "atTime": timestamp_schema()})),
-            vec!["schedules.read"],
+            vec!["oncall.schedules.read"],
             vec!["On-call"],
         ),
         _ => unreachable!("incident catalog received unrelated kind"),
@@ -419,7 +419,7 @@ fn proposal_with(extra: serde_json::Value, required: &[&str]) -> serde_json::Val
 }
 
 /// Manually creates an incident: there is no target incident, and the parameters are those of
-/// `POST /api/v1/alerts/incidents`.
+/// `POST /api/v1/incidents`.
 fn create_incident_input() -> serde_json::Value {
     json!({
         "type": "object", "required": ["title", "reason", "impact"],

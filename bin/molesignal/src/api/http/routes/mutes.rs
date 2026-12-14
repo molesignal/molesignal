@@ -33,7 +33,7 @@ pub fn routes() -> Router<AppState> {
             "/alerts/mutes/{id}",
             get(get_one).put(update).delete(remove),
         )
-        .route("/alerts/incidents/{id}/silence", post(silence_incident))
+        .route("/incidents/{id}/silence", post(silence_incident))
 }
 
 #[derive(Debug, Deserialize)]
@@ -84,7 +84,7 @@ fn default_incident_silence_secs() -> u64 {
     DEFAULT_INCIDENT_SILENCE_SECS
 }
 
-#[permission("alerts.incidents.silence")]
+#[permission("incidents.silence")]
 async fn silence_incident(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,

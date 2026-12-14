@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! `GET /alerts/insights` aggregation over seeded incidents.
+//! `GET /incidents/insights` aggregation over seeded incidents.
 
 mod common;
 
@@ -107,7 +107,7 @@ async fn insights_aggregate_seeded_incidents() {
     let resp = s
         .client
         .get(format!(
-            "{}/api/v1/alerts/insights?windowSecs=86400",
+            "{}/api/v1/incidents/insights?windowSecs=86400",
             s.base_url
         ))
         .header(hk, &hv)

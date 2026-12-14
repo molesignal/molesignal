@@ -3,12 +3,12 @@
 
 //! 修复动作：
 //!
-//! - `GET/POST /alerts/remediation/actions`、`PUT/DELETE /alerts/remediation/actions/{id}`：定义动作
-//!   （看要 `alerts.remediation.read`，改要 `alerts.remediation.manage`）。请求头的值和签名密钥不出库：保存时留空的请求头与
+//! - `GET/POST /incidents/remediation/actions`、`PUT/DELETE /incidents/remediation/actions/{id}`：定义动作
+//!   （看要 `incidents.remediation.read`，改要 `incidents.remediation.manage`）。请求头的值和签名密钥不出库：保存时留空的请求头与
 //!   没传的签名密钥保持原样，传空串清掉签名密钥。
 //! - Kubernetes 集群的登记在 `remediation_clusters`。
-//! - `GET /alerts/incidents/{id}/remediations`：这个事件能用的动作与发起过的；
-//! - `POST /alerts/incidents/{id}/remediations`：发起（要 `alerts.incidents.remediate`），建一个审批请求，
+//! - `GET /incidents/{id}/remediations`：这个事件能用的动作与发起过的；
+//! - `POST /incidents/{id}/remediations`：发起（要 `incidents.remediation.run`），建一个审批请求，
 //!   批准后执行。
 
 use std::collections::BTreeMap;
@@ -51,15 +51,15 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .merge(preapproval::routes())
         .route(
-            "/alerts/remediation/actions",
+            "/incidents/remediation/actions",
             get(list_actions).post(create_action),
         )
         .route(
-            "/alerts/remediation/actions/{id}",
+            "/incidents/remediation/actions/{id}",
             put(update_action).delete(delete_action),
         )
         .route(
-            "/alerts/incidents/{id}/remediations",
+            "/incidents/{id}/remediations",
             get(incident_remediations).post(request_remediation),
         )
 }
@@ -122,7 +122,7 @@ impl ActionReq {
     }
 }
 
-#[permission("alerts.remediation.read")]
+#[permission("incidents.remediation.read")]
 async fn list_actions(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -137,7 +137,7 @@ async fn list_actions(
     Ok(Json(json!({ "actions": actions })))
 }
 
-#[permission("alerts.remediation.manage")]
+#[permission("incidents.remediation.manage")]
 async fn create_action(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -162,7 +162,7 @@ async fn create_action(
     Ok(Json(public_action(saved)))
 }
 
-#[permission("alerts.remediation.manage")]
+#[permission("incidents.remediation.manage")]
 async fn update_action(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -196,7 +196,7 @@ async fn update_action(
     Ok(Json(public_action(saved)))
 }
 
-#[permission("alerts.remediation.manage")]
+#[permission("incidents.remediation.manage")]
 async fn delete_action(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
@@ -298,7 +298,7 @@ async fn audit(state: &AppState, ctx: &IamContext, what: &str, action: &Remediat
 }
 
 #[resource_permission(
-    action = "alerts.incidents.read",
+    action = "incidents.read",
     resource = Incident,
     id = Id::from_string(id),
     bind = incident
@@ -364,7 +364,7 @@ struct RunReq {
 }
 
 #[resource_permission(
-    action = "alerts.incidents.remediate",
+    action = "incidents.remediation.run",
     resource = Incident,
     id = Id::from_string(id),
     bind = incident

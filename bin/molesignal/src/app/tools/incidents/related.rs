@@ -123,9 +123,9 @@ async fn incident_changes(
     kinds: &[ChangeFeedKind],
     limit: usize,
 ) -> Result<ToolResult> {
-    if !auth.has_permission("alerts.incidents.read") {
+    if !auth.has_permission("incidents.read") {
         return Err(Error::forbidden(
-            "the changes around an incident need alerts.incidents.read",
+            "the changes around an incident need incidents.read",
         ));
     }
 

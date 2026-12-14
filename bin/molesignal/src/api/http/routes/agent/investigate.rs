@@ -5,7 +5,7 @@
 //!
 //! - `GET  /api/v1/agent/investigate/incident/{id}`：发起前要用的东西：事件，以及按升级策略推出的
 //!   团队（第一个团队目标，否则第一个值班表的团队；推不出时为空，发起人可以改）。
-//! - `POST /api/v1/agent/chat/{id}/rca`：把一条回答写回事件的 RCA，要对这个事件有 `alerts.incidents.rca`。
+//! - `POST /api/v1/agent/chat/{id}/rca`：把一条回答写回事件的 RCA，要对这个事件有 `incidents.rca`。
 //!
 //! 新建会话时带 `subject: {kind: "incident", id}`、`{kind: "service", id: 服务名}`、
 //! `{kind: "rum", id: 应用 id}` 或 `{kind: "finding", id: 发现 id}`（[`start`]）：
@@ -94,7 +94,7 @@ async fn incident_subject(
     Path(id): Path<String>,
 ) -> Result<Json<Value>> {
     let incident: Incident =
-        authorize_resource(&state, &ctx, Id::from_string(id), "alerts.incidents.read").await?;
+        authorize_resource(&state, &ctx, Id::from_string(id), "incidents.read").await?;
 
     let viewer = viewer(&state, &ctx).await?;
 
@@ -130,7 +130,7 @@ pub(crate) async fn start(
                 state,
                 ctx,
                 Id::from_string(subject.id.trim()),
-                "alerts.incidents.read",
+                "incidents.read",
             )
             .await?;
 
@@ -338,8 +338,7 @@ async fn write_rca(
         _ => return Err(Error::invalid("this chat does not investigate an incident")),
     };
 
-    let incident: Incident =
-        authorize_resource(&state, &ctx, incident_id, "alerts.incidents.rca").await?;
+    let incident: Incident = authorize_resource(&state, &ctx, incident_id, "incidents.rca").await?;
 
     let message = state
         .agent
