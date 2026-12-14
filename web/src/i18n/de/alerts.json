@@ -62,12 +62,10 @@
     "all": "Alle Regeln"
   },
   "subnav": {
-    "label": "Alarmansichten",
     "incidents": "Vorfälle",
     "rules": "Regeln",
     "sources": "Quellen",
     "status_pages": "Statusseiten",
-    "history": "Verlauf",
     "insights": "Erkenntnisse",
     "groups": "Gruppen",
     "escalations": "Eskalationen",
@@ -76,23 +74,32 @@
     "silences": "Stummschaltungsregeln",
     "routing": "Routing",
     "remediation": "Fehlerbehebung",
-    "tickets": "Tickets",
+    "tickets": "Ticket-Konnektoren",
     "postmortems": "Postmortems",
     "discovery": "Erkennung",
-    "group_respond": "Reagieren",
     "group_detect": "Erkennen",
     "group_noise": "Alarmflut reduzieren",
     "group_notify": "Benachrichtigen",
-    "group_follow_up": "Nachbereiten",
-    "search_placeholder": "Alarmseiten durchsuchen…",
-    "search_aria": "Seiten im Bereich „Alarme“ durchsuchen",
+    "search_placeholder": "Seiten suchen…",
+    "search_aria": "Seiten dieses Moduls durchsuchen",
     "no_results": "Keine passenden Seiten",
     "collapse_group": "{{group}} einklappen",
     "expand_group": "{{group}} ausklappen",
-    "open_navigation": "Alarmnavigation öffnen",
-    "collapse_navigation": "Alarmnavigation einklappen",
-    "expand_navigation": "Alarmnavigation ausklappen",
-    "changes": "Änderungen"
+    "open_navigation": "Modulnavigation öffnen",
+    "collapse_navigation": "Modulnavigation einklappen",
+    "expand_navigation": "Modulnavigation ausklappen",
+    "changes": "Änderungen",
+    "issues": "Issues",
+    "noise": "Rauschreduzierung",
+    "major": "Major Incidents",
+    "views": {
+      "active": "Aktiv",
+      "all": "Alle"
+    },
+    "group_handle": "Bearbeiten",
+    "group_review": "Überprüfung",
+    "group_configure": "Einstellungen",
+    "group_oncall": "Bereitschaft"
   },
   "history": {
     "error_title": "Alarmverlauf konnte nicht geladen werden",
@@ -2601,7 +2608,7 @@
   },
   "tickets": {
     "new_connector": "Neuer Ticket-Konnektor",
-    "empty": "Noch keine Ticket-Konnektoren vorhanden. Sobald Jira, ServiceNow oder Meegle verbunden ist, können Tickets direkt aus einem Incident heraus oder per Regel erstellt werden.",
+    "empty": "Noch keine Ticket-Konnektoren. Sobald Jira, ServiceNow, Meegle, GitHub, GitLab oder Linear verbunden ist, werden Tickets zu einem Vorfall oder per Regel erstellt.",
     "auto_on": "Automatische Tickets",
     "auto_off": "Manuelle Tickets",
     "test": "Verbindung testen",
@@ -2621,7 +2628,10 @@
     "systems": {
       "jira": "Jira",
       "meegle": "Meegle",
-      "servicenow": "ServiceNow"
+      "servicenow": "ServiceNow",
+      "github": "GitHub",
+      "gitlab": "GitLab",
+      "linear": "Linear"
     },
     "drawer": {
       "new_title": "Neuer Ticket-Konnektor",
@@ -2702,7 +2712,35 @@
       "resolve_state_hint": "Wert des Felds state; standardmäßig 6 (Gelöst).",
       "close_code": "Lösungscode",
       "close_code_hint": "Die verfügbaren Werte für close_code hängen von der Instanz ab. Bleibt das Feld leer, wird kein Wert geschrieben.",
-      "done_states_hint_servicenow": "Kommagetrennte Werte des Felds state; standardmäßig 6, 7 und 8 (Gelöst, Geschlossen, Abgebrochen)."
+      "done_states_hint_servicenow": "Kommagetrennte Werte des Felds state; standardmäßig 6, 7 und 8 (Gelöst, Geschlossen, Abgebrochen).",
+      "github": "GitHub Issues",
+      "api_url": "API-Adresse",
+      "api_url_hint": "https://api.github.com für github.com; https://<host>/api/v3 für GitHub Enterprise Server.",
+      "owner": "Verantwortlich",
+      "repo": "Repository",
+      "access_token": "Zugriffstoken",
+      "github_token_hint": "Ein Fine-Grained-Token mit Lese- und Schreibzugriff auf die Issues des Repositorys.",
+      "labels_hint_created": "Durch Kommas getrennt; Labels, die im Repository fehlen, werden erstellt.",
+      "priorities_hint_labels": "Labelnamen. Zuerst wird die Priorität des Vorfalls nachgeschlagen, dann seine Schwere, wenn keine Priorität vorhanden oder sie nicht ausgefüllt ist; leer fügt keine hinzu.",
+      "assignees": "Zuständige",
+      "assignees_hint": "Benutzernamen, durch Kommas getrennt.",
+      "gitlab": "GitLab Issues",
+      "gitlab_site_hint": "https://gitlab.com oder Ihre eigene Instanz.",
+      "project": "Projekt",
+      "project_hint": "Sein vollständiger Pfad, z. B. group/project, oder seine ID.",
+      "gitlab_token_hint": "Ein persönliches oder Projekt-Zugriffstoken mit dem Scope api.",
+      "gitlab_issue_type": "Work-Item-Typ",
+      "gitlab_incident": "Incident",
+      "gitlab_incident_hint": "Ein GitLab-Incident mit eigener Zeitachse.",
+      "gitlab_issue": "Issue",
+      "linear": "Linear",
+      "team_key": "Team-Schlüssel",
+      "team_key_hint": "Das Präfix von Issue-Nummern, z. B. OPS.",
+      "linear_api_key_hint": "Ein persönlicher API-Schlüssel, erstellt unter Sicherheit & Zugriff in Linear.",
+      "labels_hint_linear": "Durch Kommas getrennt; Labels, die dem Team und Workspace fehlen, werden übersprungen.",
+      "priorities_hint_linear": "1 Dringend, 2 Hoch, 3 Mittel, 4 Niedrig. Zuerst wird die Priorität des Vorfalls nachgeschlagen, dann seine Schwere, wenn keine Priorität vorhanden oder sie nicht ausgefüllt ist; leer setzt keine.",
+      "resolve_state_linear": "Status bei Lösung",
+      "resolve_state_linear_hint": "Der Name eines Status; leer verwendet den ersten abgeschlossenen Status des Teams."
     },
     "incident": {
       "none": "Noch keine Tickets.",
@@ -2805,7 +2843,17 @@
       "auto_priority_hint": "Wenn Sie eine Priorität festlegen, werden Vorfälle ohne Priorität nie automatisch ausgerufen.",
       "any_priority": "Beliebige Priorität",
       "at_least_priority": "{{priority}} oder höher"
-    }
+    },
+    "page": {
+      "none": "Nicht festgelegt",
+      "edit": "Einstellungen bearbeiten",
+      "tasks_one": "{{count}} Aufgabe",
+      "tasks_other": "{{count}} Aufgaben",
+      "auto_on": "Ein",
+      "auto_off": "Aus"
+    },
+    "open_war_room": "War Room öffnen",
+    "join_meeting": "Meeting beitreten"
   },
   "postmortems": {
     "empty": "Noch keine Postmortems. Wählen Sie bei einem Vorfall „Postmortem schreiben“.",
@@ -3106,7 +3154,7 @@
       "shift_based_not_fetched": "Die Datei enthält nur den Namen dieses schichtbasierten Bereitschaftsplans, aber keine Inhalte. Daher wird er nicht übernommen. Führen Sie das Migrationsskript erneut aus oder rufen Sie den Plan mit GET /v3/schedules/{id} ab.",
       "schedule_unreadable": "Der Bereitschaftsplan kann nicht gelesen werden: {{detail}}",
       "timezone_unknown": "„{{timezone}}“ ist kein IANA-Zeitzonenname.",
-      "layers_missing": "Die Datei enthält keine Ebenen für diesen Bereitschaftsplan. Rufen Sie ihn mit GET /oncall/schedules/{id} ab.",
+      "layers_missing": "Die Datei enthält keine Ebenen für diesen Bereitschaftsplan. Rufen Sie sie mit GET /oncall/schedules/{id} ab.",
       "rotations_missing": "Die Datei enthält keine Rotationen für diesen Bereitschaftsplan. Rufen Sie ihn mit GET /v2/schedules/{id} ab.",
       "events_missing": "Die Datei enthält weder Rotationen noch Ereignisse für diesen Bereitschaftsplan. Rufen Sie ihn mit GET /v3/schedules/{id} ab.",
       "time_invalid": "{{rotation}}: „{{value}}“ ist keine gültige Uhrzeit.",
@@ -3127,7 +3175,7 @@
       "rotation_type_unsupported": "{{rotation}}: Der Rotationstyp {{value}} ist unbekannt.",
       "rotation_length_invalid": "{{rotation}}: Die Rotationsdauer {{value}} kann nicht verwendet werden.",
       "restriction_unsupported": "{{rotation}}: Die zeitliche Einschränkung {{value}} lässt sich nicht durch wöchentliche Zeitfenster abbilden.",
-      "rendered_in_other_zone": "{{rotation}}: Die Antwort wurde in einer anderen Zeitzone ({{value}}) berechnet. Daher lassen sich die zeitlichen Einschränkungen nicht in der Zeitzone des Bereitschaftsplans auswerten. Rufen Sie den Plan mit GET /oncall/schedules/{id} ohne time_zone ab.",
+      "rendered_in_other_zone": "{{rotation}}: Die Antwort wurde in einer anderen Zeitzone ({{value}}) gerendert, daher lassen sich ihre Einschränkungen nicht in der Zeitzone des Bereitschaftsplans lesen. Rufen Sie sie mit GET /oncall/schedules/{id} und ohne time_zone ab.",
       "starts_before_handoff": "{{rotation}}: Die Ebene beginnt vor ihrer Rotation. Wer bis dahin Bereitschaft hat, ist unbekannt.",
       "rendered_mismatch": "Abweichung vom Quellsystem von {{at}} bis {{until}}: Dort hat {{expected}} Bereitschaft, nach dem Import wäre es {{actual}}.",
       "rendered_mismatch_more_one": "Und {{count}} weiterer Zeitraum.",
@@ -3216,5 +3264,62 @@
       "open": "Offen"
     },
     "open": "{{change}} öffnen"
+  },
+  "issues": {
+    "collapse": "Tickets ausblenden",
+    "expand": "Tickets einblenden",
+    "kinds": {
+      "all": "Alle Quellen",
+      "apm_error": "APM-Fehler",
+      "rum_error": "RUM-Fehler",
+      "log_inspection": "Log-Prüfung"
+    },
+    "levels": {
+      "normal": "Normal",
+      "attention": "Aufmerksamkeit erforderlich",
+      "abnormal": "Auffällig",
+      "unknown": "Nicht bewertet"
+    },
+    "last_seen": "zuletzt gesehen {{value}}",
+    "unassigned": "Nicht zugewiesen",
+    "unassign": "Zurückgeben",
+    "assign_me": "Übernehmen",
+    "status": {
+      "unresolved": "Nicht behoben",
+      "open": "Offen",
+      "investigating": "In Untersuchung",
+      "regressed": "Wieder aufgetreten",
+      "resolved": "Behoben",
+      "ignored": "Ignoriert",
+      "all": "Beliebiger Status"
+    },
+    "status_label": "Status",
+    "open_incident": "Incident aus diesem Issue erstellen",
+    "holders": {
+      "me": "Mir zugewiesen",
+      "none": "Nicht zugewiesen",
+      "anyone": "Alle"
+    },
+    "holder_label": "Zugewiesen an",
+    "kind_label": "Quelle",
+    "empty": "Keine Issues der letzten 7 Tage entsprechen den Filtern.",
+    "empty_mine": "Ihnen ist nichts zugewiesen."
+  },
+  "modules": {
+    "incidents": {
+      "title": "Incidents",
+      "subtitle": "Was jemand bearbeitet oder nachverfolgen sollte, wie es gelaufen ist und wie Major Incidents gesteuert werden.",
+      "nav": "Incident-Seiten"
+    },
+    "alerts": {
+      "title": "Alarme",
+      "subtitle": "Was Incidents erkennt, Rauschen reduziert und wohin sie weitergeleitet werden.",
+      "nav": "Alert-Seiten"
+    },
+    "oncall": {
+      "title": "Bereitschaft",
+      "subtitle": "Wer wann antwortet und wer übernimmt, wenn niemand reagiert.",
+      "nav": "Bereitschaftsseiten"
+    }
   }
 }

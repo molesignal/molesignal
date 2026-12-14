@@ -177,6 +177,14 @@
       "unavailable": "Bereitschaftspläne konnten nicht geladen werden",
       "gap": "Für {{schedule}} ist derzeit niemand in Bereitschaft.",
       "arrange": "Jetzt zuweisen"
+    },
+    "assigned": {
+      "title": "Mir zugewiesen",
+      "incident": "Vorfall",
+      "action": "Aufgabe",
+      "due": "fällig {{value}}",
+      "all_issues": "Probleme",
+      "none": "Ihnen ist nichts zugewiesen."
     }
   },
   "datasource": {

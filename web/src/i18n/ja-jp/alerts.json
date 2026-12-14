@@ -62,37 +62,44 @@
     "all": "すべてのルール"
   },
   "subnav": {
-    "label": "アラートビュー",
     "incidents": "インシデント",
     "rules": "ルール",
     "sources": "ソース",
     "status_pages": "ステータスページ",
-    "history": "履歴",
     "insights": "インサイト",
     "groups": "グループ",
     "escalations": "エスカレーション",
-    "schedules": "オンコールスケジュール",
+    "schedules": "スケジュール",
     "inhibitions": "抑制",
     "silences": "サイレンスポリシー",
     "routing": "ルーティング",
     "remediation": "修復",
-    "tickets": "チケット",
+    "tickets": "チケットコネクタ",
     "postmortems": "ポストモーテム",
     "discovery": "検出",
-    "group_respond": "対応",
     "group_detect": "検知",
     "group_noise": "ノイズ削減",
     "group_notify": "通知",
-    "group_follow_up": "フォローアップ",
-    "search_placeholder": "アラートページを検索…",
-    "search_aria": "アラートページを検索",
+    "search_placeholder": "ページを検索…",
+    "search_aria": "このモジュールのページを検索",
     "no_results": "一致するページがありません",
     "collapse_group": "{{group}}を折りたたむ",
     "expand_group": "{{group}}を展開",
-    "open_navigation": "アラートナビゲーションを開く",
-    "collapse_navigation": "アラートナビゲーションを折りたたむ",
-    "expand_navigation": "アラートナビゲーションを展開",
-    "changes": "変更"
+    "open_navigation": "モジュールのナビゲーションを開く",
+    "collapse_navigation": "モジュールのナビゲーションを折りたたむ",
+    "expand_navigation": "モジュールのナビゲーションを展開",
+    "changes": "変更",
+    "issues": "課題",
+    "noise": "ノイズ削減",
+    "major": "重大インシデント",
+    "views": {
+      "active": "アクティブ",
+      "all": "すべて"
+    },
+    "group_handle": "対応",
+    "group_review": "レビュー",
+    "group_configure": "設定",
+    "group_oncall": "オンコール"
   },
   "history": {
     "error_title": "アラート履歴を読み込めません",
@@ -2601,7 +2608,7 @@
   },
   "tickets": {
     "new_connector": "新規チケットコネクター",
-    "empty": "チケットコネクターはまだありません。Jira、ServiceNow、Meegleのいずれかに接続すると、インシデントから、またはルールに従ってチケットを作成できます。",
+    "empty": "チケットコネクタはまだありません。Jira、ServiceNow、Meegle、GitHub、GitLab、Linear を接続すると、インシデント上またはルールでチケットを作成できます。",
     "auto_on": "チケットの自動作成",
     "auto_off": "チケットの手動作成",
     "test": "接続テスト",
@@ -2621,7 +2628,10 @@
     "systems": {
       "jira": "Jira",
       "meegle": "Meegle",
-      "servicenow": "ServiceNow"
+      "servicenow": "ServiceNow",
+      "github": "GitHub",
+      "gitlab": "GitLab",
+      "linear": "Linear"
     },
     "drawer": {
       "new_title": "新規チケットコネクター",
@@ -2702,7 +2712,35 @@
       "resolve_state_hint": "state フィールドの値です。デフォルトは 6（解決済み）です。",
       "close_code": "解決コード",
       "close_code_hint": "close_code の選択肢はインスタンスによって異なります。空欄の場合は値を書き込みません。",
-      "done_states_hint_servicenow": "state フィールドの値をカンマ区切りで指定します。デフォルトは 6（解決済み）、7（クローズ済み）、8（キャンセル済み）です。"
+      "done_states_hint_servicenow": "state フィールドの値をカンマ区切りで指定します。デフォルトは 6（解決済み）、7（クローズ済み）、8（キャンセル済み）です。",
+      "github": "GitHub Issues",
+      "api_url": "API アドレス",
+      "api_url_hint": "github.com の場合は https://api.github.com、GitHub Enterprise Server の場合は https://<host>/api/v3 です。",
+      "owner": "オーナー",
+      "repo": "リポジトリ",
+      "access_token": "アクセストークン",
+      "github_token_hint": "リポジトリの Issue に対する読み取りおよび書き込み権限を持つきめ細かいアクセストークンです。",
+      "labels_hint_created": "カンマ区切り。リポジトリに存在しないラベルは作成されます。",
+      "priorities_hint_labels": "ラベル名です。インシデントの優先度を最初に参照し、優先度がない場合や未入力の場合は重大度を参照します。空の場合は何も追加しません。",
+      "assignees": "担当者",
+      "assignees_hint": "ユーザー名をカンマで区切って入力します。",
+      "gitlab": "GitLab Issues",
+      "gitlab_site_hint": "https://gitlab.com、または独自のインスタンスです。",
+      "project": "プロジェクト",
+      "project_hint": "group/project のようなフルパス、または ID です。",
+      "gitlab_token_hint": "api スコープを持つ個人用またはプロジェクトアクセストークンです。",
+      "gitlab_issue_type": "ワークアイテムタイプ",
+      "gitlab_incident": "インシデント",
+      "gitlab_incident_hint": "専用のタイムラインを持つ GitLab のインシデントです。",
+      "gitlab_issue": "イシュー",
+      "linear": "Linear",
+      "team_key": "チームキー",
+      "team_key_hint": "OPS のような課題番号のプレフィックスです。",
+      "linear_api_key_hint": "Linear の「Security & access」で作成した個人用 API キーです。",
+      "labels_hint_linear": "カンマ区切り。チームおよびワークスペースに存在しないラベルはスキップされます。",
+      "priorities_hint_linear": "1 Urgent、2 High、3 Medium、4 Low。インシデントの優先度を最初に参照し、優先度がない場合や未入力の場合は重大度を参照します。空の場合は設定しません。",
+      "resolve_state_linear": "解決時のステータス",
+      "resolve_state_linear_hint": "ステータス名です。空の場合はチームの最初の完了ステータスを使用します。"
     },
     "incident": {
       "none": "チケットはまだありません。",
@@ -2805,7 +2843,17 @@
       "auto_priority_hint": "設定すると、優先度が設定されていないインシデントは自動宣言の対象外になります。",
       "any_priority": "優先度の指定なし",
       "at_least_priority": "{{priority}}以上"
-    }
+    },
+    "page": {
+      "none": "未設定",
+      "edit": "設定を編集",
+      "tasks_one": "{{count}} 件のタスク",
+      "tasks_other": "{{count}} 件のタスク",
+      "auto_on": "オン",
+      "auto_off": "オフ"
+    },
+    "open_war_room": "ウォールームを開く",
+    "join_meeting": "会議に参加"
   },
   "postmortems": {
     "empty": "ポストモーテムはまだありません。インシデント画面の「ポストモーテムを作成」から作成できます。",
@@ -3106,7 +3154,7 @@
       "shift_based_not_fetched": "このシフトベースのスケジュールは、ファイルに名前しか記載されていないため、移行されません。移行スクリプトを再実行するか、GET /v3/schedules/{id} で取得してください。",
       "schedule_unreadable": "スケジュールを読み取れません: {{detail}}",
       "timezone_unknown": "タイムゾーン「{{timezone}}」は IANA のタイムゾーン名ではありません。",
-      "layers_missing": "ファイルにこのスケジュールのレイヤーがありません。GET /oncall/schedules/{id} で取得してください。",
+      "layers_missing": "このファイルにはこのスケジュールのレイヤーがありません。GET /oncall/schedules/{id} で取得してください。",
       "rotations_missing": "ファイルにこのスケジュールのローテーションがありません。GET /v2/schedules/{id} で取得してください。",
       "events_missing": "ファイルにこのスケジュールのローテーションもイベントもありません。GET /v3/schedules/{id} で取得してください。",
       "time_invalid": "{{rotation}}: 「{{value}}」は有効な時刻ではありません。",
@@ -3127,7 +3175,7 @@
       "rotation_type_unsupported": "{{rotation}}: 不明なローテーションタイプです（{{value}}）。",
       "rotation_length_invalid": "{{rotation}}: ローテーションの期間に {{value}} は使用できません。",
       "restriction_unsupported": "{{rotation}}: 時間制限「{{value}}」は週ごとの時間帯として設定できません。",
-      "rendered_in_other_zone": "{{rotation}}: レスポンスが別のタイムゾーン（{{value}}）で生成されているため、スケジュールのタイムゾーンでは時間制限を読み取れません。time_zone を指定せずに GET /oncall/schedules/{id} で取得してください。",
+      "rendered_in_other_zone": "{{rotation}}: レスポンスが別のタイムゾーン（{{value}}）でレンダリングされたため、スケジュールのタイムゾーンでは制限を読み取れません。GET /oncall/schedules/{id} を time_zone なしで取得してください。",
       "starts_before_handoff": "{{rotation}}: レイヤーがローテーションより先に開始するため、ローテーション開始までのオンコール担当者は不明です。",
       "rendered_mismatch": "{{at}} ～ {{until}} のオンコール担当者が移行元と異なります。移行元は {{expected}}、インポート後は {{actual}} になります。",
       "rendered_mismatch_more_one": "ほかにも差異のある時間帯が {{count}} 件あります。",
@@ -3216,5 +3264,62 @@
       "open": "開く"
     },
     "open": "{{change}}を開く"
+  },
+  "issues": {
+    "collapse": "チケットを非表示",
+    "expand": "チケットを表示",
+    "kinds": {
+      "all": "すべてのソース",
+      "apm_error": "APM エラー",
+      "rum_error": "RUM エラー",
+      "log_inspection": "ログ検査"
+    },
+    "levels": {
+      "normal": "正常",
+      "attention": "要注意",
+      "abnormal": "異常",
+      "unknown": "判定なし"
+    },
+    "last_seen": "最終検出 {{value}}",
+    "unassigned": "未割り当て",
+    "unassign": "担当を外す",
+    "assign_me": "引き受ける",
+    "status": {
+      "unresolved": "未解決",
+      "open": "オープン",
+      "investigating": "調査中",
+      "regressed": "再発",
+      "resolved": "解決済み",
+      "ignored": "無視",
+      "all": "すべてのステータス"
+    },
+    "status_label": "ステータス",
+    "open_incident": "この問題からインシデントを作成",
+    "holders": {
+      "me": "自分に割り当て済み",
+      "none": "未割り当て",
+      "anyone": "誰でも"
+    },
+    "holder_label": "担当者",
+    "kind_label": "ソース",
+    "empty": "過去7日間に確認された問題に一致するものはありません。",
+    "empty_mine": "あなたに割り当てられたものはありません。"
+  },
+  "modules": {
+    "incidents": {
+      "title": "インシデント",
+      "subtitle": "誰が対応中か、またはフォローアップが必要な事項、その経過、重大インシデントの運用方法を確認できます。",
+      "nav": "インシデントページ"
+    },
+    "alerts": {
+      "title": "アラート",
+      "subtitle": "インシデントの検出、ノイズの抑制、ルーティング先を管理します。",
+      "nav": "アラートページ"
+    },
+    "oncall": {
+      "title": "オンコール",
+      "subtitle": "誰がいつ対応するか、対応しなかった場合に誰が次に担当するかを確認できます。",
+      "nav": "オンコールページ"
+    }
   }
 }

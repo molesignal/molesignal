@@ -180,6 +180,14 @@
       "unavailable": "No se pudieron cargar los calendarios de guardia",
       "gap": "No hay nadie de guardia en {{schedule}} en este momento.",
       "arrange": "Asignar ahora"
+    },
+    "assigned": {
+      "title": "Asignado a mí",
+      "incident": "Incidente",
+      "action": "Tarea pendiente",
+      "due": "vence {{value}}",
+      "all_issues": "Incidentes",
+      "none": "No tienes nada asignado."
     }
   },
   "datasource": {

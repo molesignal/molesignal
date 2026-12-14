@@ -177,6 +177,14 @@
       "unavailable": "スケジュールを読み込めませんでした",
       "gap": "現在、{{schedule}}にオンコール担当者はいません。",
       "arrange": "今すぐ割り当て"
+    },
+    "assigned": {
+      "title": "自分に割り当て済み",
+      "incident": "インシデント",
+      "action": "アクションアイテム",
+      "due": "期限 {{value}}",
+      "all_issues": "イシュー",
+      "none": "割り当てられている項目はありません。"
     }
   },
   "datasource": {

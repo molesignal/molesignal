@@ -180,6 +180,14 @@
       "unavailable": "Não foi possível carregar as escalas",
       "gap": "Ninguém está de plantão agora na escala {{schedule}}.",
       "arrange": "Atribuir agora"
+    },
+    "assigned": {
+      "title": "Atribuídos a mim",
+      "incident": "Incidente",
+      "action": "Item de ação",
+      "due": "vence em {{value}}",
+      "all_issues": "Problemas",
+      "none": "Nada atribuído a você."
     }
   },
   "datasource": {

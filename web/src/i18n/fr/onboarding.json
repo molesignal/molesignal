@@ -180,6 +180,14 @@
       "unavailable": "Impossible de charger les plannings",
       "gap": "Personne n’est d’astreinte pour {{schedule}} en ce moment.",
       "arrange": "Attribuer l’astreinte"
+    },
+    "assigned": {
+      "title": "Assignés à moi",
+      "incident": "Incident",
+      "action": "Élément d'action",
+      "due": "échéance {{value}}",
+      "all_issues": "Problèmes",
+      "none": "Aucun élément ne vous est assigné."
     }
   },
   "datasource": {

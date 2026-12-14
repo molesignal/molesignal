@@ -62,37 +62,44 @@
     "all": "Todas las reglas"
   },
   "subnav": {
-    "label": "Vistas de alertas",
     "incidents": "Incidentes",
     "rules": "Reglas",
     "sources": "Fuentes",
     "status_pages": "Páginas de estado",
-    "history": "Historial",
     "insights": "Análisis",
     "groups": "Grupos",
     "escalations": "Escalamientos",
-    "schedules": "Turnos de guardia",
+    "schedules": "Horarios",
     "inhibitions": "Inhibición",
     "silences": "Políticas de silenciamiento",
     "routing": "Enrutamiento",
     "remediation": "Remediación",
-    "tickets": "Tickets",
+    "tickets": "Conectores de tickets",
     "postmortems": "Análisis post mortem",
     "discovery": "Descubrimiento",
-    "group_respond": "Responder",
     "group_detect": "Detectar",
     "group_noise": "Reducir el ruido",
     "group_notify": "Notificar",
-    "group_follow_up": "Dar seguimiento",
-    "search_placeholder": "Buscar páginas de alertas…",
-    "search_aria": "Buscar en las páginas de alertas",
+    "search_placeholder": "Buscar páginas…",
+    "search_aria": "Buscar páginas de este módulo",
     "no_results": "No se encontraron páginas",
     "collapse_group": "Contraer {{group}}",
     "expand_group": "Expandir {{group}}",
-    "open_navigation": "Abrir el menú de alertas",
-    "collapse_navigation": "Contraer el menú de alertas",
-    "expand_navigation": "Expandir el menú de alertas",
-    "changes": "Cambios"
+    "open_navigation": "Abrir la navegación del módulo",
+    "collapse_navigation": "Contraer la navegación del módulo",
+    "expand_navigation": "Expandir la navegación del módulo",
+    "changes": "Cambios",
+    "issues": "Problemas",
+    "noise": "Reducción de ruido",
+    "major": "Incidentes mayores",
+    "views": {
+      "active": "Activos",
+      "all": "Todos"
+    },
+    "group_handle": "Gestión",
+    "group_review": "Revisión",
+    "group_configure": "Configuración",
+    "group_oncall": "Guardia"
   },
   "history": {
     "error_title": "No se pudo cargar el historial de alertas",
@@ -2644,7 +2651,7 @@
   },
   "tickets": {
     "new_connector": "Nuevo conector de tickets",
-    "empty": "Aún no hay conectores de tickets. Cuando conectes Jira, ServiceNow o Meegle, podrás crear tickets desde un incidente o mediante una regla.",
+    "empty": "Aún no hay conectores de tickets. Cuando conectes Jira, ServiceNow, Meegle, GitHub, GitLab o Linear, los tickets se crearán en un incidente o mediante una regla.",
     "auto_on": "Tickets automáticos",
     "auto_off": "Tickets manuales",
     "test": "Probar conexión",
@@ -2664,7 +2671,10 @@
     "systems": {
       "jira": "Jira",
       "meegle": "Meegle",
-      "servicenow": "ServiceNow"
+      "servicenow": "ServiceNow",
+      "github": "GitHub",
+      "gitlab": "GitLab",
+      "linear": "Linear"
     },
     "drawer": {
       "new_title": "Nuevo conector de tickets",
@@ -2745,7 +2755,35 @@
       "resolve_state_hint": "Valor del campo state. El valor predeterminado es 6 (Resuelto).",
       "close_code": "Código de resolución",
       "close_code_hint": "Las opciones de close_code varían según la instancia. Si lo dejas vacío, no se registra ningún código.",
-      "done_states_hint_servicenow": "Valores del campo state separados por comas. Los valores predeterminados son 6, 7 y 8 (Resuelto, Cerrado, Cancelado)."
+      "done_states_hint_servicenow": "Valores del campo state separados por comas. Los valores predeterminados son 6, 7 y 8 (Resuelto, Cerrado, Cancelado).",
+      "github": "GitHub Issues",
+      "api_url": "Dirección de la API",
+      "api_url_hint": "https://api.github.com para github.com; https://<host>/api/v3 para GitHub Enterprise Server.",
+      "owner": "Responsable",
+      "repo": "Repositorio",
+      "access_token": "Token de acceso",
+      "github_token_hint": "Un token de permisos específicos con acceso de lectura y escritura a los issues del repositorio.",
+      "labels_hint_created": "Separadas por comas; las etiquetas que falten en el repositorio se crean.",
+      "priorities_hint_labels": "Nombres de etiquetas. Se consulta primero la prioridad del incidente; si no tiene o no está indicada, su gravedad; vacío no añade ninguna.",
+      "assignees": "Asignados",
+      "assignees_hint": "Nombres de usuario, separados por comas.",
+      "gitlab": "GitLab Issues",
+      "gitlab_site_hint": "https://gitlab.com o tu propia instancia.",
+      "project": "Proyecto",
+      "project_hint": "Su ruta completa, como group/project, o su ID.",
+      "gitlab_token_hint": "Un token de acceso personal o de proyecto con el alcance api.",
+      "gitlab_issue_type": "Tipo de elemento de trabajo",
+      "gitlab_incident": "Incidente",
+      "gitlab_incident_hint": "El incidente de GitLab, con su propia cronología.",
+      "gitlab_issue": "Incidencia",
+      "linear": "Linear",
+      "team_key": "Clave del equipo",
+      "team_key_hint": "El prefijo de los números de issue, como OPS.",
+      "linear_api_key_hint": "Una clave de API personal, creada en Seguridad y acceso de Linear.",
+      "labels_hint_linear": "Separadas por comas; las etiquetas que falten en el equipo y el espacio de trabajo se omiten.",
+      "priorities_hint_linear": "1 Urgente, 2 Alta, 3 Media, 4 Baja. Se consulta primero la prioridad del incidente; si no tiene o no está indicada, su gravedad; vacío no establece ninguna.",
+      "resolve_state_linear": "Estado al resolverse",
+      "resolve_state_linear_hint": "Nombre de un estado; si está vacío, se toma el primer estado completado del equipo."
     },
     "incident": {
       "none": "Aún no hay tickets.",
@@ -2848,7 +2886,18 @@
       "auto_priority_hint": "Si configuras una prioridad, los incidentes sin prioridad nunca se declaran automáticamente.",
       "any_priority": "Cualquier prioridad",
       "at_least_priority": "{{priority}} o superior"
-    }
+    },
+    "page": {
+      "none": "Sin configurar",
+      "edit": "Editar configuración",
+      "tasks_one": "{{count}} tarea",
+      "tasks_other": "{{count}} tareas",
+      "tasks_many": "{{count}} tareas",
+      "auto_on": "Activado",
+      "auto_off": "Desactivado"
+    },
+    "open_war_room": "Abrir sala de crisis",
+    "join_meeting": "Unirse a la reunión"
   },
   "postmortems": {
     "empty": "Aún no hay informes post mortem. Para crear uno, selecciona «Redactar informe post mortem» en un incidente.",
@@ -3158,7 +3207,7 @@
       "shift_based_not_fetched": "El archivo solo contiene el nombre de este calendario de guardia por turnos, así que no se importa. Vuelve a ejecutar el script de migración u obtén el calendario con GET /v3/schedules/{id}.",
       "schedule_unreadable": "No se puede leer el calendario de guardia: {{detail}}",
       "timezone_unknown": "La zona horaria \"{{timezone}}\" no tiene un nombre válido de IANA.",
-      "layers_missing": "El archivo no contiene capas para este calendario de guardia. Obtén el calendario con GET /oncall/schedules/{id}.",
+      "layers_missing": "El archivo no tiene capas para este horario. Obténlo con GET /oncall/schedules/{id}.",
       "rotations_missing": "El archivo no contiene rotaciones para este calendario de guardia. Obtén el calendario con GET /v2/schedules/{id}.",
       "events_missing": "El archivo no contiene rotaciones ni eventos para este calendario de guardia. Obtén el calendario con GET /v3/schedules/{id}.",
       "time_invalid": "{{rotation}}: \"{{value}}\" no es una hora válida.",
@@ -3180,7 +3229,7 @@
       "rotation_type_unsupported": "{{rotation}}: el tipo de rotación {{value}} es desconocido.",
       "rotation_length_invalid": "{{rotation}}: no se puede usar la duración de rotación {{value}}.",
       "restriction_unsupported": "{{rotation}}: la restricción horaria {{value}} no se puede representar como intervalos semanales.",
-      "rendered_in_other_zone": "{{rotation}}: la respuesta se generó en otra zona horaria ({{value}}), por lo que no se pueden leer sus restricciones en la zona horaria del calendario. Obtén el calendario con GET /oncall/schedules/{id} sin el parámetro time_zone.",
+      "rendered_in_other_zone": "{{rotation}}: la respuesta se generó en otra zona horaria ({{value}}), por lo que sus restricciones no pueden leerse en la del horario. Obténla con GET /oncall/schedules/{id} y sin time_zone.",
       "starts_before_handoff": "{{rotation}}: la capa empieza antes que su rotación y no se sabe quién está de guardia hasta que empieza la rotación.",
       "rendered_mismatch": "Diferencia con el origen de {{at}} a {{until}}: en el origen figura {{expected}}; con esta importación figuraría {{actual}}.",
       "rendered_mismatch_more_one": "Y {{count}} intervalo más.",
@@ -3280,5 +3329,62 @@
       "open": "Abrir"
     },
     "open": "Abrir {{change}}"
+  },
+  "issues": {
+    "collapse": "Ocultar tickets",
+    "expand": "Mostrar tickets",
+    "kinds": {
+      "all": "Todos los orígenes",
+      "apm_error": "Error de APM",
+      "rum_error": "Error de RUM",
+      "log_inspection": "Inspección de registros"
+    },
+    "levels": {
+      "normal": "Normal",
+      "attention": "Requiere atención",
+      "abnormal": "Anormal",
+      "unknown": "Sin evaluar"
+    },
+    "last_seen": "visto por última vez {{value}}",
+    "unassigned": "Sin asignar",
+    "unassign": "Devolver",
+    "assign_me": "Asignármelo",
+    "status": {
+      "unresolved": "Sin resolver",
+      "open": "Abierto",
+      "investigating": "En investigación",
+      "regressed": "Regresado",
+      "resolved": "Resuelto",
+      "ignored": "Ignorado",
+      "all": "Cualquier estado"
+    },
+    "status_label": "Estado",
+    "open_incident": "Abrir un incidente desde este problema",
+    "holders": {
+      "me": "Asignados a mí",
+      "none": "Sin asignar",
+      "anyone": "Cualquiera"
+    },
+    "holder_label": "Responsable",
+    "kind_label": "Origen",
+    "empty": "Ningún problema visto en los últimos 7 días coincide.",
+    "empty_mine": "No tienes nada asignado."
+  },
+  "modules": {
+    "incidents": {
+      "title": "Incidentes",
+      "subtitle": "Qué está gestionando alguien o qué debe dar seguimiento, cómo resultó y cómo se gestionan los incidentes mayores.",
+      "nav": "Páginas de incidentes"
+    },
+    "alerts": {
+      "title": "Alertas",
+      "subtitle": "Qué detecta incidentes, qué reduce el ruido y a dónde se enrutan.",
+      "nav": "Páginas de alertas"
+    },
+    "oncall": {
+      "title": "Guardia",
+      "subtitle": "Quién responde, cuándo y quién es el siguiente si no lo hace.",
+      "nav": "Páginas de guardia"
+    }
   }
 }

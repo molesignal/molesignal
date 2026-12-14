@@ -177,6 +177,14 @@
       "unavailable": "無法載入值班資訊",
       "gap": "{{schedule}} 目前無人值班。",
       "arrange": "立即安排"
+    },
+    "assigned": {
+      "title": "分派給我的",
+      "incident": "事件",
+      "action": "復盤改善項目",
+      "due": "{{value}} 到期",
+      "all_issues": "問題",
+      "none": "沒有分派給你的事項。"
     }
   },
   "datasource": {

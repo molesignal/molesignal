@@ -62,37 +62,44 @@
     "all": "全部規則"
   },
   "subnav": {
-    "label": "告警檢視",
-    "incidents": "告警事件",
+    "incidents": "事件",
     "rules": "規則",
     "sources": "告警來源",
     "status_pages": "狀態頁",
-    "history": "歷史紀錄",
     "insights": "洞察",
     "groups": "群組",
-    "escalations": "升級",
-    "schedules": "值班排程",
+    "escalations": "升級策略",
+    "schedules": "排班",
     "silences": "靜默策略",
     "inhibitions": "抑制",
     "routing": "路由",
     "remediation": "修復動作",
-    "tickets": "工單",
+    "tickets": "工單連接器",
     "postmortems": "事後檢討",
     "discovery": "自動探索",
-    "group_respond": "處理",
     "group_detect": "偵測",
     "group_noise": "降噪",
     "group_notify": "通知",
-    "group_follow_up": "連動",
-    "search_placeholder": "搜尋告警頁面…",
-    "search_aria": "搜尋告警頁面",
+    "search_placeholder": "搜尋頁面…",
+    "search_aria": "搜尋本模組的頁面",
     "no_results": "沒有相符的頁面",
     "collapse_group": "收合{{group}}",
     "expand_group": "展開{{group}}",
-    "open_navigation": "開啟告警導覽",
-    "collapse_navigation": "收合告警導覽",
-    "expand_navigation": "展開告警導覽",
-    "changes": "變更"
+    "open_navigation": "開啟模組導覽",
+    "collapse_navigation": "收合模組導覽",
+    "expand_navigation": "展開模組導覽",
+    "changes": "變更",
+    "issues": "問題",
+    "noise": "降噪",
+    "major": "重大事件",
+    "views": {
+      "active": "進行中",
+      "all": "全部"
+    },
+    "group_handle": "處理",
+    "group_review": "回顧與分析",
+    "group_configure": "設定",
+    "group_oncall": "值班"
   },
   "history": {
     "error_title": "無法載入告警歷史紀錄",
@@ -2601,7 +2608,7 @@
   },
   "tickets": {
     "new_connector": "新增工單連接器",
-    "empty": "還沒有工單連接器。連線至 Jira、ServiceNow 或飛書專案後，可以從事件建立工單，也可以依規則自動建立工單。",
+    "empty": "還沒有工單連接器。連結 Jira、ServiceNow、飛書專案、GitHub、GitLab 或 Linear 後，可以在事件上建立工單，也可以依規則自動建立工單。",
     "auto_on": "自動建立工單",
     "auto_off": "手動建立工單",
     "test": "測試連線",
@@ -2621,7 +2628,10 @@
     "systems": {
       "jira": "Jira",
       "meegle": "飛書專案",
-      "servicenow": "ServiceNow"
+      "servicenow": "ServiceNow",
+      "github": "GitHub",
+      "gitlab": "GitLab",
+      "linear": "Linear"
     },
     "drawer": {
       "new_title": "新增工單連接器",
@@ -2702,7 +2712,35 @@
       "resolve_state_hint": "state 欄位的值；預設為 6（已解決）。",
       "close_code": "解決代碼",
       "close_code_hint": "close_code 的選項因執行個體而異；留空則不填寫。",
-      "done_states_hint_servicenow": "state 欄位的值，以逗號分隔；預設為 6、7、8（已解決、已關閉、已取消）。"
+      "done_states_hint_servicenow": "state 欄位的值，以逗號分隔；預設為 6、7、8（已解決、已關閉、已取消）。",
+      "github": "GitHub Issues",
+      "api_url": "API 位址",
+      "api_url_hint": "github.com 用 https://api.github.com；GitHub Enterprise Server 用 https://<主機>/api/v3。",
+      "owner": "擁有者",
+      "repo": "儲存庫",
+      "access_token": "存取權杖",
+      "github_token_hint": "精細權限權杖，給這個儲存庫 Issues 的讀寫權限。",
+      "labels_hint_created": "以逗號分隔；儲存庫裡沒有的標籤會自動建立。",
+      "priorities_hint_labels": "填寫標籤名稱；先看事件的優先順序，未設定或未填寫時再看嚴重度。留空則不加入。",
+      "assignees": "指派給",
+      "assignees_hint": "使用者名稱，以逗號分隔。",
+      "gitlab": "GitLab Issues",
+      "gitlab_site_hint": "https://gitlab.com，或自架執行個體的位址。",
+      "project": "專案",
+      "project_hint": "完整路徑（如 group/project）或專案 ID。",
+      "gitlab_token_hint": "個人或專案存取權杖，需要 api 範圍。",
+      "gitlab_issue_type": "工作項目類型",
+      "gitlab_incident": "事件（Incident）",
+      "gitlab_incident_hint": "GitLab 的事件類型，帶有自己的時間軸。",
+      "gitlab_issue": "議題（Issue）",
+      "linear": "Linear",
+      "team_key": "團隊識別碼",
+      "team_key_hint": "issue 編號的前綴，如 OPS。",
+      "linear_api_key_hint": "個人 API Key，在 Linear 的 Security & access 中產生。",
+      "labels_hint_linear": "以逗號分隔；團隊與工作區都沒有的標籤會略過。",
+      "priorities_hint_linear": "1 緊急、2 高、3 中、4 低；先看事件的優先順序，未設定或未填寫時再看嚴重度。留空則不設定。",
+      "resolve_state_linear": "解決事件時移到的狀態",
+      "resolve_state_linear_hint": "狀態的名稱；留空則使用團隊中排在最前的已完成類狀態。"
     },
     "incident": {
       "none": "還沒有工單。",
@@ -2805,7 +2843,17 @@
       "auto_priority_hint": "設定後，未設定優先順序的事件不會自動公告。",
       "any_priority": "不限優先順序",
       "at_least_priority": "{{priority}} 以上（含）"
-    }
+    },
+    "page": {
+      "none": "未設定",
+      "edit": "編輯設定",
+      "tasks_one": "{{count}} 項任務",
+      "tasks_other": "{{count}} 項任務",
+      "auto_on": "開啟",
+      "auto_off": "關閉"
+    },
+    "open_war_room": "進入作戰室",
+    "join_meeting": "加入會議"
   },
   "postmortems": {
     "empty": "還沒有事後檢討。請在事件詳細資料中選取「撰寫事後檢討」開始。",
@@ -3106,7 +3154,7 @@
       "shift_based_not_fetched": "檔案只有這個 shift-based 排班的名稱，沒有排班內容，因此略過。請重新執行移轉指令碼，或使用 GET /v3/schedules/{id} 取得。",
       "schedule_unreadable": "無法讀取這個排班：{{detail}}",
       "timezone_unknown": "時區「{{timezone}}」不是 IANA 時區名稱。",
-      "layers_missing": "檔案中沒有這個排班的分層資料。請使用 GET /oncall/schedules/{id} 取得。",
+      "layers_missing": "檔案裡沒有這個排班的層。請用 GET /oncall/schedules/{id} 取得。",
       "rotations_missing": "檔案中沒有這個排班的輪替資料。請使用 GET /v2/schedules/{id} 取得。",
       "events_missing": "檔案中沒有這個排班的輪替和事件資料。請使用 GET /v3/schedules/{id} 取得。",
       "time_invalid": "{{rotation}}：「{{value}}」不是有效的時間。",
@@ -3127,7 +3175,7 @@
       "rotation_type_unsupported": "{{rotation}}：無法辨識輪替類型 {{value}}。",
       "rotation_length_invalid": "{{rotation}}：輪替長度 {{value}} 無效。",
       "restriction_unsupported": "{{rotation}}：無法將時段限制 {{value}} 轉成每週時段。",
-      "rendered_in_other_zone": "{{rotation}}：這份回應是依其他時區（{{value}}）產生的，無法依排班的時區解讀其中的時段限制。請使用 GET /oncall/schedules/{id} 取得，不要傳入 time_zone。",
+      "rendered_in_other_zone": "{{rotation}}：這份回應是按其他時區呈現的（{{value}}），其時段限制無法依排班的時區判讀。請用 GET /oncall/schedules/{id} 取得，不要傳入 time_zone。",
       "starts_before_handoff": "{{rotation}}：這個分層比其輪替更早開始，無法確定這段期間由誰值班。",
       "rendered_mismatch": "從 {{at}} 到 {{until}} 的值班人員與來源不同：來源是 {{expected}}，這次匯入後會是 {{actual}}。",
       "rendered_mismatch_more_one": "還有 {{count}} 個時段。",
@@ -3216,5 +3264,62 @@
       "open": "開啟"
     },
     "open": "開啟 {{change}}"
+  },
+  "issues": {
+    "collapse": "收合工單",
+    "expand": "展開工單",
+    "kinds": {
+      "all": "全部來源",
+      "apm_error": "APM 錯誤",
+      "rum_error": "RUM 錯誤",
+      "log_inspection": "日誌巡檢"
+    },
+    "levels": {
+      "normal": "正常",
+      "attention": "需關注",
+      "abnormal": "異常",
+      "unknown": "未判定"
+    },
+    "last_seen": "最近出現於 {{value}}",
+    "unassigned": "無人負責",
+    "unassign": "取消指派",
+    "assign_me": "認領",
+    "status": {
+      "unresolved": "未解決",
+      "open": "待處理",
+      "investigating": "排查中",
+      "regressed": "回歸",
+      "resolved": "已解決",
+      "ignored": "已忽略",
+      "all": "全部狀態"
+    },
+    "status_label": "狀態",
+    "open_incident": "從這個問題建立事件",
+    "holders": {
+      "me": "分配給我的",
+      "none": "無人負責",
+      "anyone": "所有人"
+    },
+    "holder_label": "負責人",
+    "kind_label": "來源",
+    "empty": "最近 7 天沒有符合條件的問題。",
+    "empty_mine": "沒有分配給你的問題。"
+  },
+  "modules": {
+    "incidents": {
+      "title": "事件",
+      "subtitle": "正在處理、需要追蹤的事，處理得如何，以及重大事件怎麼運作。",
+      "nav": "事件的頁面"
+    },
+    "alerts": {
+      "title": "告警",
+      "subtitle": "用什麼發現事件、怎麼降噪，以及事件要路由給誰。",
+      "nav": "告警頁面"
+    },
+    "oncall": {
+      "title": "值班",
+      "subtitle": "誰來回應、什麼時候，以及沒人回應時交給誰。",
+      "nav": "值班的頁面"
+    }
   }
 }

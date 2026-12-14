@@ -62,37 +62,44 @@
     "all": "Todas as regras"
   },
   "subnav": {
-    "label": "Visualizações de alertas",
     "incidents": "Incidentes",
     "rules": "Regras",
     "sources": "Fontes",
     "status_pages": "Páginas de status",
-    "history": "Histórico",
     "insights": "Insights",
     "groups": "Grupos",
     "escalations": "Escalonamentos",
-    "schedules": "Escalas de plantão",
+    "schedules": "Escalas",
     "inhibitions": "Inibição",
     "silences": "Políticas de silenciamento",
     "routing": "Roteamento",
     "remediation": "Remediação",
-    "tickets": "Chamados",
+    "tickets": "Conectores de tickets",
     "postmortems": "Análises pós-incidente",
     "discovery": "Descoberta",
-    "group_respond": "Responder",
     "group_detect": "Detectar",
     "group_noise": "Reduzir ruído",
     "group_notify": "Notificar",
-    "group_follow_up": "Acompanhar",
-    "search_placeholder": "Buscar páginas de alertas…",
-    "search_aria": "Buscar nas páginas de alertas",
+    "search_placeholder": "Pesquisar páginas…",
+    "search_aria": "Pesquisar nas páginas deste módulo",
     "no_results": "Nenhuma página encontrada",
     "collapse_group": "Recolher {{group}}",
     "expand_group": "Expandir {{group}}",
-    "open_navigation": "Abrir o menu de alertas",
-    "collapse_navigation": "Recolher o menu de alertas",
-    "expand_navigation": "Expandir o menu de alertas",
-    "changes": "Mudanças"
+    "open_navigation": "Abrir a navegação do módulo",
+    "collapse_navigation": "Recolher a navegação do módulo",
+    "expand_navigation": "Expandir a navegação do módulo",
+    "changes": "Mudanças",
+    "issues": "Problemas",
+    "noise": "Redução de ruído",
+    "major": "Incidentes graves",
+    "views": {
+      "active": "Ativos",
+      "all": "Todos"
+    },
+    "group_handle": "Tratar",
+    "group_review": "Revisão",
+    "group_configure": "Configurações",
+    "group_oncall": "Plantão"
   },
   "history": {
     "error_title": "Não foi possível carregar o histórico de alertas",
@@ -2644,7 +2651,7 @@
   },
   "tickets": {
     "new_connector": "Novo conector de chamados",
-    "empty": "Ainda não há conectores de chamados. Depois de conectar o Jira, o ServiceNow ou o Meegle, você pode criar chamados a partir de um incidente ou por regra.",
+    "empty": "Ainda não há conectores de tickets. Depois que Jira, ServiceNow, Meegle, GitHub, GitLab ou Linear for conectado, os tickets são criados em um incidente ou por regra.",
     "auto_on": "Chamados automáticos",
     "auto_off": "Chamados manuais",
     "test": "Testar conexão",
@@ -2664,7 +2671,10 @@
     "systems": {
       "jira": "Jira",
       "meegle": "Meegle",
-      "servicenow": "ServiceNow"
+      "servicenow": "ServiceNow",
+      "github": "GitHub",
+      "gitlab": "GitLab",
+      "linear": "Linear"
     },
     "drawer": {
       "new_title": "Novo conector de chamados",
@@ -2745,7 +2755,35 @@
       "resolve_state_hint": "Valor do campo state. O padrão é 6 (Resolvido).",
       "close_code": "Código de resolução",
       "close_code_hint": "As opções de close_code variam conforme a instância. Deixe em branco para não gravar nenhum valor.",
-      "done_states_hint_servicenow": "Valores do campo state, separados por vírgulas. O padrão é 6, 7 e 8 (Resolvido, Fechado e Cancelado)."
+      "done_states_hint_servicenow": "Valores do campo state, separados por vírgulas. O padrão é 6, 7 e 8 (Resolvido, Fechado e Cancelado).",
+      "github": "GitHub Issues",
+      "api_url": "Endereço da API",
+      "api_url_hint": "https://api.github.com para github.com; https://<host>/api/v3 para GitHub Enterprise Server.",
+      "owner": "Responsável",
+      "repo": "Repositório",
+      "access_token": "Token de acesso",
+      "github_token_hint": "Um token granular com acesso de leitura e escrita aos issues do repositório.",
+      "labels_hint_created": "Separados por vírgula; os rótulos que o repositório não possui são criados.",
+      "priorities_hint_labels": "Nomes de rótulos. A prioridade do incidente é consultada primeiro e, se não houver ou não estiver preenchida, a severidade; vazio não adiciona nenhum.",
+      "assignees": "Responsáveis",
+      "assignees_hint": "Nomes de usuário, separados por vírgula.",
+      "gitlab": "GitLab Issues",
+      "gitlab_site_hint": "https://gitlab.com ou sua própria instância.",
+      "project": "Projeto",
+      "project_hint": "Seu caminho completo, como group/project, ou seu ID.",
+      "gitlab_token_hint": "Um token de acesso pessoal ou de projeto com o escopo api.",
+      "gitlab_issue_type": "Tipo de item de trabalho",
+      "gitlab_incident": "Incidente",
+      "gitlab_incident_hint": "O incidente do GitLab, com sua própria linha do tempo.",
+      "gitlab_issue": "Issue",
+      "linear": "Linear",
+      "team_key": "Chave da equipe",
+      "team_key_hint": "O prefixo dos números de issue, como OPS.",
+      "linear_api_key_hint": "Uma chave de API pessoal, criada em Segurança e acesso no Linear.",
+      "labels_hint_linear": "Separados por vírgula; os rótulos que faltam na equipe e no espaço de trabalho são ignorados.",
+      "priorities_hint_linear": "1 Urgente, 2 Alta, 3 Média, 4 Baixa. A prioridade do incidente é consultada primeiro e, se não houver ou não estiver preenchida, a severidade; vazio não define nenhuma.",
+      "resolve_state_linear": "Estado ao resolver",
+      "resolve_state_linear_hint": "O nome de um estado; vazio usa o primeiro estado concluído da equipe."
     },
     "incident": {
       "none": "Ainda não há chamados.",
@@ -2848,7 +2886,18 @@
       "auto_priority_hint": "Depois que você definir uma prioridade, incidentes sem prioridade nunca serão declarados automaticamente.",
       "any_priority": "Qualquer prioridade",
       "at_least_priority": "{{priority}} ou superior"
-    }
+    },
+    "page": {
+      "none": "Não definido",
+      "edit": "Editar configurações",
+      "tasks_one": "{{count}} tarefa",
+      "tasks_other": "{{count}} tarefas",
+      "tasks_many": "{{count}} tarefas",
+      "auto_on": "Ativado",
+      "auto_off": "Desativado"
+    },
+    "open_war_room": "Abrir sala de crise",
+    "join_meeting": "Entrar na reunião"
   },
   "postmortems": {
     "empty": "Ainda não há post-mortems. Para começar, selecione “Escrever post-mortem” em um incidente.",
@@ -3158,7 +3207,7 @@
       "shift_based_not_fetched": "O arquivo traz apenas o nome desta escala por turno, sem o conteúdo. Por isso, ela não é importada. Execute o script de migração novamente ou busque a escala com GET /v3/schedules/{id}.",
       "schedule_unreadable": "Não foi possível ler a escala: {{detail}}",
       "timezone_unknown": "O fuso horário \"{{timezone}}\" não é um nome IANA.",
-      "layers_missing": "O arquivo não tem camadas para esta escala. Busque a escala com GET /oncall/schedules/{id}.",
+      "layers_missing": "O arquivo não tem camadas para esta escala. Busque-o com GET /oncall/schedules/{id}.",
       "rotations_missing": "O arquivo não tem rodízios para esta escala. Busque a escala com GET /v2/schedules/{id}.",
       "events_missing": "O arquivo não tem rodízios nem eventos para esta escala. Busque a escala com GET /v3/schedules/{id}.",
       "time_invalid": "{{rotation}}: \"{{value}}\" não é um horário.",
@@ -3180,7 +3229,7 @@
       "rotation_type_unsupported": "{{rotation}}: o tipo de rodízio {{value}} é desconhecido.",
       "rotation_length_invalid": "{{rotation}}: não é possível usar a duração de rodízio {{value}}.",
       "restriction_unsupported": "{{rotation}}: não é possível representar a restrição de horário {{value}} como intervalos semanais.",
-      "rendered_in_other_zone": "{{rotation}}: a resposta foi renderizada em outro fuso horário ({{value}}), por isso não é possível ler as restrições no fuso da escala. Busque a escala com GET /oncall/schedules/{id} sem o parâmetro time_zone.",
+      "rendered_in_other_zone": "{{rotation}}: a resposta foi renderizada em outro fuso horário ({{value}}), portanto suas restrições não podem ser lidas no fuso da escala. Busque-a com GET /oncall/schedules/{id} e sem time_zone.",
       "starts_before_handoff": "{{rotation}}: a camada começa antes do rodízio, e não se sabe quem fica de plantão até o início do rodízio.",
       "rendered_mismatch": "Diferença em relação à origem de {{at}} a {{until}}: na origem, {{expected}} está de plantão; com a importação, seria {{actual}}.",
       "rendered_mismatch_more_one": "E mais {{count}} intervalo.",
@@ -3280,5 +3329,62 @@
       "open": "Abrir"
     },
     "open": "Abrir {{change}}"
+  },
+  "issues": {
+    "collapse": "Ocultar tickets",
+    "expand": "Mostrar tickets",
+    "kinds": {
+      "all": "Todas as origens",
+      "apm_error": "Erro de APM",
+      "rum_error": "Erro de RUM",
+      "log_inspection": "Inspeção de logs"
+    },
+    "levels": {
+      "normal": "Normal",
+      "attention": "Requer atenção",
+      "abnormal": "Anormal",
+      "unknown": "Não avaliado"
+    },
+    "last_seen": "visto pela última vez {{value}}",
+    "unassigned": "Não atribuído",
+    "unassign": "Devolver",
+    "assign_me": "Assumir",
+    "status": {
+      "unresolved": "Não resolvido",
+      "open": "Aberto",
+      "investigating": "Em investigação",
+      "regressed": "Regrediu",
+      "resolved": "Resolvido",
+      "ignored": "Ignorado",
+      "all": "Qualquer status"
+    },
+    "status_label": "Status",
+    "open_incident": "Abrir um incidente a partir deste problema",
+    "holders": {
+      "me": "Atribuídos a mim",
+      "none": "Sem responsável",
+      "anyone": "Qualquer pessoa"
+    },
+    "holder_label": "Responsável",
+    "kind_label": "Origem",
+    "empty": "Nenhum problema visto nos últimos 7 dias corresponde.",
+    "empty_mine": "Nada está atribuído a você."
+  },
+  "modules": {
+    "incidents": {
+      "title": "Incidentes",
+      "subtitle": "O que alguém está tratando ou deve acompanhar, como foi e como incidentes graves são conduzidos.",
+      "nav": "Páginas de incidentes"
+    },
+    "alerts": {
+      "title": "Alertas",
+      "subtitle": "O que detecta incidentes, o que reduz o ruído e para onde eles são encaminhados.",
+      "nav": "Páginas de alertas"
+    },
+    "oncall": {
+      "title": "Plantão",
+      "subtitle": "Quem atende, quando e quem é o próximo quando não atendem.",
+      "nav": "Páginas de plantão"
+    }
   }
 }

@@ -62,37 +62,44 @@
     "all": "Toutes les règles"
   },
   "subnav": {
-    "label": "Vues des alertes",
     "incidents": "Incidents",
     "rules": "Règles",
     "sources": "Sources",
     "status_pages": "Pages de statut",
-    "history": "Historique",
     "insights": "Analyses",
     "groups": "Groupes",
     "escalations": "Escalades",
-    "schedules": "Plannings d’astreinte",
+    "schedules": "Plannings",
     "inhibitions": "Inhibition",
     "silences": "Politiques de mise en sourdine",
     "routing": "Routage",
     "remediation": "Remédiation",
-    "tickets": "Tickets",
+    "tickets": "Connecteurs de tickets",
     "postmortems": "Bilans d’incident",
     "discovery": "Découverte",
-    "group_respond": "Intervenir",
     "group_detect": "Détecter",
     "group_noise": "Réduire le bruit",
     "group_notify": "Notifier",
-    "group_follow_up": "Assurer le suivi",
-    "search_placeholder": "Rechercher des pages d’alertes…",
-    "search_aria": "Rechercher dans les pages de la section Alertes",
+    "search_placeholder": "Rechercher des pages…",
+    "search_aria": "Rechercher dans les pages de ce module",
     "no_results": "Aucune page ne correspond à la recherche",
     "collapse_group": "Replier {{group}}",
     "expand_group": "Développer {{group}}",
-    "open_navigation": "Ouvrir le menu de navigation des alertes",
-    "collapse_navigation": "Replier le menu de navigation des alertes",
-    "expand_navigation": "Développer le menu de navigation des alertes",
-    "changes": "Changements"
+    "open_navigation": "Ouvrir la navigation du module",
+    "collapse_navigation": "Réduire la navigation du module",
+    "expand_navigation": "Développer la navigation du module",
+    "changes": "Changements",
+    "issues": "Problèmes",
+    "noise": "Réduction du bruit",
+    "major": "Incidents majeurs",
+    "views": {
+      "active": "Actifs",
+      "all": "Tous"
+    },
+    "group_handle": "Traitement",
+    "group_review": "Revue",
+    "group_configure": "Paramètres",
+    "group_oncall": "Astreinte"
   },
   "history": {
     "error_title": "Impossible de charger l’historique des alertes",
@@ -2644,7 +2651,7 @@
   },
   "tickets": {
     "new_connector": "Nouveau connecteur de tickets",
-    "empty": "Aucun connecteur de tickets pour le moment. Une fois Jira, ServiceNow ou Meegle connecté, vous pouvez créer des tickets depuis un incident ou à l’aide d’une règle.",
+    "empty": "Aucun connecteur de tickets pour l'instant. Une fois Jira, ServiceNow, Meegle, GitHub, GitLab ou Linear connecté, les tickets sont créés depuis un incident ou par règle.",
     "auto_on": "Création automatique de tickets",
     "auto_off": "Création manuelle de tickets",
     "test": "Tester la connexion",
@@ -2664,7 +2671,10 @@
     "systems": {
       "jira": "Jira",
       "meegle": "Meegle",
-      "servicenow": "ServiceNow"
+      "servicenow": "ServiceNow",
+      "github": "GitHub",
+      "gitlab": "GitLab",
+      "linear": "Linear"
     },
     "drawer": {
       "new_title": "Nouveau connecteur de tickets",
@@ -2745,7 +2755,35 @@
       "resolve_state_hint": "Valeur du champ state : 6 (Résolu) par défaut.",
       "close_code": "Code de résolution",
       "close_code_hint": "Les valeurs de close_code varient selon l’instance. Si le champ est vide, aucune valeur n’est enregistrée.",
-      "done_states_hint_servicenow": "Valeurs du champ state, séparées par des virgules : 6, 7 et 8 (Résolu, Clôturé, Annulé) par défaut."
+      "done_states_hint_servicenow": "Valeurs du champ state, séparées par des virgules : 6, 7 et 8 (Résolu, Clôturé, Annulé) par défaut.",
+      "github": "GitHub Issues",
+      "api_url": "Adresse de l'API",
+      "api_url_hint": "https://api.github.com pour github.com ; https://<host>/api/v3 pour GitHub Enterprise Server.",
+      "owner": "Propriétaire",
+      "repo": "Dépôt",
+      "access_token": "Jeton d'accès",
+      "github_token_hint": "Un jeton à grain fin disposant d'un accès en lecture et en écriture aux issues du dépôt.",
+      "labels_hint_created": "Séparés par des virgules ; les libellés absents du dépôt sont créés.",
+      "priorities_hint_labels": "Noms de libellés. La priorité de l'incident est recherchée d'abord, sa gravité lorsqu'il n'en a pas ou qu'elle n'est pas renseignée ; une valeur vide n'ajoute rien.",
+      "assignees": "Assignés",
+      "assignees_hint": "Noms d'utilisateur, séparés par des virgules.",
+      "gitlab": "GitLab Issues",
+      "gitlab_site_hint": "https://gitlab.com, ou votre propre instance.",
+      "project": "Projet",
+      "project_hint": "Son chemin complet, comme group/project, ou son ID.",
+      "gitlab_token_hint": "Un jeton d'accès personnel ou de projet disposant du scope api.",
+      "gitlab_issue_type": "Type d'élément de travail",
+      "gitlab_incident": "Incident",
+      "gitlab_incident_hint": "L'incident GitLab, avec sa propre chronologie.",
+      "gitlab_issue": "Issue",
+      "linear": "Linear",
+      "team_key": "Clé d'équipe",
+      "team_key_hint": "Le préfixe des numéros de ticket, comme OPS.",
+      "linear_api_key_hint": "Une clé API personnelle, créée dans Sécurité et accès de Linear.",
+      "labels_hint_linear": "Séparés par des virgules ; les libellés absents de l'équipe et de l'espace de travail sont ignorés.",
+      "priorities_hint_linear": "1 Urgent, 2 Élevée, 3 Moyenne, 4 Faible. La priorité de l'incident est recherchée d'abord, sa gravité lorsqu'il n'en a pas ou qu'elle n'est pas renseignée ; une valeur vide ne définit aucune priorité.",
+      "resolve_state_linear": "État une fois résolu",
+      "resolve_state_linear_hint": "Nom d'un état ; si vide, prend le premier état terminé de l'équipe."
     },
     "incident": {
       "none": "Aucun ticket pour le moment.",
@@ -2848,7 +2886,18 @@
       "auto_priority_hint": "Si vous définissez une priorité ici, les incidents sans priorité ne sont jamais déclarés automatiquement.",
       "any_priority": "Toutes les priorités",
       "at_least_priority": "{{priority}} ou supérieure"
-    }
+    },
+    "page": {
+      "none": "Non défini",
+      "edit": "Modifier les paramètres",
+      "tasks_one": "{{count}} tâche",
+      "tasks_other": "{{count}} tâches",
+      "tasks_many": "{{count}} de tâches",
+      "auto_on": "Activé",
+      "auto_off": "Désactivé"
+    },
+    "open_war_room": "Ouvrir la salle de crise",
+    "join_meeting": "Rejoindre la réunion"
   },
   "postmortems": {
     "empty": "Aucun post-mortem pour le moment. Pour en créer un, sélectionnez « Rédiger un post-mortem » dans un incident.",
@@ -3158,7 +3207,7 @@
       "shift_based_not_fetched": "Le fichier ne contient que le nom de ce planning par créneaux, sans son contenu. Il est donc exclu. Relancez le script de migration ou récupérez le planning avec GET /v3/schedules/{id}.",
       "schedule_unreadable": "Impossible de lire le planning : {{detail}}",
       "timezone_unknown": "Le fuseau horaire « {{timezone}} » n’est pas un identifiant IANA.",
-      "layers_missing": "Le fichier ne contient aucune couche pour ce planning. Récupérez le planning avec GET /oncall/schedules/{id}.",
+      "layers_missing": "Le fichier n'a aucune couche pour ce planning. Récupérez-le avec GET /oncall/schedules/{id}.",
       "rotations_missing": "Le fichier ne contient aucune rotation pour ce planning. Récupérez le planning avec GET /v2/schedules/{id}.",
       "events_missing": "Le fichier ne contient ni rotations ni événements pour ce planning. Récupérez le planning avec GET /v3/schedules/{id}.",
       "time_invalid": "{{rotation}} : « {{value}} » n’est pas une heure valide.",
@@ -3180,7 +3229,7 @@
       "rotation_type_unsupported": "{{rotation}} : le type de rotation {{value}} est inconnu.",
       "rotation_length_invalid": "{{rotation}} : la durée de rotation {{value}} ne peut pas être utilisée.",
       "restriction_unsupported": "{{rotation}} : la restriction horaire {{value}} ne peut pas être représentée par des plages hebdomadaires.",
-      "rendered_in_other_zone": "{{rotation}} : la réponse a été générée dans un autre fuseau horaire ({{value}}). Impossible d’interpréter ses restrictions dans le fuseau horaire du planning. Récupérez le planning avec GET /oncall/schedules/{id} sans le paramètre time_zone.",
+      "rendered_in_other_zone": "{{rotation}} : la réponse a été générée dans un autre fuseau horaire ({{value}}), ses restrictions ne peuvent donc pas être lues dans celui du planning. Récupérez-la avec GET /oncall/schedules/{id} et sans time_zone.",
       "starts_before_handoff": "{{rotation}} : la couche commence avant sa rotation. On ne sait pas qui est d’astreinte jusque-là.",
       "rendered_mismatch": "Écart avec la source de {{at}} à {{until}} : {{expected}} est d’astreinte dans la source, mais ce serait {{actual}} après l’importation.",
       "rendered_mismatch_more_one": "Et {{count}} autre période.",
@@ -3280,5 +3329,62 @@
       "open": "Ouvrir"
     },
     "open": "Ouvrir {{change}}"
+  },
+  "issues": {
+    "collapse": "Masquer les tickets",
+    "expand": "Afficher les tickets",
+    "kinds": {
+      "all": "Toutes les sources",
+      "apm_error": "Erreur APM",
+      "rum_error": "Erreur RUM",
+      "log_inspection": "Inspection des logs"
+    },
+    "levels": {
+      "normal": "Normal",
+      "attention": "À surveiller",
+      "abnormal": "Anormal",
+      "unknown": "Non évalué"
+    },
+    "last_seen": "vu pour la dernière fois {{value}}",
+    "unassigned": "Non assigné",
+    "unassign": "Rendre",
+    "assign_me": "Je prends",
+    "status": {
+      "unresolved": "Non résolu",
+      "open": "Ouvert",
+      "investigating": "En cours d'investigation",
+      "regressed": "Réapparu",
+      "resolved": "Résolu",
+      "ignored": "Ignoré",
+      "all": "Tous les statuts"
+    },
+    "status_label": "Statut",
+    "open_incident": "Ouvrir un incident depuis ce problème",
+    "holders": {
+      "me": "Assignés à moi",
+      "none": "Non assignés",
+      "anyone": "Tout le monde"
+    },
+    "holder_label": "Assigné à",
+    "kind_label": "Source",
+    "empty": "Aucun problème observé au cours des 7 derniers jours ne correspond.",
+    "empty_mine": "Aucun problème ne vous est assigné."
+  },
+  "modules": {
+    "incidents": {
+      "title": "Incidents",
+      "subtitle": "Ce qu'une personne traite ou doit suivre, comment cela s'est déroulé et comment les incidents majeurs sont pilotés.",
+      "nav": "Pages des incidents"
+    },
+    "alerts": {
+      "title": "Alertes",
+      "subtitle": "Ce qui détecte les incidents, ce qui réduit le bruit et où ils sont acheminés.",
+      "nav": "Pages d'alertes"
+    },
+    "oncall": {
+      "title": "Astreinte",
+      "subtitle": "Qui répond, quand, et qui prend le relais en cas de non-réponse.",
+      "nav": "Pages d'astreinte"
+    }
   }
 }
