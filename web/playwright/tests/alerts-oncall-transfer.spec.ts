@@ -20,7 +20,7 @@ test('schedules are imported from a bundle: tried, then written', async ({ page,
   await mountMockRoutes(page, mockServer.port);
 
   const requests: Array<Record<string, unknown>> = [];
-  await page.route(/\/api\/v1\/schedules\/import$/, (route) => {
+  await page.route(/\/api\/v1\/oncall\/schedules\/import$/, (route) => {
     const body = route.request().postDataJSON() as Record<string, unknown>;
     requests.push(body);
     const applied = body.dryRun === false;
@@ -33,7 +33,7 @@ test('schedules are imported from a bundle: tried, then written', async ({ page,
     });
   });
 
-  await page.goto('/alerts/schedules');
+  await page.goto('/oncall/schedules');
   await page.getByTestId('schedule-transfer').click();
   await page.getByTestId('schedule-import').click();
 
@@ -56,7 +56,7 @@ test('schedules from another tool: the script that fetches them, and what cannot
   await mountMockRoutes(page, mockServer.port);
 
   const requests: Array<Record<string, unknown>> = [];
-  await page.route(/\/api\/v1\/schedules\/import$/, (route) => {
+  await page.route(/\/api\/v1\/oncall\/schedules\/import$/, (route) => {
     requests.push(route.request().postDataJSON() as Record<string, unknown>);
     return route.fulfill({
       json: {
@@ -105,7 +105,7 @@ test('schedules from another tool: the script that fetches them, and what cannot
     });
   });
 
-  await page.goto('/alerts/schedules');
+  await page.goto('/oncall/schedules');
   await page.getByTestId('schedule-transfer').click();
   await page.getByTestId('schedule-import').click();
 
@@ -149,14 +149,14 @@ test('a rotation can end at a set time', async ({ page, mockServer }) => {
   await mountMockRoutes(page, mockServer.port);
 
   const created: Array<{ rotations: Array<{ startAt: number; endAt?: number | null }> }> = [];
-  await page.route(/\/api\/v1\/schedules$/, (route) => {
+  await page.route(/\/api\/v1\/oncall\/schedules$/, (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     const body = route.request().postDataJSON() as (typeof created)[number];
     created.push(body);
     return route.fulfill({ json: { ...body, id: 'sch-new', orgId: 'org', createdAt: 0, updatedAt: 0 } });
   });
 
-  await page.goto('/alerts/schedules');
+  await page.goto('/oncall/schedules');
   await page.getByRole('button', { name: 'New schedule' }).first().click();
 
   const drawer = page.getByRole('dialog', { name: 'New schedule' });
@@ -205,14 +205,14 @@ test('escalation policies are exported as one bundle', async ({ page, mockServer
   await mountMockRoutes(page, mockServer.port);
 
   let asked: string | null = 'not asked';
-  await page.route(/\/api\/v1\/alerts\/escalations\/export(\?.*)?$/, (route) => {
+  await page.route(/\/api\/v1\/oncall\/escalations\/export(\?.*)?$/, (route) => {
     asked = new URL(route.request().url()).searchParams.get('ids');
     return route.fulfill({
       json: { format: 'molesignal.escalation-policies/v1', policies: [{ name: 'Payments' }] },
     });
   });
 
-  await page.goto('/alerts/escalations');
+  await page.goto('/oncall/escalations');
   const download = page.waitForEvent('download');
   await page.getByTestId('policy-transfer').click();
   await page.getByTestId('policy-export').click();

@@ -11,7 +11,7 @@ export function evidenceHref(piece: RcaEvidence): string | null {
   if (!link) return null;
   if (link.route?.startsWith('/') && !link.route.startsWith('//')) return link.route;
   if (link.traceId) return `/traces/${encodeURIComponent(link.traceId)}`;
-  if (link.incidentId) return `/alerts/incidents/${encodeURIComponent(link.incidentId)}`;
+  if (link.incidentId) return `/incidents/detail/${encodeURIComponent(link.incidentId)}`;
 
   if (link.fingerprint && link.namespace && link.environment) {
     const params = new URLSearchParams({ namespace: link.namespace, environment: link.environment, error: link.fingerprint });

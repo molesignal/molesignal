@@ -28,7 +28,7 @@ import type { IncidentStatus, Priority } from '@/types/alerting';
 import { SeverityRail } from '@/viz/SeverityRail';
 
 import { formatDurationSecs, isActiveIncident } from '../alertRuleModel';
-import { AlertsPage } from '../Frame';
+import { ModulePage } from '../Frame';
 import { alertFlatTableClassName } from '../Surfaces';
 import { AlertsActivation } from './Activation';
 import { IncidentBulkBar } from './BulkBar';
@@ -70,8 +70,8 @@ const INCIDENT_TONE: Record<IncidentStatus, StatusTone> = {
 export function AlertIncidentsPage() {
   const { t, i18n } = useTranslation('alerts');
   const queryClient = useQueryClient();
-  const acknowledgeAccess = useActionAccess({ permission: 'alerts.incidents.acknowledge' });
-  const silenceAccess = useActionAccess({ permission: 'alerts.incidents.silence' });
+  const acknowledgeAccess = useActionAccess({ permission: 'incidents.acknowledge' });
+  const silenceAccess = useActionAccess({ permission: 'incidents.silence' });
   const users = useUsers();
   const currentUserId = useAuthStore((state) => state.ctx?.userId ?? '');
   const teamsQuery = useTeams();
@@ -412,13 +412,13 @@ export function AlertIncidentsPage() {
   return (
     <>
       {state ? (
-        <AlertsPage state={state} />
+        <ModulePage state={state} />
       ) : firstRun ? (
-        <AlertsPage contentSurface={false} action={newIncident}>
+        <ModulePage contentSurface={false} action={newIncident}>
           <AlertsActivation />
-        </AlertsPage>
+        </ModulePage>
       ) : (
-        <AlertsPage
+        <ModulePage
           action={newIncident}
           lead={
             <IncidentStanding
@@ -457,7 +457,7 @@ export function AlertIncidentsPage() {
             : {})}
         >
           {hasBody ? body() : null}
-        </AlertsPage>
+        </ModulePage>
       )}
       <IncidentDetailDrawer incidentId={viewingIncidentId} onClose={() => setViewingIncidentId(null)} />
       <IncidentCreateDrawer open={creating} onClose={() => setCreating(false)} />

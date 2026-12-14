@@ -79,7 +79,7 @@ async function mockListBackends(page: Page) {
       ],
     }),
   );
-  await page.route('**/api/v1/alerts/incidents', (route) =>
+  await page.route('**/api/v1/incidents', (route) =>
     route.fulfill({ json: [{ id: 'inc-1', rule_id: 'rule-1', status: 'open' }] }),
   );
   await page.route('**/api/v1/scheduled_pipelines', (route) =>

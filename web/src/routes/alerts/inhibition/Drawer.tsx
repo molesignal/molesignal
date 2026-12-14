@@ -256,14 +256,14 @@ export function InhibitRuleDrawer({
                       <li key={pair.targetIncidentId} className="min-w-0 truncate">
                         <Link
                           className="text-tx-0 underline-offset-2 hover:underline"
-                          to={`/alerts/incidents/${pair.targetIncidentId}`}
+                          to={`/incidents/detail/${pair.targetIncidentId}`}
                         >
                           {pair.targetSummary}
                         </Link>{' '}
                         {t('inhibitions.preview.held_by')}{' '}
                         <Link
                           className="text-tx-0 underline-offset-2 hover:underline"
-                          to={`/alerts/incidents/${pair.sourceIncidentId}`}
+                          to={`/incidents/detail/${pair.sourceIncidentId}`}
                         >
                           {pair.sourceSummary}
                         </Link>

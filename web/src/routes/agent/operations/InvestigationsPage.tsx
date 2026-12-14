@@ -91,7 +91,7 @@ export function InvestigationsPage() {
                     <TableCell className="whitespace-nowrap text-xs">
                       {incident ? (
                         <Link
-                          to={`/alerts/incidents/${encodeURIComponent(incident)}`}
+                          to={`/incidents/detail/${encodeURIComponent(incident)}`}
                           className="inline-flex items-center gap-1 text-indigo hover:underline"
                         >
                           <Siren className="h-3.5 w-3.5" />

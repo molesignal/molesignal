@@ -138,7 +138,7 @@ test.describe('Mole Agent usage and budget', () => {
   test('a root cause analysis asked for now can be rated not helpful with a reason', async ({
     page,
   }) => {
-    await page.goto('/alerts/incidents/inc-2291');
+    await page.goto('/incidents/detail/inc-2291');
     await page.getByTestId('incident-rca-generate').click();
     await expect(page.getByText('The edge proxy rollout at 09:04', { exact: false })).toBeVisible();
 
@@ -153,7 +153,7 @@ test.describe('Mole Agent usage and budget', () => {
 
   test('a root cause analysis is not generated past a blocking budget', async ({ page }) => {
     await setBudget(page, 40_000, 'Stop calling the model');
-    await page.goto('/alerts/incidents/inc-2291');
+    await page.goto('/incidents/detail/inc-2291');
     await page.getByTestId('incident-rca-generate').click();
 
     await expect(

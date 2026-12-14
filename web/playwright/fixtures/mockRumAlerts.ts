@@ -327,7 +327,7 @@ export async function installRumAlertCenter(page: Page, center: RumAlertCenter =
     return found && route.request().method() === 'GET' ? route.fulfill({ json: found }) : route.fallback();
   });
 
-  await page.route(/\/api\/v1\/alerts\/incidents(\?.*)?$/, (route) => {
+  await page.route(/\/api\/v1\/incidents(\?.*)?$/, (route) => {
     const active = new URL(route.request().url()).searchParams.get('scope') === 'active';
 
     return route.fulfill({
@@ -338,7 +338,7 @@ export async function installRumAlertCenter(page: Page, center: RumAlertCenter =
     });
   });
 
-  await page.route(/\/api\/v1\/alerts\/incidents\/[^/?]+$/, (route) => {
+  await page.route(/\/api\/v1\/incidents\/[^/?]+$/, (route) => {
     const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/').pop() ?? '');
     const found = center.incidents.find((incident) => incident.id === id);
 

@@ -152,7 +152,7 @@ function RequestDetail({ request }: { request: IntakeRequest }) {
           {alert.reason && <span className="text-tx-2">{alert.reason}</span>}
           {alert.incidentId && (
             <Link
-              to={`/alerts/incidents/${encodeURIComponent(alert.incidentId)}`}
+              to={`/incidents/detail/${encodeURIComponent(alert.incidentId)}`}
               className="text-indigo-soft underline-offset-4 outline-none hover:underline focus-visible:underline"
             >
               {t('alert_sources.requests.open_incident')}

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { urgencyNote, useImportance } from '@/shell/incident/Importance';
 import { externalSourceOf, manualCreatorOf, syntheticCheckOf } from '@/shell/incident/origin';
+import { RoomLinks } from '@/shell/incident/RoomLinks';
 import type { Incident } from '@/types/alerting';
 import { SeverityRail } from '@/viz/SeverityRail';
 
@@ -33,6 +34,7 @@ export function IncidentSummaryCell({
     <div className="flex min-w-0 items-stretch gap-[12px]">
       <SeverityRail severity={incident.severity} className="w-[3px] shrink-0 rounded-full" />
       <div className="min-w-0 py-1">
+        <div className="flex min-w-0 items-center gap-1.5">
         {onOpen ? (
           <button
             type="button"
@@ -45,6 +47,8 @@ export function IncidentSummaryCell({
         ) : (
           <div className="truncate font-strong text-tx-0">{incident.summary}</div>
         )}
+        <RoomLinks warRoom={incident.warRoom} meetingUrl={incident.meetingUrl} />
+        </div>
         <div className="mt-0.5 flex min-w-0 items-center gap-[6px] truncate text-xs text-tx-2">
           <span className="truncate">
             {[

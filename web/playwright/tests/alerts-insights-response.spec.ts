@@ -7,7 +7,7 @@ import { expect, mountMockRoutes, test } from '../fixtures/mockBackend';
 
 test('the insights say how soon people responded, compared with the window before', async ({ page, mockServer }) => {
   await mountMockRoutes(page, mockServer.port);
-  await page.goto('/alerts/insights');
+  await page.goto('/incidents/insights');
 
   const response = page.locator('[data-insights-response]');
   await expect(response.getByRole('heading', { name: 'Response', exact: true })).toBeVisible();
@@ -38,12 +38,12 @@ test('each person’s on-call load counts their shifts and the pages that came a
   await mountMockRoutes(page, mockServer.port);
 
   let asked: URL | null = null;
-  await page.route(/\/api\/v1\/alerts\/insights\/oncall-load/, async (route) => {
+  await page.route(/\/api\/v1\/incidents\/insights\/oncall-load/, async (route) => {
     asked = new URL(route.request().url());
     await route.fallback();
   });
 
-  await page.goto('/alerts/insights');
+  await page.goto('/incidents/insights');
 
   const load = page.locator('[data-insights-oncall-load]');
   await expect(load).toContainText('night is 22:00 to 8:00 in the timezone of their schedule');
@@ -59,12 +59,12 @@ test('a schedule shows the load of its own members', async ({ page, mockServer }
   await mountMockRoutes(page, mockServer.port);
 
   let scheduleId: string | null = null;
-  await page.route(/\/api\/v1\/alerts\/insights\/oncall-load/, async (route) => {
+  await page.route(/\/api\/v1\/incidents\/insights\/oncall-load/, async (route) => {
     scheduleId = new URL(route.request().url()).searchParams.get('scheduleId');
     await route.fallback();
   });
 
-  await page.goto('/alerts/schedules/sch-payments');
+  await page.goto('/oncall/schedules/sch-payments');
   await expect(page.getByText('Member load (last 30 days)')).toBeVisible();
   await expect(page.locator('[data-oncall-load] [data-load-row="u2"]')).toContainText('Kenji Watanabe');
   expect(scheduleId).toBe('sch-payments');

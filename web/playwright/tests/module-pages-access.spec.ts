@@ -4,13 +4,31 @@ import { expect, mountMockRoutes, test } from '../fixtures/mockBackend';
 // tab that could only say "no permission".
 const MODULES = [
   {
-    name: 'Alerts',
-    permissions: ['schedules.read'],
-    enters: '/alerts',
-    opens: /\/alerts\/schedules$/,
+    name: 'Incidents',
+    permissions: ['incidents.ticket_connectors.read'],
+    enters: '/incidents',
+    opens: /\/incidents\/tickets$/,
     tabs: '[data-testid="alerts-subnav"]',
-    offered: ['On-call schedules'],
-    absent: ['Incidents', 'Rules', 'Routing'],
+    offered: ['Ticket connectors'],
+    absent: ['Incidents', 'Postmortems', 'Remediation'],
+  },
+  {
+    name: 'Alerts',
+    permissions: ['alerts.routing.read'],
+    enters: '/alerts',
+    opens: /\/alerts\/routing$/,
+    tabs: '[data-testid="alerts-subnav"]',
+    offered: ['Routing'],
+    absent: ['Rules', 'Sources', 'Noise reduction'],
+  },
+  {
+    name: 'On-call',
+    permissions: ['oncall.schedules.read'],
+    enters: '/oncall',
+    opens: /\/oncall\/schedules$/,
+    tabs: '[data-testid="alerts-subnav"]',
+    offered: ['Schedules'],
+    absent: ['Escalations'],
   },
   {
     name: 'Synthetics',
@@ -61,7 +79,7 @@ for (const module of MODULES) {
 }
 
 test('a page without the permission still says so at its own address', async ({ page, mockServer }) => {
-  await mountMockRoutes(page, mockServer.port, { capabilityPermissions: ['schedules.read'] });
+  await mountMockRoutes(page, mockServer.port, { capabilityPermissions: ['oncall.schedules.read'] });
 
   await page.goto('/alerts/routing');
 
@@ -72,12 +90,17 @@ test('a page without the permission still says so at its own address', async ({ 
 test('a role holding every permission is offered every tab', async ({ page, mockServer }) => {
   await mountMockRoutes(page, mockServer.port);
 
-  await page.goto('/alerts');
+  for (const [enters, opens, offered] of [
+    ['/incidents', /\/incidents\/list$/, ['Incidents', 'Issues', 'Postmortems', 'Changes', 'Insights', 'Major incidents', 'Remediation', 'Ticket connectors']],
+    ['/alerts', /\/alerts\/rules$/, ['Rules', 'Discovery', 'Sources', 'Noise reduction', 'Routing']],
+    ['/oncall', /\/oncall\/schedules$/, ['Schedules', 'Escalations']],
+  ] as const) {
+    await page.goto(enters);
+    await expect(page).toHaveURL(opens);
+    const tabs = page.getByTestId('alerts-subnav');
 
-  await expect(page).toHaveURL(/\/alerts\/incidents$/);
-  const tabs = page.getByTestId('alerts-subnav');
-
-  for (const tab of ['Insights', 'Incidents', 'Rules', 'Routing', 'On-call schedules', 'Tickets', 'Groups']) {
-    await expect(tabs.getByRole('link', { name: tab, exact: true })).toBeVisible();
+    for (const tab of offered) {
+      await expect(tabs.getByRole('link', { name: tab, exact: true })).toBeVisible();
+    }
   }
 });

@@ -47,7 +47,7 @@ async function createRule(page: Page): Promise<void> {
 
 test('an incident shows its rule guide with the queries opened over its time range', async ({ page, mockServer }) => {
   await mountMockRoutes(page, mockServer.port);
-  await page.goto('/alerts/incidents/inc-2291');
+  await page.goto('/incidents/detail/inc-2291');
 
   const guide = page.locator('[data-incident-guide]');
   await expect(guide).toContainText('Check which routes return the 5xx.');
@@ -74,7 +74,7 @@ test('an incident shows its rule guide with the queries opened over its time ran
 
 test('an incident of a rule without a guide shows none', async ({ page, mockServer }) => {
   await mountMockRoutes(page, mockServer.port);
-  await page.goto('/alerts/incidents/inc-2292');
+  await page.goto('/incidents/detail/inc-2292');
 
   await expect(page.locator('[data-incident-section]').first()).toBeVisible();
   await expect(page.locator('[data-incident-guide]')).toHaveCount(0);

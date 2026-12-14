@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query';
-import { Settings2 } from 'lucide-react';
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -7,15 +6,12 @@ import { Link } from 'react-router-dom';
 import * as postmortemsApi from '@/api/postmortems';
 import type { PostmortemSummary } from '@/api/postmortems';
 import { formatMicrosActive } from '@/lib/time';
-import { useActionAccess } from '@/product/actionAccess';
 import type { ProductStateProps } from '@/product/states';
-import { ChromeButton } from '@/shell/chrome';
 import { PostmortemDrawer } from '@/shell/incident/PostmortemDrawer';
 import { cn } from '@/shell/lib/cn';
 import { useUsers } from '@/shell/useUsers';
 
-import { AlertsPage } from '../Frame';
-import { ResponseSettingsDrawer } from './ResponseSettingsDrawer';
+import { ModulePage } from '../Frame';
 
 const STATUS_INK: Record<PostmortemSummary['status'], string> = {
   draft: 'text-tx-2',
@@ -23,13 +19,11 @@ const STATUS_INK: Record<PostmortemSummary['status'], string> = {
   published: 'text-green',
 };
 
-/** Internal postmortems, their status and the action items still open or late; and how major incidents are run. */
+/** Internal postmortems, their status and the action items still open or late. */
 export function AlertsPostmortems() {
   const { t } = useTranslation('alerts');
   const { nameOf } = useUsers();
-  const manageAccess = useActionAccess({ permission: 'alerts.response.manage' });
   const [opened, setOpened] = React.useState<PostmortemSummary | null>(null);
-  const [settingsOpen, setSettingsOpen] = React.useState(false);
   const postmortems = useQuery({ queryKey: ['postmortems'], queryFn: postmortemsApi.list });
   const state: ProductStateProps | null = postmortems.isLoading
     ? { variant: 'loading' }
@@ -39,13 +33,7 @@ export function AlertsPostmortems() {
 
   return (
     <>
-      <AlertsPage
-        action={
-          <ChromeButton disabled={manageAccess.disabled} disabledReason={manageAccess.reason} onClick={() => setSettingsOpen(true)}>
-            <Settings2 className="h-4 w-4" />
-            {t('major.settings.open')}
-          </ChromeButton>
-        }
+      <ModulePage
         state={state}
         contentSurface={false}
       >
@@ -68,7 +56,7 @@ export function AlertsPostmortems() {
                     {item.title}
                   </button>
                   <Link
-                    to={`/alerts/incidents/${encodeURIComponent(item.incidentId)}`}
+                    to={`/incidents/detail/${encodeURIComponent(item.incidentId)}`}
                     className="mt-0.5 block truncate text-xs text-tx-2 underline-offset-2 hover:underline"
                   >
                     {item.incidentSummary || item.incidentId}
@@ -89,11 +77,10 @@ export function AlertsPostmortems() {
             ))}
           </ul>
         )}
-      </AlertsPage>
+      </ModulePage>
       {opened && (
         <PostmortemDrawer open incidentId={opened.incidentId} incidentSummary={opened.incidentSummary} onClose={() => setOpened(null)} />
       )}
-      <ResponseSettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </>
   );
 }

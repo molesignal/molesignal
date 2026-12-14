@@ -95,7 +95,7 @@ export function ShellRoot() {
     { keys: 'mod+[', description: t('keyboard:bindings.stack_back'),    category: t('keyboard:categories.investigation'), handler: () => stack.back() },
     { keys: 'mod+]', description: t('keyboard:bindings.stack_forward'), category: t('keyboard:categories.investigation'), handler: () => stack.forwardOne() },
     { keys: 'mod+alt+s', description: t('keyboard:bindings.goto_apm_services'), category: t('keyboard:categories.navigation'), handler: () => nav('/apm/services') },
-    { keys: 'mod+alt+a', description: t('keyboard:bindings.goto_incidents'),    category: t('keyboard:categories.navigation'), handler: () => nav('/alerts/incidents') },
+    { keys: 'mod+alt+a', description: t('keyboard:bindings.goto_incidents'),    category: t('keyboard:categories.navigation'), handler: () => nav('/incidents/list') },
     { keys: 'mod+alt+d', description: t('keyboard:bindings.goto_dashboards'),   category: t('keyboard:categories.navigation'), handler: () => nav('/dashboards') },
     { keys: 'mod+alt+t', description: t('keyboard:bindings.goto_investigate_trace'), category: t('keyboard:categories.navigation'), handler: () => nav('/investigate?preset=trace') },
     { keys: 'mod+alt+l', description: t('keyboard:bindings.goto_investigate_log'),   category: t('keyboard:categories.navigation'), handler: () => nav('/investigate?preset=log') },

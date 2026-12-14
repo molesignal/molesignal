@@ -683,10 +683,10 @@ export async function installApmRoutes(page: Page, options: { runtimeMetrics?: b
       json: [{ id: 'user-1', email: 'ada@example.com', displayName: 'Ada Lovelace', isRoot: false, disabled: false, roles: [], teamNames: ['Payments'], loginMethod: 'password', createdAt: 0 }],
     }),
   );
-  await page.route(/\/api\/v1\/schedules(?:\?.*)?$/, (route) =>
+  await page.route(/\/api\/v1\/oncall\/schedules(?:\?.*)?$/, (route) =>
     route.fulfill({ json: [{ id: 'sched-1', orgId: 'default', name: 'Payments on call', description: '', teamId: 'team-pay', timezone: 'UTC', enabled: true, rotations: [], overrides: [], createdAt: 0 }] }),
   );
-  await page.route(/\/api\/v1\/schedules\/sched-1\/on-call(?:\?.*)?$/, (route) => route.fulfill({ json: { userId: 'user-1' } }));
+  await page.route(/\/api\/v1\/oncall\/schedules\/sched-1\/on-call(?:\?.*)?$/, (route) => route.fulfill({ json: { userId: 'user-1' } }));
   await page.route(/\/api\/v1\/agent\/knowledge\/files(?:\?.*)?$/, (route) => {
     // The organization's base holds the service's runbook; the team's holds nothing of it.
     const org = new URL(route.request().url()).searchParams.get('scope') === 'org';
@@ -711,7 +711,7 @@ export async function installApmRoutes(page: Page, options: { runtimeMetrics?: b
     savedRules.splice(0, savedRules.length, ...savedRules.filter((rule) => rule.id !== id));
     return route.fulfill({ body: 'deleted' });
   });
-  await page.route(/\/api\/v1\/alerts\/incidents(?:\?.*)?$/, (route) =>
+  await page.route(/\/api\/v1\/incidents(?:\?.*)?$/, (route) =>
     route.fulfill({
       json: [
         {

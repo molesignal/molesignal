@@ -21,7 +21,7 @@ import {
 } from '@/shell/ui/dialog';
 import { toast } from '@/shell/ui/sonner';
 
-import { AlertsPage } from '../Frame';
+import { ModulePage } from '../Frame';
 import { RemediationActionDrawer } from './ActionDrawer';
 import { ACTIONS_KEY, CLUSTERS_KEY, targetSummary } from './model';
 import { PreapprovalCell, PreapprovalSwitch } from './PreapprovalPanel';
@@ -31,7 +31,7 @@ export function AlertsRemediation() {
   const { t } = useTranslation('alerts');
   const { t: tc } = useTranslation('common');
   const queryClient = useQueryClient();
-  const manageAccess = useActionAccess({ permission: 'alerts.remediation.manage' });
+  const manageAccess = useActionAccess({ permission: 'incidents.remediation.manage' });
   const [drawer, setDrawer] = React.useState<{ open: boolean; editing: RemediationAction | null }>({ open: false, editing: null });
   const [clusterDialog, setClusterDialog] = React.useState<{ open: boolean; editing: KubernetesCluster | null }>({
     open: false,
@@ -66,7 +66,7 @@ export function AlertsRemediation() {
 
   return (
     <>
-      <AlertsPage
+      <ModulePage
         action={
           <ChromeButton
             variant="primary"
@@ -174,7 +174,7 @@ export function AlertsRemediation() {
             )}
           </section>
         </div>
-      </AlertsPage>
+      </ModulePage>
       <RemediationActionDrawer
         open={drawer.open}
         editing={drawer.editing}

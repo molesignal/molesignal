@@ -249,10 +249,10 @@ test('incidents name the team routing gave them, and the reader sees their teams
       ],
     }),
   );
-  await page.route(/\/api\/v1\/alerts\/incidents(\?.*)?$/, (route) => route.fulfill({ json: [platform, payments] }));
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-pay$/, (route) => route.fulfill({ json: payments }));
+  await page.route(/\/api\/v1\/incidents(\?.*)?$/, (route) => route.fulfill({ json: [platform, payments] }));
+  await page.route(/\/api\/v1\/incidents\/inc-pay$/, (route) => route.fulfill({ json: payments }));
 
-  await page.goto('/alerts/incidents');
+  await page.goto('/incidents/list');
   const rows = page.locator('tbody tr');
   await expect(rows).toHaveCount(2);
   await expect(rows.first().locator('[data-incident-team-name]')).toHaveText('Platform');
@@ -263,7 +263,7 @@ test('incidents name the team routing gave them, and the reader sees their teams
   await expect(rows.first()).toContainText('Checkout p95 above 800 ms');
 
   // The incident's own page says which team has it and why.
-  await page.goto('/alerts/incidents/inc-pay');
+  await page.goto('/incidents/detail/inc-pay');
   const team = page.locator('[data-incident-team]');
   await expect(team).toContainText('Payments');
   await expect(team).toContainText('Matched rule “Payments in production”');

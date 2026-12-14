@@ -14,7 +14,7 @@ import { StatusWord, type StatusTone } from '@/shell/StatusWord';
 import { toast } from '@/shell/ui/sonner';
 import type { InhibitRule } from '@/types/alerting';
 
-import { AlertsPage } from '../Frame';
+import { ModulePage } from '../Frame';
 import { alertFlatTableClassName } from '../Surfaces';
 import { INHIBIT_RULES_KEY, InhibitRuleDrawer } from './Drawer';
 import { type RuleStanding, ruleStanding } from './model';
@@ -91,7 +91,7 @@ export function AlertsInhibitions() {
   return (
     <>
       {/* An empty list carries the action itself; the header does not offer it a second time. */}
-      <AlertsPage action={state?.variant === 'empty' ? undefined : newRule} state={state}>
+      <ModulePage action={state?.variant === 'empty' ? undefined : newRule} state={state}>
         <DataTable
           className={alertFlatTableClassName}
           rows={rows}
@@ -194,7 +194,7 @@ export function AlertsInhibitions() {
             },
           ]}
         />
-      </AlertsPage>
+      </ModulePage>
       <InhibitRuleDrawer
         open={creating || editing !== null}
         editing={editing}

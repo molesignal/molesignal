@@ -29,7 +29,7 @@ test('the changes page lists every change of the range, the latest first, each k
     });
   });
 
-  await page.goto('/alerts/changes');
+  await page.goto('/incidents/changes');
 
   const rows = page.locator('tbody tr');
   await expect(rows).toHaveCount(3);

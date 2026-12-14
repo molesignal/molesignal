@@ -15,7 +15,7 @@ import { cn } from '@/shell/lib/cn';
 import { toast } from '@/shell/ui/sonner';
 import { formatRelativeMicros } from '@/time/relative';
 
-import { AlertsPage } from '../Frame';
+import { ModulePage } from '../Frame';
 import { alertFlatTableClassName } from '../Surfaces';
 import { ALERT_SOURCES_KEY, SourceDrawer } from './Drawer';
 import { usePolicyName } from './policyName';
@@ -88,7 +88,7 @@ export function AlertsSources() {
   return (
     <>
       {/* An empty list carries the action itself; the header does not offer it a second time. */}
-      <AlertsPage action={state?.variant === 'empty' ? undefined : newSource} state={state}>
+      <ModulePage action={state?.variant === 'empty' ? undefined : newSource} state={state}>
         <DataTable
           className={alertFlatTableClassName}
           rows={rows}
@@ -164,7 +164,7 @@ export function AlertsSources() {
             },
           ]}
         />
-      </AlertsPage>
+      </ModulePage>
       <SourceDrawer open={creating} editing={null} onClose={() => setCreating(false)} onCreated={created} />
       <ConfirmDialog
         open={removing !== null}

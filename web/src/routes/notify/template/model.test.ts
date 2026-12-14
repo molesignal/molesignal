@@ -105,7 +105,7 @@ describe('notify template model', () => {
         DEFAULT_NOTIFY_TEMPLATE_PREVIEW,
       ),
     ).toBe(
-      'https://molesignal.example.com/alerts/incidents/incident-preview The API answers fewer than 99% of requests.',
+      'https://molesignal.example.com/incidents/detail/incident-preview The API answers fewer than 99% of requests.',
     );
     expect(
       renderNotifyTemplate(

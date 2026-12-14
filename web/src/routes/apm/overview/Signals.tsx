@@ -48,7 +48,7 @@ export function ActiveAlertsCard() {
       title={t('landing.alerts')}
       testId="overview-alerts"
       actions={
-        <Link to="/alerts/incidents" className="font-sans text-xs font-strong text-tx-2 hover:text-tx-0 focus-visible:text-tx-0 focus-visible:outline-none">
+        <Link to="/incidents/list" className="font-sans text-xs font-strong text-tx-2 hover:text-tx-0 focus-visible:text-tx-0 focus-visible:outline-none">
           {t('actions.see_all')}
         </Link>
       }
@@ -65,7 +65,7 @@ export function ActiveAlertsCard() {
         listed.slice(0, ALERT_LIMIT).map(({ incident, service }) => (
           <Link
             key={incident.id}
-            to={`/alerts/incidents/${encodeURIComponent(incident.id)}`}
+            to={`/incidents/detail/${encodeURIComponent(incident.id)}`}
             data-apm-alert={incident.id}
             className={cn(LINK_ROW, 'grid-cols-[52px_minmax(0,1fr)_minmax(0,140px)_112px]')}
           >

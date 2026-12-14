@@ -55,7 +55,7 @@ test.describe('the bell', () => {
 
     const panel = page.getByTestId('notification-panel');
     const acknowledged = page.waitForRequest(
-      (request) => /\/alerts\/incidents\/inc-2292\/ack/.test(request.url()) && request.method() === 'POST',
+      (request) => /\/incidents\/inc-2292\/ack/.test(request.url()) && request.method() === 'POST',
     );
     await panel
       .locator('li', { hasText: 'Checkout p95 at 2.4 s' })
@@ -64,6 +64,6 @@ test.describe('the bell', () => {
     await acknowledged;
 
     await panel.getByText('Dashboard is logging 340 errors a minute').click();
-    await expect(page).toHaveURL(/\/alerts\/incidents\/inc-2293$/);
+    await expect(page).toHaveURL(/\/incidents\/detail\/inc-2293$/);
   });
 });

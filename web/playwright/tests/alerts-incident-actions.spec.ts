@@ -47,10 +47,10 @@ test('an incident is reassigned, escalated, snoozed, re-rated and merged from it
   await mountMockRoutes(page, mockServer.port);
 
   const sent: Record<string, unknown> = {};
-  await page.route(/\/api\/v1\/alerts\/incidents(\?.*)?$/, (route) => route.fulfill({ json: [CHECKOUT, DASHBOARD] }));
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-checkout$/, (route) => route.fulfill({ json: CHECKOUT }));
+  await page.route(/\/api\/v1\/incidents(\?.*)?$/, (route) => route.fulfill({ json: [CHECKOUT, DASHBOARD] }));
+  await page.route(/\/api\/v1\/incidents\/inc-checkout$/, (route) => route.fulfill({ json: CHECKOUT }));
   await page.route(
-    /\/api\/v1\/alerts\/incidents\/inc-checkout\/(reassign|escalate|snooze|severity|merge|notes)$/,
+    /\/api\/v1\/incidents\/inc-checkout\/(reassign|escalate|snooze|severity|merge|notes)$/,
     (route) => {
       const action = new URL(route.request().url()).pathname.split('/').pop()!;
       sent[action] = route.request().postDataJSON();
@@ -58,7 +58,7 @@ test('an incident is reassigned, escalated, snoozed, re-rated and merged from it
     },
   );
 
-  await page.goto('/alerts/incidents/inc-checkout');
+  await page.goto('/incidents/detail/inc-checkout');
   const more = page.getByTestId('incident-more-actions');
   await expect(more).toBeEnabled();
 
@@ -124,9 +124,9 @@ test('the timeline says what a pipeline changed or could not do, and that a poli
   mockServer,
 }) => {
   await mountMockRoutes(page, mockServer.port);
-  await page.route(/\/api\/v1\/alerts\/incidents(\?.*)?$/, (route) => route.fulfill({ json: [CHECKOUT] }));
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-checkout$/, (route) => route.fulfill({ json: CHECKOUT }));
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-checkout\/timeline$/, (route) =>
+  await page.route(/\/api\/v1\/incidents(\?.*)?$/, (route) => route.fulfill({ json: [CHECKOUT] }));
+  await page.route(/\/api\/v1\/incidents\/inc-checkout$/, (route) => route.fulfill({ json: CHECKOUT }));
+  await page.route(/\/api\/v1\/incidents\/inc-checkout\/timeline$/, (route) =>
     route.fulfill({
       json: {
         entries: [
@@ -184,7 +184,7 @@ test('the timeline says what a pipeline changed or could not do, and that a poli
     }),
   );
 
-  await page.goto('/alerts/incidents/inc-checkout');
+  await page.goto('/incidents/detail/inc-checkout');
 
   const traces = page.locator('[data-pipeline-trace]');
 
@@ -233,8 +233,8 @@ test('the timeline says what was done to an incident and takes a note', async ({
   ];
 
   let note: unknown = null;
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-checkout$/, (route) => route.fulfill({ json: handled }));
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-checkout\/timeline$/, (route) =>
+  await page.route(/\/api\/v1\/incidents\/inc-checkout$/, (route) => route.fulfill({ json: handled }));
+  await page.route(/\/api\/v1\/incidents\/inc-checkout\/timeline$/, (route) =>
     route.fulfill({
       json: {
         entries,
@@ -265,13 +265,13 @@ test('the timeline says what was done to an incident and takes a note', async ({
       },
     }),
   );
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-checkout\/notes$/, (route) => {
+  await page.route(/\/api\/v1\/incidents\/inc-checkout\/notes$/, (route) => {
     note = route.request().postDataJSON();
     entries.push(entry('tl-6', 'note', 7, 'u1', { text: 'Rolled back the edge proxy', via: 'web' }));
     return route.fulfill({ json: entries[entries.length - 1] });
   });
 
-  await page.goto('/alerts/incidents/inc-checkout');
+  await page.goto('/incidents/detail/inc-checkout');
 
   const timeline = page.locator('[data-incident-timeline]');
   const rows = timeline.locator('[data-timeline-row]');
@@ -304,14 +304,14 @@ test('several incidents are handled at once from the list', async ({ page, mockS
   await mountMockRoutes(page, mockServer.port);
 
   const requests: unknown[] = [];
-  await page.route(/\/api\/v1\/alerts\/incidents(\?.*)?$/, (route) => route.fulfill({ json: [CHECKOUT, DASHBOARD] }));
-  await page.route(/\/api\/v1\/alerts\/incidents\/bulk$/, (route) => {
+  await page.route(/\/api\/v1\/incidents(\?.*)?$/, (route) => route.fulfill({ json: [CHECKOUT, DASHBOARD] }));
+  await page.route(/\/api\/v1\/incidents\/bulk$/, (route) => {
     const body = route.request().postDataJSON() as { ids: string[] };
     requests.push(body);
     return route.fulfill({ json: { results: body.ids.map((id) => ({ id })) } });
   });
 
-  await page.goto('/alerts/incidents');
+  await page.goto('/incidents/list');
   await expect(page.locator('tbody tr')).toHaveCount(2);
   const bar = page.getByRole('toolbar', { name: 'Bulk actions' });
   await expect(bar).toBeHidden();
@@ -372,23 +372,23 @@ test('an incident is given a priority and a lower urgency from its menu, and the
   const sent: Record<string, unknown> = {};
   const rated = { ...CHECKOUT, priority: 'P1' };
   const quiet = { ...DASHBOARD, urgency: 'low' };
-  await page.route(/\/api\/v1\/alerts\/incidents(\?.*)?$/, (route) => route.fulfill({ json: [rated, quiet] }));
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-checkout$/, (route) => route.fulfill({ json: rated }));
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-checkout\/(priority|urgency)$/, (route) => {
+  await page.route(/\/api\/v1\/incidents(\?.*)?$/, (route) => route.fulfill({ json: [rated, quiet] }));
+  await page.route(/\/api\/v1\/incidents\/inc-checkout$/, (route) => route.fulfill({ json: rated }));
+  await page.route(/\/api\/v1\/incidents\/inc-checkout\/(priority|urgency)$/, (route) => {
     const action = new URL(route.request().url()).pathname.split('/').pop()!;
     sent[action] = route.request().postDataJSON();
     return route.fulfill({ json: rated });
   });
 
   // The list names the priority in its own column and says when an incident is low urgency.
-  await page.goto('/alerts/incidents');
+  await page.goto('/incidents/list');
   await expect(page.locator('tbody tr').filter({ hasText: CHECKOUT.summary }).locator('[data-priority="P1"]')).toBeVisible();
   await expect(page.locator('tbody tr').filter({ hasText: DASHBOARD.summary })).toContainText('Low urgency');
   await page.getByRole('combobox', { name: 'Filter by priority' }).click();
   await page.getByRole('option', { name: 'P1' }).click();
   await expect(page.locator('tbody tr')).toHaveCount(1);
 
-  await page.goto('/alerts/incidents/inc-checkout');
+  await page.goto('/incidents/detail/inc-checkout');
   const more = page.getByTestId('incident-more-actions');
   await more.click();
   await page.getByRole('menuitem', { name: 'Priority' }).click();
@@ -412,13 +412,13 @@ test('an escalation policy notifies again when an acknowledged incident stays un
   await mountMockRoutes(page, mockServer.port);
 
   let saved: Record<string, unknown> | null = null;
-  await page.route(/\/api\/v1\/alerts\/escalations\/esc-payments$/, (route) => {
+  await page.route(/\/api\/v1\/oncall\/escalations\/esc-payments$/, (route) => {
     if (route.request().method() !== 'PUT') return route.fallback();
     saved = route.request().postDataJSON() as Record<string, unknown>;
     return route.fulfill({ json: { id: 'esc-payments', orgId: 'acme-prod', ...saved } });
   });
 
-  await page.goto('/alerts/escalations');
+  await page.goto('/oncall/escalations');
   await page.getByRole('row', { name: /Payments/ }).getByRole('button', { name: 'Edit' }).click();
 
   const drawer = page.getByRole('dialog');
@@ -437,13 +437,13 @@ test('an escalation policy sets urgency by support hours and raises it when they
   await mountMockRoutes(page, mockServer.port);
 
   let saved: Record<string, unknown> | null = null;
-  await page.route(/\/api\/v1\/alerts\/escalations\/esc-payments$/, (route) => {
+  await page.route(/\/api\/v1\/oncall\/escalations\/esc-payments$/, (route) => {
     if (route.request().method() !== 'PUT') return route.fallback();
     saved = route.request().postDataJSON() as Record<string, unknown>;
     return route.fulfill({ json: { id: 'esc-payments', orgId: 'acme-prod', ...saved } });
   });
 
-  await page.goto('/alerts/escalations');
+  await page.goto('/oncall/escalations');
   await page.getByRole('row', { name: /Payments/ }).getByRole('button', { name: 'Edit' }).click();
 
   const drawer = page.getByRole('dialog');

@@ -15,11 +15,11 @@ import type { Incident } from '@/types/alerting';
 
 import { IncidentSection } from './Section';
 
-/** The tickets made for the incident in Jira, ServiceNow or Meegle, and making one. */
+/** The tickets made for the incident in Jira, ServiceNow, Meegle, GitHub, GitLab or Linear, and making one. */
 export function IncidentTickets({ incident, surface }: { incident: Incident; surface: boolean }) {
   const { t } = useTranslation('alerts');
   const queryClient = useQueryClient();
-  const createAccess = useActionAccess({ permission: 'alerts.incidents.tickets' });
+  const createAccess = useActionAccess({ permission: 'incidents.tickets.create' });
   const key = ['incident-tickets', incident.id];
   const tickets = useQuery({ queryKey: key, queryFn: () => ticketsApi.incidentTickets(incident.id), retry: false });
   const connectors = useQuery({ queryKey: ['ticket-connectors'], queryFn: ticketsApi.listConnectors, retry: false, staleTime: 60_000 });

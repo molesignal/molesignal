@@ -25,7 +25,7 @@ export function HolidayCalendars() {
   const { t } = useTranslation('settings-admin');
   const { t: tc } = useTranslation('common');
   const queryClient = useQueryClient();
-  const access = useActionAccess({ permission: 'alerts.calendars.manage' });
+  const access = useActionAccess({ permission: 'oncall.calendars.manage' });
   const [creating, setCreating] = React.useState(false);
   const [editing, setEditing] = React.useState<HolidayCalendar | null>(null);
   const [removing, setRemoving] = React.useState<HolidayCalendar | null>(null);

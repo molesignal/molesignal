@@ -48,7 +48,7 @@ export function IncidentSimilar({ incident, surface }: { incident: Incident; sur
                   {t(`history.severity.${item.severity}`)}
                 </span>
                 <Link
-                  to={`/alerts/incidents/${encodeURIComponent(item.id)}`}
+                  to={`/incidents/detail/${encodeURIComponent(item.id)}`}
                   className="min-w-0 truncate text-sm text-tx-0 underline-offset-2 hover:underline"
                 >
                   {item.summary}

@@ -106,7 +106,7 @@ export function PostmortemDrawer({
   const { t: tc } = useTranslation('common');
   const queryClient = useQueryClient();
   const { nameOf } = useUsers();
-  const access = useActionAccess({ permission: 'postmortems.manage' });
+  const access = useActionAccess({ permission: 'incidents.postmortems.manage' });
   const agentAccess = useActionAccess({ permission: 'agent.use' });
   const key = ['incident-postmortem', incidentId];
   const detail = useQuery({ queryKey: key, queryFn: () => postmortemsApi.forIncident(incidentId), enabled: open });

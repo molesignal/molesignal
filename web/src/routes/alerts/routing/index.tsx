@@ -12,7 +12,7 @@ import { ChromeButton } from '@/shell/chrome';
 import { ROUTING_RULES } from '@/shell/transfer/kinds';
 import { TransferMenu } from '@/shell/transfer/TransferMenu';
 
-import { AlertsPage } from '../Frame';
+import { ModulePage } from '../Frame';
 import { ROUTING_RULES_KEY, ROUTING_TEAMS_KEY } from './model';
 import { RoutingRuleDrawer } from './RuleDrawer';
 import { RoutingRules } from './Rules';
@@ -61,7 +61,7 @@ export function AlertsRouting() {
 
   return (
     <>
-      <AlertsPage
+      <ModulePage
         action={
           <>
             <TransferMenu kind={ROUTING_RULES} />
@@ -89,7 +89,7 @@ export function AlertsRouting() {
           <RoutingTeams teams={teams} policies={policies} />
           <TryRouting rules={rules} policies={policies} teams={teamChoices} />
         </div>
-      </AlertsPage>
+      </ModulePage>
       <RoutingRuleDrawer
         open={drawer.open}
         editing={drawer.editing}

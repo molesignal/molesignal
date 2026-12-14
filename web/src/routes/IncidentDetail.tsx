@@ -21,6 +21,7 @@ import { priorityLabel, urgencyNote, useImportance } from '@/shell/incident/Impo
 import { InvestigateWithAgent } from '@/shell/incident/InvestigateWithAgent';
 import { externalSourceOf, hasRule, manualCreatorOf, syntheticCheckOf } from '@/shell/incident/origin';
 import { refreshIncidents } from '@/shell/incident/refresh';
+import { RoomButtons } from '@/shell/incident/RoomLinks';
 import { IncidentSilenceDialog } from '@/shell/incident/SilenceDialog';
 import { STATUS_TONE } from '@/shell/incident/tones';
 import { queryStateFor } from '@/shell/query/State';
@@ -50,7 +51,7 @@ function isActive(incident: Incident): boolean {
 
 /**
  * One incident on a page of its own: the address an incident is shared and
- * bookmarked by (`/alerts/incidents/:id`), and where the command palette and
+ * bookmarked by (`/incidents/detail/:id`), and where the command palette and
  * a notification lead.
  *
  * It opens with how the incident stands — still firing and for how long, or
@@ -64,8 +65,8 @@ export function IncidentDetail() {
   const { id = '' } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const users = useUsers();
-  const acknowledgePermission = useActionAccess({ permission: 'alerts.incidents.acknowledge' });
-  const silencePermission = useActionAccess({ permission: 'alerts.incidents.silence' });
+  const acknowledgePermission = useActionAccess({ permission: 'incidents.acknowledge' });
+  const silencePermission = useActionAccess({ permission: 'incidents.silence' });
   const [silencing, setSilencing] = React.useState(false);
 
   const query = useQuery({
@@ -152,6 +153,7 @@ export function IncidentDetail() {
             <InvestigateWithAgent incident={incident} />
           ) : incident && active ? (
             <>
+              <RoomButtons incidentId={incident.id} />
               <InvestigateWithAgent incident={incident} />
               <IncidentActions
                 incident={incident}

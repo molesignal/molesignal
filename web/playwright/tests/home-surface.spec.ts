@@ -25,7 +25,7 @@ function incident(id: string, fields: Record<string, unknown>) {
 }
 
 async function mockIncidents(page: Page, incidents: unknown[]) {
-  await page.route(/\/api\/v1\/alerts\/incidents(\?.*)?$/, (route) =>
+  await page.route(/\/api\/v1\/incidents(\?.*)?$/, (route) =>
     route.request().method() === 'GET' ? route.fulfill({ json: incidents }) : route.fallback(),
   );
 }
@@ -104,7 +104,7 @@ test.describe('Home', () => {
     await expect(band.locator('[data-home-tile="services"]')).toContainText('of 4');
     await expect(band.locator('[data-home-tile="error_rate"] [data-home-tile-value]')).toHaveText('2.1%');
     await expect(band.locator('[data-home-tile="p95"] [data-home-tile-value]')).toHaveText('640 ms');
-    await expect(band.locator('[data-home-tile="incidents"]')).toHaveAttribute('href', '/alerts/incidents');
+    await expect(band.locator('[data-home-tile="incidents"]')).toHaveAttribute('href', '/incidents/list');
   });
 
   test('lists the services to look at first: the unhealthy ones, then the busiest', async ({ page }) => {
@@ -138,7 +138,7 @@ test.describe('Home', () => {
       incident('inc-done', { severity: 'critical', status: 'resolved', summary: 'Already over' }),
     ]);
     const acknowledged: string[] = [];
-    await page.route('**/api/v1/alerts/incidents/*/ack', (route) => {
+    await page.route('**/api/v1/incidents/*/ack', (route) => {
       acknowledged.push(new URL(route.request().url()).pathname);
       return route.fulfill({ status: 204 });
     });
@@ -153,7 +153,7 @@ test.describe('Home', () => {
     await expect(page.getByTestId('home-status-band').locator('[data-home-tile="incidents"]')).toContainText('2 unacknowledged');
 
     await rows.nth(1).getByRole('button', { name: 'Acknowledge' }).click();
-    await expect.poll(() => acknowledged).toEqual(['/api/v1/alerts/incidents/inc-error/ack']);
+    await expect.poll(() => acknowledged).toEqual(['/api/v1/incidents/inc-error/ack']);
   });
 
   test('says when nothing is going on', async ({ page }) => {
@@ -250,7 +250,7 @@ test.describe('Home for every member', () => {
   });
 
   test('lists incidents to a reader who cannot acknowledge them, without the button', async ({ page, mockServer }) => {
-    await mountMockRoutes(page, mockServer.port, { capabilityPermissions: ['alerts.incidents.read'] });
+    await mountMockRoutes(page, mockServer.port, { capabilityPermissions: ['incidents.read'] });
     await mockIncidents(page, [incident('inc-error', { summary: 'Checkout is slow' })]);
     await page.goto('/home');
 

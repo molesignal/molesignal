@@ -56,7 +56,7 @@ export function EscalationDrawer({
 }) {
   const { t } = useTranslation('alerts');
   const qc = useQueryClient();
-  const manageAccess = useActionAccess({ permission: 'alerts.escalations.manage' });
+  const manageAccess = useActionAccess({ permission: 'oncall.escalations.manage' });
   const [name, setName] = React.useState('');
   const [repeat, setRepeat] = React.useState(false);
   const [maxLoops, setMaxLoops] = React.useState(1);

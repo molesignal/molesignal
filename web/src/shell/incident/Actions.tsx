@@ -74,8 +74,8 @@ export function IncidentActions({
   const priorities = prioritiesOf(levels);
   const urgencies = urgenciesOf(levels);
   const queryClient = useQueryClient();
-  const access = useActionAccess({ permission: 'alerts.incidents.acknowledge' });
-  const silenceAccess = useActionAccess({ permission: 'alerts.incidents.silence' });
+  const access = useActionAccess({ permission: 'incidents.acknowledge' });
+  const silenceAccess = useActionAccess({ permission: 'incidents.silence' });
   const [dialog, setDialog] = React.useState<DialogKind | null>(null);
 
   const done = async (message: string) => {

@@ -79,7 +79,7 @@ export interface StatusUpdate {
   next: string;
 }
 
-const base = (incidentId: string) => `/alerts/incidents/${encodeURIComponent(incidentId)}`;
+const base = (incidentId: string) => `/incidents/${encodeURIComponent(incidentId)}`;
 
 export async function get(incidentId: string): Promise<{ response: IncidentResponse | null; tasks: IncidentTask[] }> {
   const { data } = await http.get<{ response: IncidentResponse | null; tasks: IncidentTask[] }>(`${base(incidentId)}/response`);
@@ -121,12 +121,12 @@ export async function statusUpdate(incidentId: string, update: StatusUpdate) {
 }
 
 export async function settings(): Promise<ResponseSettings> {
-  const { data } = await http.get<ResponseSettings>('/alerts/response/settings');
+  const { data } = await http.get<ResponseSettings>('/incidents/response/settings');
   return data;
 }
 
 /** Saves the settings; `secrets` are newly typed meeting secrets, and an empty one keeps the saved value. */
 export async function saveSettings(settings: ResponseSettings, secrets: Record<string, string> = {}): Promise<ResponseSettings> {
-  const { data } = await http.put<ResponseSettings>('/alerts/response/settings', { ...settings, secrets });
+  const { data } = await http.put<ResponseSettings>('/incidents/response/settings', { ...settings, secrets });
   return data;
 }

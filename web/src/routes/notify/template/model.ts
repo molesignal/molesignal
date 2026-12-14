@@ -33,7 +33,7 @@ export const DEFAULT_NOTIFY_TEMPLATE_PREVIEW: NotifyTemplatePreviewInput = {
     threshold: 500,
     evaluated_at: 1_785_283_200_000_000,
     started_at: 1_785_282_900_000_000,
-    incident_url: 'https://molesignal.example.com/alerts/incidents/incident-preview',
+    incident_url: 'https://molesignal.example.com/incidents/detail/incident-preview',
     service: 'api',
     environment: 'production',
     affected_services: ['api', 'checkout'],

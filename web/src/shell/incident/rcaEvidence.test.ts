@@ -9,7 +9,7 @@ const piece = (overrides: Partial<RcaEvidence>): RcaEvidence => ({ label: 'E1', 
 describe('rca evidence', () => {
   it('opens each piece where its link points', () => {
     expect(evidenceHref(piece({ kind: 'sample_trace', link: { traceId: 'abc' } }))).toBe('/traces/abc');
-    expect(evidenceHref(piece({ kind: 'similar_incident', link: { incidentId: 'inc-0' } }))).toBe('/alerts/incidents/inc-0');
+    expect(evidenceHref(piece({ kind: 'similar_incident', link: { incidentId: 'inc-0' } }))).toBe('/incidents/detail/inc-0');
     expect(evidenceHref(piece({ kind: 'new_error_group', service: 'checkout', link: { namespace: 'shop', environment: 'prod', fingerprint: 'fp-1' } }))).toBe(
       '/apm/errors?namespace=shop&environment=prod&error=fp-1',
     );

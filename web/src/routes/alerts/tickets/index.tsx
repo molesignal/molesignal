@@ -5,7 +5,15 @@ import { useTranslation } from 'react-i18next';
 
 import { ConfirmDialog } from '@/admin';
 import * as ticketsApi from '@/api/tickets';
-import type { JiraSettings, MeegleSettings, ServiceNowSettings, TicketConnector } from '@/api/tickets';
+import type {
+  GitHubSettings,
+  GitLabSettings,
+  JiraSettings,
+  LinearSettings,
+  MeegleSettings,
+  ServiceNowSettings,
+  TicketConnector,
+} from '@/api/tickets';
 import { toApiError } from '@/lib/http';
 import { useActionAccess } from '@/product/actionAccess';
 import type { ProductStateProps } from '@/product/states';
@@ -13,15 +21,15 @@ import { CopyableValue } from '@/routes/settings/_atoms';
 import { ChromeButton, IconButton } from '@/shell/chrome';
 import { toast } from '@/shell/ui/sonner';
 
-import { AlertsPage } from '../Frame';
+import { ModulePage } from '../Frame';
 import { CONNECTORS_KEY, TicketConnectorDrawer } from './ConnectorDrawer';
 
-/** Where incidents become tickets: connectors to Jira, ServiceNow and Meegle. */
+/** Where incidents become tickets: connectors to Jira, ServiceNow, Meegle, GitHub, GitLab and Linear. */
 export function AlertsTickets() {
   const { t } = useTranslation('alerts');
   const { t: tc } = useTranslation('common');
   const queryClient = useQueryClient();
-  const manageAccess = useActionAccess({ permission: 'alerts.tickets.manage' });
+  const manageAccess = useActionAccess({ permission: 'incidents.ticket_connectors.manage' });
   const [drawer, setDrawer] = React.useState<{ open: boolean; editing: TicketConnector | null }>({ open: false, editing: null });
   const [removing, setRemoving] = React.useState<TicketConnector | null>(null);
   const connectors = useQuery({ queryKey: CONNECTORS_KEY, queryFn: ticketsApi.listConnectors });
@@ -48,24 +56,37 @@ export function AlertsTickets() {
       ? { variant: 'error', error: connectors.error }
       : null;
 
+  // Where a connector's tickets go, in the words of its system.
   const summary = (connector: TicketConnector) => {
-    if (connector.system === 'jira') {
-      const jira = connector.settings as JiraSettings;
-      return `${jira.siteUrl} · ${jira.projectKey} · ${jira.issueType}`;
+    switch (connector.system) {
+      case 'jira': {
+        const jira = connector.settings as JiraSettings;
+        return `${jira.siteUrl} · ${jira.projectKey} · ${jira.issueType}`;
+      }
+      case 'servicenow': {
+        const servicenow = connector.settings as ServiceNowSettings;
+        return `${servicenow.instanceUrl} · ${servicenow.table}`;
+      }
+      case 'meegle': {
+        const meegle = connector.settings as MeegleSettings;
+        return `${t(`tickets.sites.${meegle.site}`)} · ${meegle.projectKey} · ${meegle.workItemTypeKey}`;
+      }
+      case 'github': {
+        const github = connector.settings as GitHubSettings;
+        return `${github.owner}/${github.repo}`;
+      }
+      case 'gitlab': {
+        const gitlab = connector.settings as GitLabSettings;
+        return `${gitlab.siteUrl} · ${gitlab.project}`;
+      }
+      case 'linear':
+        return (connector.settings as LinearSettings).teamKey;
     }
-
-    if (connector.system === 'servicenow') {
-      const servicenow = connector.settings as ServiceNowSettings;
-      return `${servicenow.instanceUrl} · ${servicenow.table}`;
-    }
-
-    const meegle = connector.settings as MeegleSettings;
-    return `${t(`tickets.sites.${meegle.site}`)} · ${meegle.projectKey} · ${meegle.workItemTypeKey}`;
   };
 
   return (
     <>
-      <AlertsPage
+      <ModulePage
         action={
           <ChromeButton
             variant="primary"
@@ -138,7 +159,7 @@ export function AlertsTickets() {
             ))}
           </ul>
         )}
-      </AlertsPage>
+      </ModulePage>
       <TicketConnectorDrawer open={drawer.open} editing={drawer.editing} onClose={() => setDrawer({ open: false, editing: null })} />
       <ConfirmDialog
         open={removing !== null}

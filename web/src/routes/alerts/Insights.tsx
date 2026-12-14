@@ -24,7 +24,7 @@ import {
 } from '@/shell/ui/select';
 import type { AlertRule, Incident, Severity } from '@/types/alerting';
 
-import { AlertsPage } from './Frame';
+import { ModulePage } from './Frame';
 import { formatDuration, formatPercent } from './insights/format';
 import { IncidentTimeline } from './insights/IncidentTimeline';
 import { OncallLoadSection } from './insights/OncallLoad';
@@ -114,7 +114,7 @@ export function AlertsInsights() {
           : null;
 
   return (
-    <AlertsPage
+    <ModulePage
       // What the page is looking at stands with the header's actions, as small as they are.
       action={
         <Select
@@ -149,7 +149,7 @@ export function AlertsInsights() {
           )}
         />
       )}
-    </AlertsPage>
+    </ModulePage>
   );
 }
 

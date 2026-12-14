@@ -60,7 +60,7 @@ async function overrideHomeData(
   await page.route('**/api/v1/dashboards', getJson(data.dashboards));
   await page.route('**/api/v1/alerts/rules', getJson(data.rules));
   await page.route('**/api/v1/scheduled_pipelines', getJson(data.pipelines ?? []));
-  if (data.schedules) await page.route('**/api/v1/schedules', getJson(data.schedules));
+  if (data.schedules) await page.route('**/api/v1/oncall/schedules', getJson(data.schedules));
   await page.route('**/api/v1/notify/connectors', getJson(data.connectors ?? []));
   await page.route('**/api/v1/agent/settings/model-providers', getJson(data.providers ?? []));
   await page.route('**/api/v1/onboarding/sample-data', getJson({ loaded: data.sampleLoaded ?? false }));
@@ -283,7 +283,7 @@ test.describe('Activation — sample data', () => {
   test('a reader who may not read the stream list is not offered it', async ({ page, mockServer }) => {
     await mountMockRoutes(page, mockServer.port, {
       role: 'Editor',
-      capabilityPermissions: ['streams.query', 'logs.write', 'schedules.read', 'schedules.create'],
+      capabilityPermissions: ['streams.query', 'logs.write', 'oncall.schedules.read', 'oncall.schedules.create'],
     });
     await overrideHomeData(page, NOTHING_SET_UP);
 
@@ -362,7 +362,7 @@ test.describe('Activation — the response steps follow real data', () => {
   });
 
   for (const [step, path] of [
-    ['Set up an on-call schedule', '/alerts/schedules'],
+    ['Set up an on-call schedule', '/oncall/schedules'],
     ['Add a notification channel', '/settings/notify/connectors'],
     ['Connect an AI model', '/agent/settings/models'],
   ] as const) {
@@ -382,10 +382,10 @@ test.describe('Activation — the response steps follow real data', () => {
 
 test.describe('Activation — what the reader may read and do', () => {
   const REFUSED = [
-    '/api/v1/schedules',
+    '/api/v1/oncall/schedules',
     '/api/v1/notify/connectors',
     '/api/v1/agent/settings/model-providers',
-    '/api/v1/alerts/escalations',
+    '/api/v1/oncall/escalations',
   ];
 
   test('a reader without the permissions is not asked about the steps nor sends their requests', async ({

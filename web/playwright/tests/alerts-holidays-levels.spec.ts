@@ -31,11 +31,11 @@ test('a policy at an added urgency level keeps it when the levels load after the
 }) => {
   await mountMockRoutes(page, mockServer.port);
 
-  await page.route(/\/api\/v1\/alerts\/importance$/, async (route) => {
+  await page.route(/\/api\/v1\/incidents\/importance$/, async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 800));
     return route.fulfill({ json: { levels: LEVELS, updatedBy: null, updatedAt: 1 } });
   });
-  await page.route(/\/api\/v1\/alerts\/escalations$/, (route) => {
+  await page.route(/\/api\/v1\/oncall\/escalations$/, (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     return route.fulfill({
       json: [
@@ -54,13 +54,13 @@ test('a policy at an added urgency level keeps it when the levels load after the
     });
   });
   let saved: Record<string, unknown> | null = null;
-  await page.route(/\/api\/v1\/alerts\/escalations\/esc-urgent$/, (route) => {
+  await page.route(/\/api\/v1\/oncall\/escalations\/esc-urgent$/, (route) => {
     if (route.request().method() !== 'PUT') return route.fallback();
     saved = route.request().postDataJSON() as Record<string, unknown>;
     return route.fulfill({ json: { id: 'esc-urgent', orgId: 'acme-prod', ...saved } });
   });
 
-  await page.goto('/alerts/escalations');
+  await page.goto('/oncall/escalations');
   await page.getByRole('row', { name: /Always urgent/ }).getByRole('button', { name: 'Edit' }).click();
   const drawer = page.getByRole('dialog');
   await expect(drawer.locator('[data-urgency-rule="always"]')).toBeVisible();
@@ -73,7 +73,7 @@ test('a policy at an added urgency level keeps it when the levels load after the
 test('a silence covers the days off of a holiday calendar', async ({ page, mockServer }) => {
   await mountMockRoutes(page, mockServer.port);
 
-  await page.route(/\/api\/v1\/alerts\/holiday-calendars$/, (route) => route.fulfill({ json: [CALENDAR] }));
+  await page.route(/\/api\/v1\/oncall\/holiday-calendars$/, (route) => route.fulfill({ json: [CALENDAR] }));
   let created: Record<string, unknown> | null = null;
   await page.route(/\/api\/v1\/alerts\/mutes$/, (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
@@ -81,7 +81,7 @@ test('a silence covers the days off of a holiday calendar', async ({ page, mockS
     return route.fulfill({ status: 201, json: { id: 'mute-holidays', orgId: 'acme-prod', active: false, ...created } });
   });
 
-  await page.goto('/alerts/silences');
+  await page.goto('/alerts/noise/silences');
   await page.getByRole('button', { name: 'New silence policy' }).click();
   const drawer = page.getByRole('dialog');
   await drawer.getByRole('textbox', { name: 'Name', exact: true }).fill('Quiet on public holidays');
@@ -132,7 +132,7 @@ const POLICY = {
 test('a notify policy sends on workdays only, holidays left out', async ({ page, mockServer }) => {
   await mountMockRoutes(page, mockServer.port);
 
-  await page.route(/\/api\/v1\/alerts\/holiday-calendars$/, (route) => route.fulfill({ json: [CALENDAR] }));
+  await page.route(/\/api\/v1\/oncall\/holiday-calendars$/, (route) => route.fulfill({ json: [CALENDAR] }));
   await page.route('**/api/v1/notify/policies', (route) => route.fulfill({ json: [POLICY] }));
   await page.route('**/api/v1/notify/policies/preview', (route) =>
     route.fulfill({ json: { policyId: 'own-1', matched: true, recipients: [] } }),

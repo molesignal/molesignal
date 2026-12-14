@@ -15,7 +15,7 @@ import { StatusWord, type StatusTone } from '@/shell/StatusWord';
 import { toast } from '@/shell/ui/sonner';
 import type { MuteRule } from '@/types/alerting';
 
-import { AlertsPage } from '../Frame';
+import { ModulePage } from '../Frame';
 import { alertFlatTableClassName } from '../Surfaces';
 import { SilenceDrawer } from './Drawer';
 import { type SilenceStanding, silenceStanding, windowSummary } from './window';
@@ -108,7 +108,7 @@ export function AlertsSilences() {
   return (
     <>
       {/* An empty list carries the action itself; the header does not offer it a second time. */}
-      <AlertsPage action={state?.variant === 'empty' ? undefined : newSilence} state={state}>
+      <ModulePage action={state?.variant === 'empty' ? undefined : newSilence} state={state}>
         {selectedRows.length > 0 && (
           <TableBulkBar count={selectedRows.length} onClear={clearSelection} data-testid="silence-bulk">
             <ChromeButton size="sm" disabled={removeSelected.isPending} onClick={() => setRemovingSelected(true)}>
@@ -201,7 +201,7 @@ export function AlertsSilences() {
             },
           ]}
         />
-      </AlertsPage>
+      </ModulePage>
       <SilenceDrawer
         open={creating || editing !== null}
         editing={editing}

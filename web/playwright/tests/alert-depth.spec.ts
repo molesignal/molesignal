@@ -24,7 +24,7 @@ test.describe('the incident timeline', () => {
   test('gives its phases and narrows by what happened', async ({ page, mockServer }) => {
     await mountMockRoutes(page, mockServer.port);
     const now = Date.parse('2026-05-23T10:00:00Z') * 1000;
-    await page.route('**/api/v1/alerts/incidents/*/timeline', (route) =>
+    await page.route('**/api/v1/incidents/*/timeline', (route) =>
       route.fulfill({
         json: {
           entries: [
@@ -37,7 +37,7 @@ test.describe('the incident timeline', () => {
       }),
     );
 
-    await page.goto('/alerts/incidents/inc-2291');
+    await page.goto('/incidents/detail/inc-2291');
 
     const phases = page.locator('[data-incident-phases]');
     await expect(phases).toContainText('Acknowledged after');
@@ -54,7 +54,7 @@ test.describe('the incident timeline', () => {
 test.describe('the on-call schedule', () => {
   test('shows two weeks hour by hour and says how it stands', async ({ page, mockServer }) => {
     await mountMockRoutes(page, mockServer.port);
-    await page.goto('/alerts/schedules');
+    await page.goto('/oncall/schedules');
     await page.getByRole('row', { name: /Platform on-call/ }).click();
 
     await expect(page.locator('[data-coverage-grid]')).toBeVisible();

@@ -99,10 +99,10 @@ test.describe('SRE pager to trace', () => {
     await page.route((url) => url.pathname === '/api/v1/alerts/rules', async (route) => {
       await route.fulfill({ json: [RULE] });
     });
-    await page.route((url) => url.pathname === '/api/v1/alerts/incidents', async (route) => {
+    await page.route((url) => url.pathname === '/api/v1/incidents', async (route) => {
       await route.fulfill({ json: [listIncident] });
     });
-    await page.route(`**/api/v1/alerts/incidents/${INCIDENT.id}`, async (route) => {
+    await page.route(`**/api/v1/incidents/${INCIDENT.id}`, async (route) => {
       // Full context returned on detail fetch.
       await route.fulfill({ json: INCIDENT });
     });
@@ -129,7 +129,7 @@ test.describe('SRE pager to trace', () => {
   });
 
   test('incident row → drawer → trace_id HoverCard → Traces', async ({ page }) => {
-    await page.goto('/alerts');
+    await page.goto('/incidents');
 
     // The tab lists what is firing; the row itself opens the incident.
     const incidentRow = page.getByRole('row', { name: new RegExp(INCIDENT.summary) });
@@ -168,12 +168,12 @@ test.describe('SRE pager to trace', () => {
 
   test('drawer ack mutates state and refetches', async ({ page }) => {
     let ackCalled = false;
-    await page.route(`**/api/v1/alerts/incidents/${INCIDENT.id}/ack`, async (route) => {
+    await page.route(`**/api/v1/incidents/${INCIDENT.id}/ack`, async (route) => {
       ackCalled = true;
       await route.fulfill({ status: 200, json: {} });
     });
 
-    await page.goto('/alerts');
+    await page.goto('/incidents');
     await page.getByRole('row', { name: new RegExp(INCIDENT.summary) }).click();
     await page.getByRole('dialog').waitFor();
 

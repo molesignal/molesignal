@@ -184,7 +184,7 @@ export function SystemContext({
           icon={Bell}
           label={t('workspace.active_alerts')}
           value={incidents.isPending ? '…' : incidents.isError ? '—' : incidentRows.length}
-          to="/alerts/incidents"
+          to="/incidents/list"
           attention={incidentRows.length > 0}
         />
         <ContextLink
@@ -193,8 +193,8 @@ export function SystemContext({
           value={schedules.isPending ? '…' : schedules.isError ? '—' : onCallName}
           to={
             onCall
-              ? `/alerts/schedules/${encodeURIComponent(onCall.scheduleId)}`
-              : '/alerts/schedules'
+              ? `/oncall/schedules/${encodeURIComponent(onCall.scheduleId)}`
+              : '/oncall/schedules'
           }
         />
       </div>

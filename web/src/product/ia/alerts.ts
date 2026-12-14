@@ -1,4 +1,4 @@
-import { Bell, BellPlus } from 'lucide-react';
+import { Bell, BellPlus, CalendarClock, Siren } from 'lucide-react';
 
 import type {
   ProductBreadcrumbItem,
@@ -7,7 +7,22 @@ import type {
 
 type RouteInput = ProductRouteMeta;
 
+/**
+ * The reliability modules that came out of Alerts: Alerts finds and quiets what fires, Incidents is
+ * what someone handles (incidents and issues, their review, and how they are run), On-call is who
+ * answers.
+ */
 export const ALERT_PRODUCT_ROUTES = [
+  route({
+    id: 'incidents',
+    path: '/incidents',
+    labelKey: 'incidents',
+    group: 'reliability',
+    icon: Siren,
+    owner: 'incidents',
+    emptyStateStrategy: 'query-first',
+    nav: true,
+  }),
   route({
     id: 'alerts',
     path: '/alerts',
@@ -19,13 +34,34 @@ export const ALERT_PRODUCT_ROUTES = [
     nav: true,
   }),
   route({
-    id: 'alert.incidents',
-    path: '/alerts/incidents',
-    labelKey: 'breadcrumbs.alert_incidents',
+    id: 'oncall',
+    path: '/oncall',
+    labelKey: 'oncall',
     group: 'reliability',
-    icon: Bell,
-    owner: 'alerts',
+    icon: CalendarClock,
+    owner: 'oncall',
+    emptyStateStrategy: 'create-first',
+    nav: true,
+  }),
+  route({
+    id: 'incident.list',
+    path: '/incidents/list',
+    labelKey: 'breadcrumbs.incident_list',
+    group: 'reliability',
+    icon: Siren,
+    owner: 'incidents',
     emptyStateStrategy: 'query-first',
+  }),
+  route({
+    id: 'incident.detail',
+    path: '/incidents/detail/:id',
+    labelKey: 'breadcrumbs.incident_detail',
+    group: 'reliability',
+    icon: Siren,
+    owner: 'incidents',
+    emptyStateStrategy: 'query-first',
+    breadcrumbs: [crumb('incidents', '/incidents/list'), crumb('breadcrumbs.incident_detail')],
+    backTo: '/incidents/list',
   }),
   route({
     id: 'alert.rules',
@@ -45,7 +81,7 @@ export const ALERT_PRODUCT_ROUTES = [
     owner: 'alerts',
     emptyStateStrategy: 'create-first',
     breadcrumbs: [
-      crumb('alerts', '/alerts/incidents'),
+      crumb('alerts', '/alerts'),
       crumb('breadcrumbs.alert_rules', '/alerts/rules'),
       crumb('breadcrumbs.alert_rule_new'),
     ],
@@ -60,35 +96,24 @@ export const ALERT_PRODUCT_ROUTES = [
     owner: 'alerts',
     emptyStateStrategy: 'create-first',
     breadcrumbs: [
-      crumb('alerts', '/alerts/incidents'),
+      crumb('alerts', '/alerts'),
       crumb('breadcrumbs.alert_rules', '/alerts/rules'),
       crumb('breadcrumbs.alert_rule_edit'),
     ],
     backTo: '/alerts/rules',
   }),
   route({
-    id: 'incident.detail',
-    path: '/alerts/incidents/:id',
-    labelKey: 'breadcrumbs.incident_detail',
+    id: 'oncall.schedule.detail',
+    path: '/oncall/schedules/:id',
+    labelKey: 'breadcrumbs.oncall_schedule_detail',
     group: 'reliability',
-    icon: Bell,
-    owner: 'alerts',
-    emptyStateStrategy: 'query-first',
-    breadcrumbs: [crumb('alerts', '/alerts/incidents'), crumb('breadcrumbs.incident_detail')],
-    backTo: '/alerts/incidents',
-  }),
-  route({
-    id: 'alert.schedule.detail',
-    path: '/alerts/schedules/:id',
-    labelKey: 'breadcrumbs.alert_schedule_detail',
-    group: 'reliability',
-    icon: Bell,
-    owner: 'alerts',
+    icon: CalendarClock,
+    owner: 'oncall',
     emptyStateStrategy: 'query-first',
     breadcrumbs: [
-      crumb('alerts', '/alerts/incidents'),
-      crumb('breadcrumbs.alert_schedules', '/alerts/schedules'),
-      crumb('breadcrumbs.alert_schedule_detail'),
+      crumb('oncall', '/oncall'),
+      crumb('breadcrumbs.oncall_schedules', '/oncall/schedules'),
+      crumb('breadcrumbs.oncall_schedule_detail'),
     ],
   }),
   route({
@@ -115,7 +140,7 @@ export const ALERT_PRODUCT_ROUTES = [
   }),
   route({
     id: 'semantic.groups',
-    path: '/alerts/semantic-groups',
+    path: '/alerts/noise/groups',
     labelKey: 'breadcrumbs.semantic_groups',
     group: 'reliability',
     icon: Bell,
@@ -124,7 +149,7 @@ export const ALERT_PRODUCT_ROUTES = [
   }),
   route({
     id: 'import.semantic.groups',
-    path: '/alerts/import-semantic-groups',
+    path: '/alerts/noise/groups/import',
     labelKey: 'breadcrumbs.semantic_groups',
     group: 'reliability',
     icon: Bell,

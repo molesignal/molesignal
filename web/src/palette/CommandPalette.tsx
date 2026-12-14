@@ -83,7 +83,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const incidents = useQuery({
     queryKey: ['alerts', 'incidents', 'active'],
     queryFn: () => incidentsApi.list(),
-    enabled: open && canAccessProductPath('/alerts/incidents', access),
+    enabled: open && canAccessProductPath('/incidents/list', access),
     refetchInterval: 30_000,
   });
 
@@ -183,7 +183,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
       icon: GaugeCircle,
       severity: incident.severity,
       acknowledgeId: incident.id,
-      run: ({ navigate }) => navigate(`/alerts/incidents/${encodeURIComponent(incident.id)}`),
+      run: ({ navigate }) => navigate(`/incidents/detail/${encodeURIComponent(incident.id)}`),
     }));
 
   // Asked once per opening: what is chosen now shows up the next time.

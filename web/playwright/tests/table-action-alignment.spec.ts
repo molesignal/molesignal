@@ -6,7 +6,7 @@ const ROUTES = [
   { path: '/alerts/rules', alignment: 'right' },
   { path: '/settings/notify/connectors', alignment: 'right' },
   { path: '/settings/notify/templates', alignment: 'right' },
-  { path: '/alerts/escalations', alignment: 'right' },
+  { path: '/oncall/escalations', alignment: 'right' },
   { path: '/iam/users', alignment: 'center' },
 ] as const;
 
@@ -151,11 +151,11 @@ test.describe('table action column alignment', () => {
           route.fulfill({ json: [NOTIFY_TEMPLATE] }),
         );
       }
-      if (path === '/alerts/escalations') {
-        await page.route('**/api/v1/alerts/escalations', (route) =>
+      if (path === '/oncall/escalations') {
+        await page.route('**/api/v1/oncall/escalations', (route) =>
           route.fulfill({ json: [ESCALATION_POLICY] }),
         );
-        await page.route('**/api/v1/schedules', (route) =>
+        await page.route('**/api/v1/oncall/schedules', (route) =>
           route.fulfill({ json: [] }),
         );
       }
@@ -183,7 +183,7 @@ test.describe('table action column alignment', () => {
 
       if (
         path === '/settings/notify/connectors' ||
-        path === '/alerts/escalations'
+        path === '/oncall/escalations'
       ) {
         await expect(
           actionCell.getByRole('button', { name: 'Edit', exact: true }),
@@ -219,7 +219,7 @@ test.describe('table action column alignment', () => {
 
       if (
         path === '/settings/notify/connectors' ||
-        path === '/alerts/escalations'
+        path === '/oncall/escalations'
       ) {
         await actionCell
           .getByRole('button', { name: 'Edit', exact: true })

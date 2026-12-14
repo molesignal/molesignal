@@ -35,16 +35,16 @@ test('an incident is opened by hand for a team and lands on its page', async ({ 
     priority: 'P1',
     urgency: 'high',
   };
-  await page.route(/\/api\/v1\/alerts\/incidents(\?.*)?$/, (route) => {
+  await page.route(/\/api\/v1\/incidents(\?.*)?$/, (route) => {
     if (route.request().method() === 'POST') {
       sent = route.request().postDataJSON() as Record<string, unknown>;
       return route.fulfill({ json: created });
     }
     return route.fallback();
   });
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-hand$/, (route) => route.fulfill({ json: created }));
+  await page.route(/\/api\/v1\/incidents\/inc-hand$/, (route) => route.fulfill({ json: created }));
 
-  await page.goto('/alerts/incidents');
+  await page.goto('/incidents/list');
   await page.getByTestId('incident-create').click();
 
   const drawer = page.getByRole('dialog', { name: 'New incident' });
@@ -74,6 +74,6 @@ test('an incident is opened by hand for a team and lands on its page', async ({ 
     labels: { env: 'prod' },
     declareMajor: false,
   });
-  await expect(page).toHaveURL(/\/alerts\/incidents\/inc-hand$/);
+  await expect(page).toHaveURL(/\/incidents\/detail\/inc-hand$/);
   await expect(page.locator('[data-incident-created-by]')).toBeVisible();
 });

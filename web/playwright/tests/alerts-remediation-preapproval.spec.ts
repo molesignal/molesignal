@@ -56,27 +56,27 @@ test('an organization turns pre-approval on and pre-approves an action', async (
   let action: typeof restart = { ...restart };
   let overview: Record<string, unknown> = { enabled: false, actions: {} };
 
-  await page.route(/\/api\/v1\/alerts\/remediation\/actions$/, (route) =>
+  await page.route(/\/api\/v1\/incidents\/remediation\/actions$/, (route) =>
     route.request().method() === 'GET' ? route.fulfill({ json: { actions: [action] } }) : route.fallback(),
   );
   await page.route(/\/api\/v1\/notify\/connectors$/, (route) =>
     route.request().method() === 'GET' ? route.fulfill({ json: [feishu] }) : route.fallback(),
   );
-  await page.route(/\/api\/v1\/alerts\/remediation\/preapproval$/, (route) =>
+  await page.route(/\/api\/v1\/incidents\/remediation\/preapproval$/, (route) =>
     route.request().method() === 'GET' ? route.fulfill({ json: overview }) : route.fallback(),
   );
-  const switched = await capture(page, /\/api\/v1\/alerts\/remediation\/preapproval$/, (body) => {
+  const switched = await capture(page, /\/api\/v1\/incidents\/remediation\/preapproval$/, (body) => {
     overview = { ...overview, enabled: body.enabled };
     return { enabled: body.enabled };
   });
-  const set = await capture(page, /\/api\/v1\/alerts\/remediation\/actions\/act-restart\/preapproval$/, (body) => {
+  const set = await capture(page, /\/api\/v1\/incidents\/remediation\/actions\/act-restart\/preapproval$/, (body) => {
     const preapproval = { ...body, approvers: [{ userId: 'test-user', at: NOW }], setBy: 'test-user', setAt: NOW };
     action = { ...action, preapproval };
     overview = { ...overview, actions: { 'act-restart': { used: 0, state: 'active' } } };
     return { preapproval };
   });
 
-  await page.goto('/alerts/remediation');
+  await page.goto('/incidents/remediation');
   const section = page.locator('[data-remediation-preapproval]');
   const toggle = section.getByRole('switch', { name: 'Let pre-approved actions run without waiting' });
   await expect(toggle).not.toBeChecked();
@@ -126,15 +126,15 @@ test('an L3 pre-approval waits for a second person to confirm it', async ({ page
     actions: { 'act-restart': { used: 0, state: 'awaiting_approver' } },
   };
 
-  await page.route(/\/api\/v1\/alerts\/remediation\/actions$/, (route) =>
+  await page.route(/\/api\/v1\/incidents\/remediation\/actions$/, (route) =>
     route.request().method() === 'GET' ? route.fulfill({ json: { actions: [action] } }) : route.fallback(),
   );
-  await page.route(/\/api\/v1\/alerts\/remediation\/preapproval$/, (route) =>
+  await page.route(/\/api\/v1\/incidents\/remediation\/preapproval$/, (route) =>
     route.request().method() === 'GET' ? route.fulfill({ json: overview }) : route.fallback(),
   );
   const confirmed = await capture(
     page,
-    /\/api\/v1\/alerts\/remediation\/actions\/act-restart\/preapproval\/confirm$/,
+    /\/api\/v1\/incidents\/remediation\/actions\/act-restart\/preapproval\/confirm$/,
     () => {
       const both = { ...preapproval, approvers: [...preapproval.approvers, { userId: 'test-user', at: NOW }] };
       action = { ...action, preapproval: both };
@@ -143,7 +143,7 @@ test('an L3 pre-approval waits for a second person to confirm it', async ({ page
     },
   );
 
-  await page.goto('/alerts/remediation');
+  await page.goto('/incidents/remediation');
   const row = page.locator('[data-remediation-action="act-restart"]');
   await expect(row.locator('[data-preapproval-state="awaiting_approver"]')).toContainText(
     'waits for a second person',
@@ -177,15 +177,15 @@ test('a request a pre-approval covers runs at once', async ({ page, mockServer }
   };
   let runs: unknown[] = [];
 
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-2292\/remediations$/, (route) =>
+  await page.route(/\/api\/v1\/incidents\/inc-2292\/remediations$/, (route) =>
     route.request().method() === 'GET' ? route.fulfill({ json: { actions: [restart], runs } }) : route.fallback(),
   );
-  const requested = await capture(page, /\/api\/v1\/alerts\/incidents\/inc-2292\/remediations$/, () => {
+  const requested = await capture(page, /\/api\/v1\/incidents\/inc-2292\/remediations$/, () => {
     runs = [ran];
     return { run: ran, approval: { id: 'appr-1', requiredApprovals: 1 }, preapproved: true };
   });
 
-  await page.goto('/alerts/incidents/inc-2292');
+  await page.goto('/incidents/detail/inc-2292');
   const section = page.locator('[data-incident-remediation]');
   await section.locator('[data-remediation-action="act-restart"]').getByRole('button', { name: 'Run' }).click();
   const dialog = page.getByRole('dialog', { name: 'Run “Restart checkout pods”' });

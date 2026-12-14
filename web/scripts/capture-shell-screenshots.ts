@@ -44,7 +44,7 @@ async function mockActiveOrg(page: Page) {
   await page.route('**/api/v1/alerts/rules', (route) =>
     route.fulfill({ json: [{ id: 'rule-1', name: 'High errors', enabled: true }] }),
   );
-  await page.route('**/api/v1/alerts/incidents', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/incidents', (route) => route.fulfill({ json: [] }));
   await page.route('**/api/v1/scheduled_pipelines', (route) =>
     route.fulfill({ json: [{ id: 'pipe-1', name: 'Daily rollup', source_stream: 'logs-prod', target_stream: 'logs-rollup' }] }),
   );

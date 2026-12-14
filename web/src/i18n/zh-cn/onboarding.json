@@ -177,6 +177,14 @@
       "unavailable": "无法加载值班信息",
       "gap": "{{schedule}} 此刻无人值班。",
       "arrange": "立即安排"
+    },
+    "assigned": {
+      "title": "分给我的",
+      "incident": "事件",
+      "action": "复盘改进项",
+      "due": "{{value}} 到期",
+      "all_issues": "问题",
+      "none": "没有分给你的事项。"
     }
   },
   "datasource": {

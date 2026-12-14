@@ -62,7 +62,7 @@ export function ConversationTurnView({
   /** Goes on from an answer in a new chat holding everything up to it. */
   onFork: (messageId: string) => void;
 }) {
-  const rcaAccess = useActionAccess({ permission: 'alerts.incidents.rca' });
+  const rcaAccess = useActionAccess({ permission: 'incidents.rca' });
   const [writingRca, setWritingRca] = React.useState(false);
   const [answerIndex, setAnswerIndex] = React.useState(
     Math.max(0, turn.answers.length - 1),

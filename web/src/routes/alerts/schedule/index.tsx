@@ -80,7 +80,7 @@ import {
   formatScheduleTime,
   relativeDuration,
 } from './Ui';
-import { AlertsPage } from '../Frame';
+import { ModulePage } from '../Frame';
 
 interface ScheduleListRow {
   schedule: Schedule;
@@ -101,7 +101,7 @@ export function AlertsSchedules() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const users = useUsers();
-  const manageAccess = useActionAccess({ permission: 'schedules.create' });
+  const manageAccess = useActionAccess({ permission: 'oncall.schedules.create' });
   const currentUserId = useAuthStore(
     (state) => state.ctx?.userId ?? '',
   );
@@ -289,7 +289,7 @@ export function AlertsSchedules() {
     onSuccess: (schedule) => {
       toast.success(t('schedules.toast_copied'));
       void queryClient.invalidateQueries({ queryKey: ['schedules'] });
-      navigate(`/alerts/schedules/${schedule.id}`);
+      navigate(`/oncall/schedules/${schedule.id}`);
     },
     onError: (error) => toast.error(toApiError(error).message),
   });
@@ -358,7 +358,7 @@ export function AlertsSchedules() {
 
   return (
     <>
-      <AlertsPage
+      <ModulePage
         action={
           <>
             <TransferMenu kind={SCHEDULES} />
@@ -590,7 +590,7 @@ export function AlertsSchedules() {
                 rows={pagedRows}
                 rowKey={(row) => row.schedule.id}
                 onRowClick={(row) =>
-                  navigate(`/alerts/schedules/${row.schedule.id}`)
+                  navigate(`/oncall/schedules/${row.schedule.id}`)
                 }
                 emptyLabel={
                   <TableNoMatch
@@ -751,13 +751,13 @@ export function AlertsSchedules() {
                         manageAccess={manageAccess}
                         onView={() =>
                           navigate(
-                            `/alerts/schedules/${row.schedule.id}`,
+                            `/oncall/schedules/${row.schedule.id}`,
                           )
                         }
                         onEdit={() => setEditing(row.schedule)}
                         onOverride={() =>
                           navigate(
-                            `/alerts/schedules/${row.schedule.id}?addOverride=1`,
+                            `/oncall/schedules/${row.schedule.id}?addOverride=1`,
                           )
                         }
                         onToggle={() =>
@@ -805,7 +805,7 @@ export function AlertsSchedules() {
             </div>
           </div>
         )}
-      </AlertsPage>
+      </ModulePage>
 
       <MySwapsDialog
         open={swapsOpen}

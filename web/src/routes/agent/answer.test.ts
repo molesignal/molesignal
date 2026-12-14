@@ -60,7 +60,7 @@ describe('evidenceHref', () => {
   });
 
   it('honors an explicit route/href', () => {
-    expect(evidenceHref({ route: '/alerts/incidents/1' })).toBe('/alerts/incidents/1');
+    expect(evidenceHref({ route: '/incidents/detail/1' })).toBe('/incidents/detail/1');
   });
 
   it('returns null for non-navigable evidence (archive object key)', () => {

@@ -61,8 +61,8 @@ test.describe('a list the server could not give', () => {
 
   test('Home does not call failed alerts zero, nor missing schedules unconfigured', async ({ page, mockServer }) => {
     await mountMockRoutes(page, mockServer.port);
-    await page.route('**/api/v1/alerts/incidents**', (route) => route.fulfill(FAILURE));
-    await page.route('**/api/v1/schedules', (route) => route.fulfill(FAILURE));
+    await page.route('**/api/v1/incidents**', (route) => route.fulfill(FAILURE));
+    await page.route('**/api/v1/oncall/schedules', (route) => route.fulfill(FAILURE));
 
     await page.goto('/home');
 
@@ -91,7 +91,7 @@ test.describe('a list on its way', () => {
 test.describe('a draft', () => {
   test('in a drawer is not lost to Escape', async ({ page, mockServer }) => {
     await mountMockRoutes(page, mockServer.port);
-    await page.goto('/alerts/silences');
+    await page.goto('/alerts/noise/silences');
 
     await page.getByRole('button', { name: /New silence/ }).click();
     const name = page.getByRole('dialog').getByLabel('Name');
@@ -133,7 +133,7 @@ test.describe('a draft', () => {
 test.describe('a destructive confirmation', () => {
   test('is readable in the light theme and speaks the page’s language', async ({ page, mockServer }) => {
     await mountMockRoutes(page, mockServer.port, { theme: 'light', preferences: { language: 'zh-cn' } });
-    await page.goto('/alerts/silences');
+    await page.goto('/alerts/noise/silences');
 
     await page.getByRole('button', { name: /删除静默|EU database upgrade/ }).first().click();
 

@@ -62,37 +62,44 @@
     "all": "All rules"
   },
   "subnav": {
-    "label": "Alerts views",
     "incidents": "Incidents",
     "rules": "Rules",
     "sources": "Sources",
     "status_pages": "Status pages",
-    "history": "History",
     "insights": "Insights",
     "groups": "Groups",
     "escalations": "Escalations",
-    "schedules": "On-call schedules",
+    "schedules": "Schedules",
     "inhibitions": "Inhibition",
     "silences": "Silence policies",
     "routing": "Routing",
     "remediation": "Remediation",
-    "tickets": "Tickets",
+    "tickets": "Ticket connectors",
     "postmortems": "Postmortems",
     "discovery": "Discovery",
-    "group_respond": "Respond",
     "group_detect": "Detect",
     "group_noise": "Reduce noise",
     "group_notify": "Notify",
-    "group_follow_up": "Follow up",
-    "search_placeholder": "Search alert pages…",
-    "search_aria": "Search the pages of Alerts",
+    "search_placeholder": "Search pages…",
+    "search_aria": "Search the pages of this module",
     "no_results": "No page matches",
     "collapse_group": "Collapse {{group}}",
     "expand_group": "Expand {{group}}",
-    "open_navigation": "Open the alerts navigation",
-    "collapse_navigation": "Collapse the alerts navigation",
-    "expand_navigation": "Expand the alerts navigation",
-    "changes": "Changes"
+    "open_navigation": "Open the module navigation",
+    "collapse_navigation": "Collapse the module navigation",
+    "expand_navigation": "Expand the module navigation",
+    "changes": "Changes",
+    "issues": "Issues",
+    "noise": "Noise reduction",
+    "major": "Major incidents",
+    "views": {
+      "active": "Active",
+      "all": "All"
+    },
+    "group_handle": "Handle",
+    "group_review": "Review",
+    "group_configure": "Settings",
+    "group_oncall": "On-call"
   },
   "history": {
     "error_title": "Cannot load alert history",
@@ -2601,7 +2608,7 @@
   },
   "tickets": {
     "new_connector": "New ticket connector",
-    "empty": "No ticket connectors yet. Once Jira, ServiceNow or Meegle is connected, tickets are made on an incident or by rule.",
+    "empty": "No ticket connectors yet. Once Jira, ServiceNow, Meegle, GitHub, GitLab or Linear is connected, tickets are made on an incident or by rule.",
     "auto_on": "Automatic tickets",
     "auto_off": "Manual tickets",
     "test": "Test connection",
@@ -2621,7 +2628,10 @@
     "systems": {
       "jira": "Jira",
       "meegle": "Meegle",
-      "servicenow": "ServiceNow"
+      "servicenow": "ServiceNow",
+      "github": "GitHub",
+      "gitlab": "GitLab",
+      "linear": "Linear"
     },
     "drawer": {
       "new_title": "New ticket connector",
@@ -2702,7 +2712,35 @@
       "resolve_state_hint": "The value of the state field; 6 (Resolved) by default.",
       "close_code": "Resolution code",
       "close_code_hint": "The choices of close_code differ per instance; empty writes none.",
-      "done_states_hint_servicenow": "Values of the state field, comma separated; 6, 7 and 8 (Resolved, Closed, Canceled) by default."
+      "done_states_hint_servicenow": "Values of the state field, comma separated; 6, 7 and 8 (Resolved, Closed, Canceled) by default.",
+      "github": "GitHub Issues",
+      "api_url": "API address",
+      "api_url_hint": "https://api.github.com for github.com; https://<host>/api/v3 for GitHub Enterprise Server.",
+      "owner": "Owner",
+      "repo": "Repository",
+      "access_token": "Access token",
+      "github_token_hint": "A fine-grained token with read and write access to the repository's issues.",
+      "labels_hint_created": "Comma separated; labels the repository lacks are created.",
+      "priorities_hint_labels": "Label names. The incident's priority is looked up first, its severity when it has none or it is not filled in; empty adds none.",
+      "assignees": "Assignees",
+      "assignees_hint": "User names, comma separated.",
+      "gitlab": "GitLab Issues",
+      "gitlab_site_hint": "https://gitlab.com, or your own instance.",
+      "project": "Project",
+      "project_hint": "Its full path, like group/project, or its ID.",
+      "gitlab_token_hint": "A personal or project access token with the api scope.",
+      "gitlab_issue_type": "Work item type",
+      "gitlab_incident": "Incident",
+      "gitlab_incident_hint": "GitLab's incident, with its own timeline.",
+      "gitlab_issue": "Issue",
+      "linear": "Linear",
+      "team_key": "Team key",
+      "team_key_hint": "The prefix of issue numbers, like OPS.",
+      "linear_api_key_hint": "A personal API key, made under Security & access in Linear.",
+      "labels_hint_linear": "Comma separated; labels the team and workspace lack are skipped.",
+      "priorities_hint_linear": "1 Urgent, 2 High, 3 Medium, 4 Low. The incident's priority is looked up first, its severity when it has none or it is not filled in; empty sets none.",
+      "resolve_state_linear": "State when resolved",
+      "resolve_state_linear_hint": "A state's name; empty takes the team's first completed state."
     },
     "incident": {
       "none": "No tickets yet.",
@@ -2805,7 +2843,17 @@
       "auto_priority_hint": "Once set, incidents without a priority are never declared automatically.",
       "any_priority": "Any priority",
       "at_least_priority": "{{priority}} or higher"
-    }
+    },
+    "page": {
+      "none": "Not set",
+      "edit": "Edit settings",
+      "tasks_one": "{{count}} task",
+      "tasks_other": "{{count}} tasks",
+      "auto_on": "On",
+      "auto_off": "Off"
+    },
+    "open_war_room": "Open war room",
+    "join_meeting": "Join meeting"
   },
   "postmortems": {
     "empty": "No postmortems yet. Start one with “Write postmortem” on an incident.",
@@ -3106,7 +3154,7 @@
       "shift_based_not_fetched": "The file only names this shift-based schedule and has none of its content, so it is left out. Run the migration script again, or fetch it with GET /v3/schedules/{id}.",
       "schedule_unreadable": "The schedule cannot be read: {{detail}}",
       "timezone_unknown": "The timezone \"{{timezone}}\" is not an IANA name.",
-      "layers_missing": "The file has no layers for this schedule. Fetch it with GET /schedules/{id}.",
+      "layers_missing": "The file has no layers for this schedule. Fetch it with GET /oncall/schedules/{id}.",
       "rotations_missing": "The file has no rotations for this schedule. Fetch it with GET /v2/schedules/{id}.",
       "events_missing": "The file has no rotations and events for this schedule. Fetch it with GET /v3/schedules/{id}.",
       "time_invalid": "{{rotation}}: \"{{value}}\" is not a time.",
@@ -3127,7 +3175,7 @@
       "rotation_type_unsupported": "{{rotation}}: the rotation type {{value}} is not known.",
       "rotation_length_invalid": "{{rotation}}: the rotation length {{value}} cannot be used.",
       "restriction_unsupported": "{{rotation}}: the time restriction {{value}} cannot be written as weekly ranges.",
-      "rendered_in_other_zone": "{{rotation}}: the response was rendered in another timezone ({{value}}), so its restrictions cannot be read in the schedule's. Fetch it with GET /schedules/{id} and no time_zone.",
+      "rendered_in_other_zone": "{{rotation}}: the response was rendered in another timezone ({{value}}), so its restrictions cannot be read in the schedule's. Fetch it with GET /oncall/schedules/{id} and no time_zone.",
       "starts_before_handoff": "{{rotation}}: the layer starts before its rotation does, and who is on call until then is not known.",
       "rendered_mismatch": "Differs from the source from {{at}} to {{until}}: the source has {{expected}}, this import would have {{actual}}.",
       "rendered_mismatch_more_one": "And {{count}} more stretch.",
@@ -3216,5 +3264,62 @@
       "open": "Open"
     },
     "open": "Open {{change}}"
+  },
+  "issues": {
+    "collapse": "Hide tickets",
+    "expand": "Show tickets",
+    "kinds": {
+      "all": "All sources",
+      "apm_error": "APM error",
+      "rum_error": "RUM error",
+      "log_inspection": "Log inspection"
+    },
+    "levels": {
+      "normal": "Normal",
+      "attention": "Needs attention",
+      "abnormal": "Abnormal",
+      "unknown": "Not judged"
+    },
+    "last_seen": "last seen {{value}}",
+    "unassigned": "Unassigned",
+    "unassign": "Hand back",
+    "assign_me": "Take it",
+    "status": {
+      "unresolved": "Unresolved",
+      "open": "Open",
+      "investigating": "Investigating",
+      "regressed": "Regressed",
+      "resolved": "Resolved",
+      "ignored": "Ignored",
+      "all": "Any status"
+    },
+    "status_label": "Status",
+    "open_incident": "Open an incident from this issue",
+    "holders": {
+      "me": "Assigned to me",
+      "none": "Unassigned",
+      "anyone": "Anyone"
+    },
+    "holder_label": "Assignee",
+    "kind_label": "Source",
+    "empty": "No issues seen in the last 7 days match.",
+    "empty_mine": "Nothing is assigned to you."
+  },
+  "modules": {
+    "incidents": {
+      "title": "Incidents",
+      "subtitle": "What someone is handling or should follow up on, how it went, and how major incidents are run.",
+      "nav": "Incidents pages"
+    },
+    "alerts": {
+      "title": "Alerts",
+      "subtitle": "What finds incidents, what keeps the noise down, and where they are routed.",
+      "nav": "Alerts pages"
+    },
+    "oncall": {
+      "title": "On-call",
+      "subtitle": "Who answers, when, and who is next when they do not.",
+      "nav": "On-call pages"
+    }
   }
 }

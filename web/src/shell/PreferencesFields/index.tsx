@@ -128,7 +128,7 @@ export function PreferencesFields({
     homeOption('/metrics', t('preferences.values.home_metrics')),
     homeOption('/traces', t('preferences.values.home_traces')),
     homeOption(
-      '/alerts/incidents',
+      '/incidents/list',
       t('preferences.values.home_alerts'),
     ),
     homeOption(

@@ -4,7 +4,7 @@ import { suggestRoutes } from './suggestRoutes';
 
 const routes = [
   { path: '/alerts/rules' },
-  { path: '/alerts/silences' },
+  { path: '/alerts/noise/silences' },
   { path: '/settings/notify/connectors' },
   { path: '/settings/general' },
   { path: '/pipelines/connectors' },
@@ -18,7 +18,7 @@ describe('suggestRoutes', () => {
   });
 
   it('allows a typo', () => {
-    expect(paths(suggestRoutes('/alerts/silence', routes))[0]).toBe('/alerts/silences');
+    expect(paths(suggestRoutes('/alerts/silence', routes))[0]).toBe('/alerts/noise/silences');
     expect(paths(suggestRoutes('/setings/genral', routes))).toEqual(['/settings/general']);
   });
 

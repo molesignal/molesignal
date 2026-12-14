@@ -16,7 +16,9 @@ describe('product navigation', () => {
 
   it('keeps the reliability loop and AI operations in dedicated groups', () => {
     expect(getProductNavItems('reliability').map((item) => item.id)).toEqual([
+      'incidents',
       'alerts',
+      'oncall',
       'synthetics',
       'status.pages',
     ]);

@@ -62,10 +62,10 @@ async function holdMemberList(page: Page) {
 
 async function servePolicy(page: Page) {
   const saved: Array<Record<string, unknown>> = [];
-  await page.route(/\/api\/v1\/alerts\/escalations$/, (route) =>
+  await page.route(/\/api\/v1\/oncall\/escalations$/, (route) =>
     route.request().method() === 'GET' ? route.fulfill({ json: [POLICY] }) : route.fallback(),
   );
-  await page.route(/\/api\/v1\/alerts\/escalations\/esc-weekday$/, (route) => {
+  await page.route(/\/api\/v1\/oncall\/escalations\/esc-weekday$/, (route) => {
     if (route.request().method() !== 'PUT') return route.fallback();
     const body = route.request().postDataJSON() as Record<string, unknown>;
     saved.push(body);
@@ -86,7 +86,7 @@ const serveNamesOnly = (page: Page) =>
   );
 
 const serveIncident = (page: Page, createdBy: string, assignees: string[]) =>
-  page.route(/\/api\/v1\/alerts\/incidents\/inc-hand$/, (route) =>
+  page.route(/\/api\/v1\/incidents\/inc-hand$/, (route) =>
     route.fulfill({ json: incident(createdBy, assignees) }),
   );
 
@@ -97,7 +97,7 @@ test('a policy opened before the member list arrives keeps its person', async ({
   const release = await holdMemberList(page);
   const saved = await servePolicy(page);
 
-  await page.goto('/alerts/escalations');
+  await page.goto('/oncall/escalations');
   const row = page.getByRole('row', { name: /Weekday on-call/ });
   await expect(row).toContainText('…');
   await expect(row).not.toContainText('u1');
@@ -120,7 +120,7 @@ test('a policy saved before the member list arrives keeps its person', async ({ 
   await holdMemberList(page);
   const saved = await servePolicy(page);
 
-  await page.goto('/alerts/escalations');
+  await page.goto('/oncall/escalations');
   await page.getByRole('row', { name: /Weekday on-call/ }).getByRole('button', { name: 'Edit' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Save policy' }).click();
 
@@ -131,7 +131,7 @@ test('someone is picked from the member list in a step', async ({ page, mockServ
   await mountMockRoutes(page, mockServer.port);
   const saved = await servePolicy(page);
 
-  await page.goto('/alerts/escalations');
+  await page.goto('/oncall/escalations');
   await page.getByRole('row', { name: /Weekday on-call/ }).getByRole('button', { name: 'Edit' }).click();
 
   const drawer = page.getByRole('dialog');
@@ -149,7 +149,7 @@ test('a policy that names someone outside the member list says so and keeps them
   const saved = await servePolicy(page);
   await page.route(/\/api\/v1\/users$/, (route) => route.fulfill({ json: [] }));
 
-  await page.goto('/alerts/escalations');
+  await page.goto('/oncall/escalations');
   await page.getByRole('row', { name: /Weekday on-call/ }).getByRole('button', { name: 'Edit' }).click();
 
   const drawer = page.getByRole('dialog');
@@ -166,7 +166,7 @@ test('a policy keeps its people when the member list cannot be read', async ({ p
     route.fulfill({ status: 500, json: { error: 'internal', message: 'internal error' } }),
   );
 
-  await page.goto('/alerts/escalations');
+  await page.goto('/oncall/escalations');
   await page.getByRole('row', { name: /Weekday on-call/ }).getByRole('button', { name: 'Edit' }).click();
 
   const drawer = page.getByRole('dialog');
@@ -181,7 +181,7 @@ test('an incident names who opened it and who has it, once the member list arriv
   const release = await holdMemberList(page);
   await serveIncident(page, 'u2', ['u1']);
 
-  await page.goto('/alerts/incidents/inc-hand');
+  await page.goto('/incidents/detail/inc-hand');
   const openedBy = page.locator('[data-incident-created-by]');
   await expect(openedBy).toHaveText('…');
 
@@ -197,7 +197,7 @@ test('an incident opened by whoever is signed in names them even outside the mem
   await mountMockRoutes(page, mockServer.port);
   await serveIncident(page, 'dev', ['dev']);
 
-  await page.goto('/alerts/incidents/inc-hand');
+  await page.goto('/incidents/detail/inc-hand');
 
   await expect(page.locator('[data-incident-created-by]')).toHaveText('Dev User');
 });
@@ -206,7 +206,7 @@ test('an incident opened by someone outside the member list says so', async ({ p
   await mountMockRoutes(page, mockServer.port);
   await serveIncident(page, 'root-id', ['root-id']);
 
-  await page.goto('/alerts/incidents/inc-hand');
+  await page.goto('/incidents/detail/inc-hand');
 
   await expect(page.locator('[data-incident-created-by]')).toHaveText('Non-member');
   await expect(page.locator('main')).not.toContainText('root-id');
@@ -217,7 +217,7 @@ test('a role that may not read members picks people for a step by name', async (
   await serveNamesOnly(page);
   const saved = await servePolicy(page);
 
-  await page.goto('/alerts/escalations');
+  await page.goto('/oncall/escalations');
   const row = page.getByRole('row', { name: /Weekday on-call/ });
   await expect(row).toContainText('Dana Reyes');
   await row.getByRole('button', { name: 'Edit' }).click();
@@ -237,7 +237,7 @@ test('a role that may not read members reads an incident by name', async ({ page
   await serveNamesOnly(page);
   await serveIncident(page, 'u2', ['u1']);
 
-  await page.goto('/alerts/incidents/inc-hand');
+  await page.goto('/incidents/detail/inc-hand');
 
   await expect(page.locator('[data-incident-created-by]')).toHaveText('Kenji Watanabe');
   await expect(page.locator('main').getByText('Dana Reyes').first()).toBeVisible();
@@ -249,12 +249,12 @@ test('a role that may not read members reassigns to someone found by name', asyn
   await serveNamesOnly(page);
   await serveIncident(page, 'u1', ['u1']);
   let sent: unknown = null;
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-hand\/reassign$/, (route) => {
+  await page.route(/\/api\/v1\/incidents\/inc-hand\/reassign$/, (route) => {
     sent = route.request().postDataJSON();
     return route.fulfill({ json: incident('u1', ['u2']) });
   });
 
-  await page.goto('/alerts/incidents/inc-hand');
+  await page.goto('/incidents/detail/inc-hand');
   await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: 'Reassign' }).click();
 

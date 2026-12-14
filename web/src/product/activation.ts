@@ -85,8 +85,8 @@ const STEP_ACCESS: Record<ActivationStepId, { read: AccessRule; configure: Acces
     configure: anyOf('alerts.rules.manage'),
   },
   schedule: {
-    read: anyOf('schedules.read'),
-    configure: anyOf('schedules.create'),
+    read: anyOf('oncall.schedules.read'),
+    configure: anyOf('oncall.schedules.create'),
   },
   notification: {
     read: anyOf('notify.connectors.read'),
@@ -161,7 +161,7 @@ export function deriveActivationState(
       labelKey: 'steps.schedule.title',
       descriptionKey: 'steps.schedule.description',
       completed: input.schedulesCount > 0,
-      to: '/alerts/schedules',
+      to: '/oncall/schedules',
     },
     {
       id: 'notification',

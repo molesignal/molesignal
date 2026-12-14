@@ -31,7 +31,7 @@ export function AutomationSimulator({
   components: StatusPageComponent[];
 }) {
   const { t } = useTranslation('status-pages');
-  const alertRead = useActionAccess({ permission: 'alerts.incidents.read' });
+  const alertRead = useActionAccess({ permission: 'incidents.read' });
   const incidents = useQuery({
     queryKey: ['status-pages', pageId, 'automation', 'simulator-incidents'],
     queryFn: () => incidentsApi.list({ scope: 'active' }),

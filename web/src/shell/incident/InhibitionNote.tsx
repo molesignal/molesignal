@@ -20,7 +20,7 @@ import { refreshIncidents } from './refresh';
 export function InhibitionNote({ incident, nowMicros = Date.now() * 1000 }: { incident: Incident; nowMicros?: number }) {
   const { t } = useTranslation('alerts');
   const queryClient = useQueryClient();
-  const access = useActionAccess({ permission: 'alerts.incidents.update' });
+  const access = useActionAccess({ permission: 'incidents.update' });
   const active = incident.status === 'open' || incident.status === 'acknowledged';
   const held = incident.inhibition;
   const waiting = !held && (incident.inhibitionWaitUntil ?? 0) > nowMicros;
@@ -47,7 +47,7 @@ export function InhibitionNote({ incident, nowMicros = Date.now() * 1000 }: { in
             {t('inhibitions.note.held_by')}{' '}
             <Link
               className="text-tx-0 underline-offset-2 hover:underline"
-              to={`/alerts/incidents/${held.sourceIncidentId}`}
+              to={`/incidents/detail/${held.sourceIncidentId}`}
             >
               {held.sourceSummary}
             </Link>{' '}

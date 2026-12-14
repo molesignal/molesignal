@@ -14,7 +14,7 @@ import { ViewTabs } from '@/shell/tabs/ViewTabs';
 import { formatRelativeMicros } from '@/time/relative';
 import { SeverityRail } from '@/viz/SeverityRail';
 
-import { AlertsPage } from '../Frame';
+import { ModulePage } from '../Frame';
 import { alertFlatTableClassName } from '../Surfaces';
 import { FindingDrawer } from './FindingDrawer';
 import { findingSummary } from './model';
@@ -81,7 +81,7 @@ export function AlertsDiscovery() {
 
   return (
     <>
-      <AlertsPage
+      <ModulePage
         action={newRule}
         state={state}
         listHead={
@@ -158,7 +158,7 @@ export function AlertsDiscovery() {
             },
           ]}
         />
-      </AlertsPage>
+      </ModulePage>
       <FindingDrawer
         finding={viewing}
         onClose={() => setViewing(null)}

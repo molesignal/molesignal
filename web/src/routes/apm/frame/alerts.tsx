@@ -61,7 +61,7 @@ export function AlertCount({ incidents }: { incidents: readonly Incident[] }) {
 
   return (
     <Link
-      to="/alerts/incidents"
+      to="/incidents/list"
       data-apm-alert-count={incidents.length}
       title={incidents.map((incident) => incident.summary).join('\n')}
       className={cn('inline-flex items-center gap-1 font-sans text-xs font-strong hover:underline focus-visible:underline focus-visible:outline-none', SEVERITY_TEXT[worst])}

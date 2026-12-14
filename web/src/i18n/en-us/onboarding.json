@@ -177,6 +177,14 @@
       "unavailable": "Could not load the schedules",
       "gap": "Nobody is on call for {{schedule}} now.",
       "arrange": "Assign now"
+    },
+    "assigned": {
+      "title": "Assigned to me",
+      "incident": "Incident",
+      "action": "Action item",
+      "due": "due {{value}}",
+      "all_issues": "Issues",
+      "none": "Nothing is assigned to you."
     }
   },
   "datasource": {

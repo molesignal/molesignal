@@ -136,13 +136,13 @@ export function buildStaticActions(api: StaticActionsApi): ResultItem[] {
       shortcut: 'mod+alt+d',
       run: ({ navigate }) => navigate('/dashboards'),
     }),
-    pathGated('/alerts/incidents', {
+    pathGated('/incidents/list', {
       kind: 'action',
       id: 'goto:incidents',
       label: t('actions.goto_incidents'),
       icon: AlertTriangle,
       shortcut: 'mod+alt+a',
-      run: ({ navigate }) => navigate('/alerts/incidents'),
+      run: ({ navigate }) => navigate('/incidents/list'),
     }),
     pathGated('/saved-views', {
       kind: 'action',

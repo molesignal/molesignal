@@ -32,22 +32,22 @@ test('declaring a major incident gives it roles, a war room, a checklist and upd
   };
   const task = { id: 'task-1', incidentId: 'inc-2292', title: 'Page the payments team', assigneeId: null, done: false, doneBy: null, doneAt: null, position: 0, createdAt: NOW };
   let state: { response: unknown; tasks: unknown[] } = { response: null, tasks: [] };
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-2292\/response$/, (route) => route.fulfill({ json: state }));
-  const declared = await capture(page, /\/api\/v1\/alerts\/incidents\/inc-2292\/declare$/, 'POST', () => {
+  await page.route(/\/api\/v1\/incidents\/inc-2292\/response$/, (route) => route.fulfill({ json: state }));
+  const declared = await capture(page, /\/api\/v1\/incidents\/inc-2292\/declare$/, 'POST', () => {
     state = { response, tasks: [task] };
     return state;
   });
-  const roles = await capture(page, /\/api\/v1\/alerts\/incidents\/inc-2292\/roles$/, 'PUT', (body) => {
+  const roles = await capture(page, /\/api\/v1\/incidents\/inc-2292\/roles$/, 'PUT', (body) => {
     state = { response: { ...response, roles: { ...response.roles, [String(body.role)]: body.userId } }, tasks: state.tasks };
     return {};
   });
-  const done = await capture(page, /\/api\/v1\/alerts\/incidents\/inc-2292\/tasks\/task-1$/, 'PUT', () => {
+  const done = await capture(page, /\/api\/v1\/incidents\/inc-2292\/tasks\/task-1$/, 'PUT', () => {
     state = { response: state.response, tasks: [{ ...task, done: true, doneBy: 'dev' }] };
     return state.tasks[0];
   });
-  const updates = await capture(page, /\/api\/v1\/alerts\/incidents\/inc-2292\/status-updates$/, 'POST', () => ({ sent: true }));
+  const updates = await capture(page, /\/api\/v1\/incidents\/inc-2292\/status-updates$/, 'POST', () => ({ sent: true }));
 
-  await page.goto('/alerts/incidents/inc-2292');
+  await page.goto('/incidents/detail/inc-2292');
   const major = page.locator('[data-incident-major]');
   await major.getByRole('button', { name: 'Declare major incident' }).click();
   await expect(page.getByText('Declared a major incident')).toBeVisible();
@@ -89,14 +89,14 @@ test('a postmortem starts from the template and collects action items', async ({
     publishedAt: null,
   });
   let detail: { postmortem: unknown; actions: unknown[] } = { postmortem: null, actions: [] };
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-2292\/postmortem$/, (route) =>
+  await page.route(/\/api\/v1\/incidents\/inc-2292\/postmortem$/, (route) =>
     route.request().method() === 'GET' ? route.fulfill({ json: detail }) : route.fallback(),
   );
-  const created = await capture(page, /\/api\/v1\/alerts\/incidents\/inc-2292\/postmortem$/, 'POST', (body) => {
+  const created = await capture(page, /\/api\/v1\/incidents\/inc-2292\/postmortem$/, 'POST', (body) => {
     detail = { postmortem: postmortem(String(body.body)), actions: [] };
     return detail;
   });
-  const actions = await capture(page, /\/api\/v1\/alerts\/postmortems\/pm-1\/actions$/, 'POST', (body) => {
+  const actions = await capture(page, /\/api\/v1\/incidents\/postmortems\/pm-1\/actions$/, 'POST', (body) => {
     const item = {
       id: 'ai-1',
       postmortemId: 'pm-1',
@@ -114,9 +114,9 @@ test('a postmortem starts from the template and collects action items', async ({
     detail = { ...detail, actions: [item] };
     return item;
   });
-  const saved = await capture(page, /\/api\/v1\/alerts\/postmortems\/pm-1$/, 'PUT', (body) => ({ postmortem: { ...postmortem(String(body.body)), status: body.status }, actions: detail.actions }));
+  const saved = await capture(page, /\/api\/v1\/incidents\/postmortems\/pm-1$/, 'PUT', (body) => ({ postmortem: { ...postmortem(String(body.body)), status: body.status }, actions: detail.actions }));
 
-  await page.goto('/alerts/incidents/inc-2292');
+  await page.goto('/incidents/detail/inc-2292');
   await page.locator('[data-incident-postmortem]').getByRole('button', { name: 'Write postmortem' }).click();
 
   await expect.poll(() => created.length).toBe(1);
@@ -140,11 +140,12 @@ test('a postmortem starts from the template and collects action items', async ({
 
 test('major incidents follow the organization settings', async ({ page, mockServer }) => {
   await mountMockRoutes(page, mockServer.port);
-  const saved = await capture(page, /\/api\/v1\/alerts\/response\/settings$/, 'PUT', (body) => body);
+  const saved = await capture(page, /\/api\/v1\/incidents\/response\/settings$/, 'PUT', (body) => body);
 
-  await page.goto('/alerts/postmortems');
+  await page.goto('/incidents/postmortems');
   await expect(page.getByText('No postmortems yet.')).toBeVisible();
-  await page.getByRole('button', { name: 'Major incident settings' }).click();
+  await page.goto('/incidents/major');
+  await page.getByRole('button', { name: 'Edit settings' }).click();
   const drawer = page.locator('[data-response-settings]');
   await drawer.getByRole('combobox', { name: 'Meeting' }).click();
   await page.getByRole('option', { name: 'A fixed meeting link' }).click();
@@ -189,14 +190,14 @@ test('war rooms list the connectors that can make group chats, and a Zoom secret
         })
       : route.fallback(),
   );
-  const saved = await capture(page, /\/api\/v1\/alerts\/response\/settings$/, 'PUT', (body) => ({
+  const saved = await capture(page, /\/api\/v1\/incidents\/response\/settings$/, 'PUT', (body) => ({
     ...body,
     secretsSet: Object.keys((body.secrets as Record<string, string>) ?? {}),
     warRoomTypes: ['lark_app', 'slack_app', 'dingtalk_app', 'wecom_app'],
   }));
 
-  await page.goto('/alerts/postmortems');
-  await page.getByRole('button', { name: 'Major incident settings' }).click();
+  await page.goto('/incidents/major');
+  await page.getByRole('button', { name: 'Edit settings' }).click();
   const drawer = page.locator('[data-response-settings]');
 
   await drawer.getByRole('combobox', { name: 'Connector for war rooms' }).click();
@@ -225,7 +226,7 @@ test('war rooms list the connectors that can make group chats, and a Zoom secret
 
 test('a saved meeting secret is not shown again and is kept when left empty', async ({ page, mockServer }) => {
   await mountMockRoutes(page, mockServer.port);
-  await page.route(/\/api\/v1\/alerts\/response\/settings$/, (route) =>
+  await page.route(/\/api\/v1\/incidents\/response\/settings$/, (route) =>
     route.request().method() === 'GET'
       ? route.fulfill({
           json: {
@@ -245,10 +246,10 @@ test('a saved meeting secret is not shown again and is kept when left empty', as
         })
       : route.fallback(),
   );
-  const saved = await capture(page, /\/api\/v1\/alerts\/response\/settings$/, 'PUT', (body) => body);
+  const saved = await capture(page, /\/api\/v1\/incidents\/response\/settings$/, 'PUT', (body) => body);
 
-  await page.goto('/alerts/postmortems');
-  await page.getByRole('button', { name: 'Major incident settings' }).click();
+  await page.goto('/incidents/major');
+  await page.getByRole('button', { name: 'Edit settings' }).click();
   const tencent = page.locator('[data-meeting-fields="tencent_meeting"]');
   await expect(tencent).toContainText('Set; leave empty to keep it');
   await expect(tencent.getByLabel('SecretKey')).toHaveValue('');
@@ -260,7 +261,7 @@ test('a saved meeting secret is not shown again and is kept when left empty', as
 
 test('a DingTalk war room has no join link and says it was made', async ({ page, mockServer }) => {
   await mountMockRoutes(page, mockServer.port);
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-2292\/response$/, (route) =>
+  await page.route(/\/api\/v1\/incidents\/inc-2292\/response$/, (route) =>
     route.fulfill({
       json: {
         response: {
@@ -277,7 +278,7 @@ test('a DingTalk war room has no join link and says it was made', async ({ page,
     }),
   );
 
-  await page.goto('/alerts/incidents/inc-2292');
+  await page.goto('/incidents/detail/inc-2292');
   const major = page.locator('[data-incident-major]');
   await expect(major.locator('[data-war-room-made]')).toHaveText('War room made (DingTalk)');
   await expect(major.getByRole('link', { name: /war room/i })).toHaveCount(0);

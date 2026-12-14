@@ -282,6 +282,10 @@ export interface TriggeringQuery {
 export interface Incident {
   id: string;
   orgId: string;
+  /** In lists only: the war room of a major incident, where its group chat opens. */
+  warRoom?: { platform: string; url: string };
+  /** In lists only: the major incident's meeting. */
+  meetingUrl?: string;
   ruleId: string;
   escalationPolicyId: string;
   status: IncidentStatus;
@@ -497,7 +501,7 @@ export interface IncidentRouting {
 /**
  * AI root-cause analysis for an incident. Produced asynchronously by a
  * background sweeper (active incidents) or on demand via `POST
- * /alerts/incidents/{id}/rca`. `GET` returns 404 until one exists.
+ * /incidents/{id}/rca`. `GET` returns 404 until one exists.
  */
 export interface IncidentRca {
   incidentId: string;

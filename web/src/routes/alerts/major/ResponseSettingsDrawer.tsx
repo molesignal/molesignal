@@ -40,7 +40,7 @@ export function ResponseSettingsDrawer({ open, onClose }: { open: boolean; onClo
   const priorities = prioritiesOf(levels);
   const queryClient = useQueryClient();
   const { users } = useUsers();
-  const manageAccess = useActionAccess({ permission: 'alerts.response.manage' });
+  const manageAccess = useActionAccess({ permission: 'incidents.response.manage' });
   const current = useQuery({ queryKey: ['response-settings'], queryFn: responseApi.settings, enabled: open });
   const connectors = useQuery({ queryKey: ['notify', 'connectors'], queryFn: () => notifyApi.listConnectors(), enabled: open, retry: false });
   const [draft, setDraft] = React.useState<ResponseSettings | null>(null);

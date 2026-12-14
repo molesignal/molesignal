@@ -18,7 +18,7 @@ import { useReachability } from '@/shell/useReachability';
 import { useUsers } from '@/shell/useUsers';
 import type { EscalationPolicy } from '@/types/alerting';
 
-import { AlertsPage } from '../Frame';
+import { ModulePage } from '../Frame';
 import { alertFlatTableClassName } from '../Surfaces';
 import { EscalationChain } from './Chain';
 import { EscalationDrawer } from './Drawer';
@@ -33,8 +33,8 @@ export function AlertsEscalations() {
   const { t } = useTranslation('alerts');
   const { t: tc } = useTranslation('common');
   const queryClient = useQueryClient();
-  const manageAccess = useActionAccess({ permission: 'alerts.escalations.manage' });
-  const deleteAccess = useActionAccess({ permission: 'alerts.escalations.delete' });
+  const manageAccess = useActionAccess({ permission: 'oncall.escalations.manage' });
+  const deleteAccess = useActionAccess({ permission: 'oncall.escalations.delete' });
   const [creating, setCreating] = React.useState(false);
   const [editing, setEditing] = React.useState<EscalationPolicy | null>(null);
   const [removing, setRemoving] = React.useState<EscalationPolicy | null>(null);
@@ -113,7 +113,7 @@ export function AlertsEscalations() {
   return (
     <>
       {/* An empty list carries the action itself; the header does not offer it a second time. */}
-      <AlertsPage
+      <ModulePage
         action={
           <>
             <TransferMenu kind={ESCALATION_POLICIES} />
@@ -179,7 +179,7 @@ export function AlertsEscalations() {
             },
           ]}
         />
-      </AlertsPage>
+      </ModulePage>
       <EscalationDrawer
         open={creating || editing !== null}
         editing={editing}

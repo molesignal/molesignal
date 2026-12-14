@@ -30,7 +30,7 @@ export function IncidentHandlingNote({ incident }: { incident: Incident }) {
         {t('incident_timeline.handling.merged')}{' '}
         <Link
           className="text-tx-0 underline-offset-2 hover:underline"
-          to={`/alerts/incidents/${incident.mergedInto}`}
+          to={`/incidents/detail/${incident.mergedInto}`}
         >
           {t('incident_timeline.merged_target')}
         </Link>

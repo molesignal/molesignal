@@ -453,7 +453,7 @@ export function registerAlertRoutes(
   app.get('/api/v1/alerts/rules/:id', (req, res) =>
     res.json(rules(now).find((rule) => rule.id === req.params.id) ?? rules(now)[0]),
   );
-  app.get('/api/v1/alerts/incidents', (req, res) => {
+  app.get('/api/v1/incidents', (req, res) => {
     const active = req.query.scope === 'active';
     const windowSecs = Number(req.query.windowSecs ?? 0);
     res.json(
@@ -462,13 +462,17 @@ export function registerAlertRoutes(
         .map((seed) => incident(seed, now, false)),
     );
   });
-  app.get('/api/v1/alerts/incidents/:id', (req, res) => res.json(incident(seedOf(req.params.id), now, true)));
-  app.get('/api/v1/alerts/incidents/:id/rca', (req, res) => {
+  // The incidents module's own collections sit beside an incident's id: hand them on to their routes.
+  const COLLECTIONS = new Set(['insights', 'postmortems', 'postmortem-actions', 'issues', 'groups', 'importance', 'response', 'remediation', 'tickets', 'bulk']);
+  app.get('/api/v1/incidents/:id', (req, res, next) =>
+    COLLECTIONS.has(req.params.id) ? next() : res.json(incident(seedOf(req.params.id), now, true)),
+  );
+  app.get('/api/v1/incidents/:id/rca', (req, res) => {
     const analysis = analyses.get(req.params.id);
     if (!analysis) return res.status(404).json({ error: 'not_found', message: 'no analysis yet' });
     return res.json(analysis);
   });
-  app.post('/api/v1/alerts/incidents/:id/rca', (req, res) => {
+  app.post('/api/v1/incidents/:id/rca', (req, res) => {
     const refusal = budgetRefusal();
     if (refusal) return res.status(429).json(refusal);
     const analysis = rootCauseAnalysis(req.params.id, now);
@@ -478,15 +482,15 @@ export function registerAlertRoutes(
   // Nothing changed here; a spec that needs changes routes its own.
   app.get('/api/v1/changes', (_req, res) => res.json([]));
   // No incident here is like another and nothing was reported near them; a spec that needs them routes its own.
-  app.get('/api/v1/alerts/incidents/:id/similar', (_req, res) => res.json({ incidents: [] }));
-  app.get('/api/v1/alerts/incidents/:id/changes', (_req, res) => res.json({ from: 0, to: 0, changes: [] }));
+  app.get('/api/v1/incidents/:id/similar', (_req, res) => res.json({ incidents: [] }));
+  app.get('/api/v1/incidents/:id/changes', (_req, res) => res.json({ from: 0, to: 0, changes: [] }));
   // Nothing has been done to an incident here; a spec that needs a timeline routes its own.
-  app.get('/api/v1/alerts/incidents/:id/timeline', (_req, res) =>
+  app.get('/api/v1/incidents/:id/timeline', (_req, res) =>
     res.json({ entries: [], deliveries: [], merged: [] }),
   );
-  app.get('/api/v1/alerts/insights', (req, res) => res.json(insights(now, Number(req.query.windowSecs ?? 7 * 86_400))));
+  app.get('/api/v1/incidents/insights', (req, res) => res.json(insights(now, Number(req.query.windowSecs ?? 7 * 86_400))));
   // Two people on call in the window; one was paged twice at night.
-  app.get('/api/v1/alerts/insights/oncall-load', (req, res) =>
+  app.get('/api/v1/incidents/insights/oncall-load', (req, res) =>
     res.json({
       windowSecs: Number(req.query.windowSecs ?? 30 * 86_400),
       nightStartHour: 22,
@@ -497,8 +501,8 @@ export function registerAlertRoutes(
       ],
     }),
   );
-  app.get('/api/v1/alerts/escalations', (_req, res) => res.json(ESCALATIONS));
-  app.get('/api/v1/alerts/escalations/:id', (req, res) =>
+  app.get('/api/v1/oncall/escalations', (_req, res) => res.json(ESCALATIONS));
+  app.get('/api/v1/oncall/escalations/:id', (req, res) =>
     res.json(ESCALATIONS.find((policy) => policy.id === req.params.id) ?? ESCALATIONS[0]),
   );
   app.get('/api/v1/alerts/mutes', (_req, res) => res.json(mutes(now)));
@@ -526,10 +530,13 @@ export function registerAlertRoutes(
   app.get('/api/v1/alerts/routing/teams', (_req, res) => res.json([]));
   app.get('/api/v1/alerts/semantic_groups', (_req, res) => res.json(semanticGroups(now)));
   // No incident here is a major one or has a postmortem; a spec that needs them routes its own.
-  app.get('/api/v1/alerts/incidents/:id/response', (_req, res) => res.json({ response: null, tasks: [] }));
-  app.get('/api/v1/alerts/incidents/:id/postmortem', (_req, res) => res.json({ postmortem: null, actions: [] }));
-  app.get('/api/v1/alerts/postmortems', (_req, res) => res.json({ postmortems: [] }));
-  app.get('/api/v1/alerts/response/settings', (_req, res) =>
+  app.get('/api/v1/incidents/:id/response', (_req, res) => res.json({ response: null, tasks: [] }));
+  app.get('/api/v1/incidents/:id/postmortem', (_req, res) => res.json({ postmortem: null, actions: [] }));
+  app.get('/api/v1/incidents/postmortems', (_req, res) => res.json({ postmortems: [] }));
+  app.get('/api/v1/incidents/postmortem-actions/mine', (_req, res) => res.json({ actions: [] }));
+  app.get('/api/v1/incidents/issues', (_req, res) => res.json({ issues: [] }));
+  app.get('/api/v1/incidents/issues/:kind/:id/tickets', (_req, res) => res.json({ tickets: [] }));
+  app.get('/api/v1/incidents/response/settings', (_req, res) =>
     res.json({
       warRoomConnectorId: null,
       meeting: 'none',
@@ -546,13 +553,13 @@ export function registerAlertRoutes(
     }),
   );
   // No remediation action, cluster or ticket connector is set up here; a spec that needs them routes its own.
-  app.get('/api/v1/alerts/remediation/actions', (_req, res) => res.json({ actions: [] }));
-  app.get('/api/v1/alerts/remediation/clusters', (_req, res) => res.json({ clusters: [] }));
+  app.get('/api/v1/incidents/remediation/actions', (_req, res) => res.json({ actions: [] }));
+  app.get('/api/v1/incidents/remediation/clusters', (_req, res) => res.json({ clusters: [] }));
   // Pre-approval is off until an organization turns it on.
-  app.get('/api/v1/alerts/remediation/preapproval', (_req, res) => res.json({ enabled: false, actions: {} }));
-  app.get('/api/v1/alerts/incidents/:id/remediations', (_req, res) => res.json({ actions: [], runs: [] }));
-  app.get('/api/v1/alerts/tickets/connectors', (_req, res) => res.json({ connectors: [] }));
-  app.get('/api/v1/alerts/tickets/sites', (_req, res) =>
+  app.get('/api/v1/incidents/remediation/preapproval', (_req, res) => res.json({ enabled: false, actions: {} }));
+  app.get('/api/v1/incidents/:id/remediations', (_req, res) => res.json({ actions: [], runs: [] }));
+  app.get('/api/v1/incidents/tickets/connectors', (_req, res) => res.json({ connectors: [] }));
+  app.get('/api/v1/incidents/tickets/sites', (_req, res) =>
     res.json({
       meegle: [
         { key: 'feishu', url: 'https://project.feishu.cn' },
@@ -560,24 +567,24 @@ export function registerAlertRoutes(
       ],
     }),
   );
-  app.get('/api/v1/alerts/incidents/:id/tickets', (_req, res) => res.json({ tickets: [] }));
+  app.get('/api/v1/incidents/:id/tickets', (_req, res) => res.json({ tickets: [] }));
   // Nobody here has asked for a swap or subscribed to a calendar; a spec that needs them routes its own.
-  app.get('/api/v1/schedules/swaps', (_req, res) => res.json({ swaps: [] }));
-  app.get('/api/v1/schedules/calendar-feeds', (_req, res) => res.json({ feeds: [] }));
-  app.get('/api/v1/schedules/:id/swaps', (_req, res) => res.json({ swaps: [] }));
-  app.get('/api/v1/schedules', (_req, res) => res.json(schedules(now).map((schedule) => withCoverage(schedule, now))));
-  app.post('/api/v1/schedules/coverage-preview', (req, res) => {
+  app.get('/api/v1/oncall/schedules/swaps', (_req, res) => res.json({ swaps: [] }));
+  app.get('/api/v1/oncall/schedules/calendar-feeds', (_req, res) => res.json({ feeds: [] }));
+  app.get('/api/v1/oncall/schedules/:id/swaps', (_req, res) => res.json({ swaps: [] }));
+  app.get('/api/v1/oncall/schedules', (_req, res) => res.json(schedules(now).map((schedule) => withCoverage(schedule, now))));
+  app.post('/api/v1/oncall/schedules/coverage-preview', (req, res) => {
     const draft = { ...schedules(now)[0]!, ...(req.body as Partial<Schedule> & { from?: number; to?: number }) };
     const from = Number(req.body?.from ?? now);
     res.json(scheduleCoverage(draft, from, Number(req.body?.to ?? from + 7 * DAY)));
   });
-  app.get('/api/v1/schedules/:id/coverage', (req, res) => {
+  app.get('/api/v1/oncall/schedules/:id/coverage', (req, res) => {
     const schedule = schedules(now).find((item) => item.id === req.params.id) ?? schedules(now)[0]!;
     const from = Number(req.query.from ?? now);
     res.json(scheduleCoverage(schedule, from, Number(req.query.to ?? from + 14 * DAY)));
   });
-  app.get('/api/v1/schedules/:id', (req, res) =>
+  app.get('/api/v1/oncall/schedules/:id', (req, res) =>
     res.json(withCoverage(schedules(now).find((schedule) => schedule.id === req.params.id) ?? schedules(now)[0]!, now)),
   );
-  app.get('/api/v1/schedules/:id/on-call', (req, res) => res.json({ userId: req.params.id === 'sch-payments' ? 'u3' : 'u2' }));
+  app.get('/api/v1/oncall/schedules/:id/on-call', (req, res) => res.json({ userId: req.params.id === 'sch-payments' ? 'u3' : 'u2' }));
 }

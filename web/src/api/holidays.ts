@@ -34,7 +34,7 @@ export interface CalendarReference {
   name: string;
 }
 
-const BASE = '/alerts/holiday-calendars';
+const BASE = '/oncall/holiday-calendars';
 
 const one = (id: string) => `${BASE}/${encodeURIComponent(id)}`;
 

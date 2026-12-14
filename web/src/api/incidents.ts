@@ -24,7 +24,7 @@ export async function list(options?: {
   scope?: 'active' | 'all';
   windowSecs?: number;
 }): Promise<Incident[]> {
-  const { data } = await http.get<Incident[]>('/alerts/incidents', {
+  const { data } = await http.get<Incident[]>('/incidents', {
     params: options,
   });
   return data;
@@ -36,7 +36,7 @@ export async function list(options?: {
  * organization isolation on this endpoint.
  */
 export async function get(id: string): Promise<Incident> {
-  const { data } = await http.get<Incident>(`/alerts/incidents/${encodeURIComponent(id)}`);
+  const { data } = await http.get<Incident>(`/incidents/${encodeURIComponent(id)}`);
   return data;
 }
 
@@ -170,7 +170,7 @@ export async function changes(id: string): Promise<IncidentChanges> {
 
 export async function insights(windowSecs?: number): Promise<AlertInsights> {
   const suffix = windowSecs ? `?windowSecs=${windowSecs}` : '';
-  const { data } = await http.get<AlertInsights>(`/alerts/insights${suffix}`);
+  const { data } = await http.get<AlertInsights>(`/incidents/insights${suffix}`);
   return data;
 }
 
@@ -178,7 +178,7 @@ export async function insights(windowSecs?: number): Promise<AlertInsights> {
 export async function oncallLoad(windowSecs: number, scheduleId?: string): Promise<OncallLoad> {
   const params = new URLSearchParams({ windowSecs: String(windowSecs) });
   if (scheduleId) params.set('scheduleId', scheduleId);
-  const { data } = await http.get<OncallLoad>(`/alerts/insights/oncall-load?${params.toString()}`);
+  const { data } = await http.get<OncallLoad>(`/incidents/insights/oncall-load?${params.toString()}`);
   return data;
 }
 
@@ -190,7 +190,7 @@ export async function oncallLoad(windowSecs: number, scheduleId?: string): Promi
 export async function getRca(id: string): Promise<IncidentRca | null> {
   try {
     const { data } = await http.get<IncidentRca>(
-      `/alerts/incidents/${encodeURIComponent(id)}/rca`,
+      `/incidents/${encodeURIComponent(id)}/rca`,
     );
     return data;
   } catch (err) {
@@ -216,7 +216,7 @@ export function normalizeRcaLocale(locale?: string): RcaLocale {
  */
 export async function generateRca(id: string, locale?: string): Promise<IncidentRca> {
   const { data } = await http.post<IncidentRca>(
-    `/alerts/incidents/${encodeURIComponent(id)}/rca`,
+    `/incidents/${encodeURIComponent(id)}/rca`,
     undefined,
     { params: { locale: normalizeRcaLocale(locale) } },
   );
@@ -224,15 +224,15 @@ export async function generateRca(id: string, locale?: string): Promise<Incident
 }
 
 export async function ack(id: string) {
-  await http.post(`/alerts/incidents/${encodeURIComponent(id)}/ack`);
+  await http.post(`/incidents/${encodeURIComponent(id)}/ack`);
 }
 
 export async function resolve(id: string) {
-  await http.post(`/alerts/incidents/${encodeURIComponent(id)}/resolve`);
+  await http.post(`/incidents/${encodeURIComponent(id)}/resolve`);
 }
 
 const path = (id: string, action: string) =>
-  `/alerts/incidents/${encodeURIComponent(id)}/${action}`;
+  `/incidents/${encodeURIComponent(id)}/${action}`;
 
 export async function reassign(id: string, to: Reassignment): Promise<Incident> {
   const { data } = await http.post<Incident>(path(id, 'reassign'), to);
@@ -296,7 +296,7 @@ export interface NewIncidentInput {
 }
 
 export async function create(input: NewIncidentInput): Promise<Incident> {
-  const { data } = await http.post<Incident>('/alerts/incidents', input);
+  const { data } = await http.post<Incident>('/incidents', input);
   return data;
 }
 
@@ -329,7 +329,7 @@ export async function timeline(id: string): Promise<IncidentTimeline> {
 }
 
 export async function bulk(ids: string[], action: BulkAction): Promise<BulkResult[]> {
-  const { data } = await http.post<{ results: BulkResult[] }>('/alerts/incidents/bulk', {
+  const { data } = await http.post<{ results: BulkResult[] }>('/incidents/bulk', {
     ids,
     ...action,
   });

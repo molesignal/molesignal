@@ -89,7 +89,7 @@ export function ScheduleEditorDrawer({
   const { t: tc } = useTranslation('common');
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const manageAccess = useActionAccess({ permission: 'schedules.update' });
+  const manageAccess = useActionAccess({ permission: 'oncall.schedules.update' });
   const [name, setName] = React.useState('');
   const [description, setDescription] = React.useState('');
   const [teamId, setTeamId] = React.useState('');
@@ -150,7 +150,7 @@ export function ScheduleEditorDrawer({
       );
       void qc.invalidateQueries({ queryKey: ['schedules'] });
       onClose();
-      if (!editing) navigate(`/alerts/schedules/${saved.id}`);
+      if (!editing) navigate(`/oncall/schedules/${saved.id}`);
     },
     onError: (error) => toast.error(toApiError(error).message),
   });

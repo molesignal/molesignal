@@ -18,7 +18,7 @@ export interface DependencyTargetOption {
  * that cannot be read leaves its targets named by id.
  */
 export function useDependencyTargets(enabled: boolean) {
-  const alertAccess = useActionAccess({ permission: 'alerts.incidents.read' });
+  const alertAccess = useActionAccess({ permission: 'incidents.read' });
   const syntheticsAccess = useActionAccess({ permission: 'synthetics.monitors.read' });
   const rules = useQuery({
     queryKey: ['alerts', 'rules'],

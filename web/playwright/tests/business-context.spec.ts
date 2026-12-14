@@ -87,7 +87,7 @@ test('the service page splits its requests by a business key', async ({ page, mo
 
 test('an incident says which values of a business key its trouble hit', async ({ page, mockServer }) => {
   await mountMockRoutes(page, mockServer.port);
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-2292\/business-impact$/, (route) =>
+  await page.route(/\/api\/v1\/incidents\/inc-2292\/business-impact$/, (route) =>
     route.fulfill({
       json: {
         from: 1,
@@ -110,7 +110,7 @@ test('an incident says which values of a business key its trouble hit', async ({
     }),
   );
 
-  await page.goto('/alerts/incidents/inc-2292');
+  await page.goto('/incidents/detail/inc-2292');
 
   const section = page.locator('[data-incident-business-impact]');
   await expect(section.locator('[data-business-value="acme"]')).toContainText('Important', LOADED);

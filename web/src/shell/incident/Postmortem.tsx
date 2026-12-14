@@ -14,8 +14,8 @@ import { IncidentSection } from './Section';
 /** The incident's internal postmortem: writing one, or opening the one there is. */
 export function IncidentPostmortem({ incident, surface }: { incident: Incident; surface: boolean }) {
   const { t } = useTranslation('alerts');
-  const readAccess = useActionAccess({ permission: 'postmortems.read' });
-  const manageAccess = useActionAccess({ permission: 'postmortems.manage' });
+  const readAccess = useActionAccess({ permission: 'incidents.postmortems.read' });
+  const manageAccess = useActionAccess({ permission: 'incidents.postmortems.manage' });
   const [open, setOpen] = React.useState(false);
   const detail = useQuery({
     queryKey: ['incident-postmortem', incident.id],

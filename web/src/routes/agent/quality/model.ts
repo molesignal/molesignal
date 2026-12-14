@@ -118,7 +118,7 @@ export function dimensionNote(t: TFunction, dimension: DimensionScore): string {
 /** Where the answer can be read in full: its chat, or the incident its RCA is on. */
 export function answerLink(answer: Pick<ScoredAnswer, 'targetKind' | 'targetId' | 'attribution'>): string | null {
   if (answer.targetKind === 'incident_rca') {
-    return `/alerts/incidents/${encodeURIComponent(answer.targetId)}`;
+    return `/incidents/detail/${encodeURIComponent(answer.targetId)}`;
   }
   return answer.attribution.chatId
     ? `/agent/chat?chat=${encodeURIComponent(answer.attribution.chatId)}`

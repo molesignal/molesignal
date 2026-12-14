@@ -8,21 +8,21 @@ export type EscalationPolicyInput = Pick<
 >;
 
 export async function list(): Promise<EscalationPolicy[]> {
-  const { data } = await http.get<EscalationPolicy[]>('/alerts/escalations');
+  const { data } = await http.get<EscalationPolicy[]>('/oncall/escalations');
   return data;
 }
 export async function get(id: string): Promise<EscalationPolicy> {
-  const { data } = await http.get<EscalationPolicy>(`/alerts/escalations/${id}`);
+  const { data } = await http.get<EscalationPolicy>(`/oncall/escalations/${id}`);
   return data;
 }
 export async function create(p: EscalationPolicyInput): Promise<EscalationPolicy> {
-  const { data } = await http.post<EscalationPolicy>('/alerts/escalations', p);
+  const { data } = await http.post<EscalationPolicy>('/oncall/escalations', p);
   return data;
 }
 export async function update(id: string, p: EscalationPolicyInput): Promise<EscalationPolicy> {
-  const { data } = await http.put<EscalationPolicy>(`/alerts/escalations/${id}`, p);
+  const { data } = await http.put<EscalationPolicy>(`/oncall/escalations/${id}`, p);
   return data;
 }
 export async function remove(id: string) {
-  await http.delete(`/alerts/escalations/${id}`);
+  await http.delete(`/oncall/escalations/${id}`);
 }

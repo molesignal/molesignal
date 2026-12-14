@@ -3,7 +3,7 @@ import type { Severity } from '@/types/alerting';
 
 import type { ConditionOperator } from './alertRouting';
 
-export type TicketSystem = 'jira' | 'meegle' | 'servicenow';
+export type TicketSystem = 'jira' | 'meegle' | 'servicenow' | 'github' | 'gitlab' | 'linear';
 
 export interface TicketAutoRule {
   enabled: boolean;
@@ -72,12 +72,53 @@ export interface ServiceNowSettings {
   doneStates: string[];
 }
 
+/** GitHub Issues: one repository, by an access token. `apiUrl` is `https://<host>/api/v3` on GitHub Enterprise Server. */
+export interface GitHubSettings {
+  apiUrl: string;
+  owner: string;
+  repo: string;
+  labels: string[];
+  /** Severity or priority → label name. */
+  priorities: Record<string, string>;
+  /** User names. */
+  assignees: string[];
+}
+
+/** GitLab Issues: one project (full path or ID), by a personal or project access token. */
+export interface GitLabSettings {
+  siteUrl: string;
+  project: string;
+  issueType: 'issue' | 'incident';
+  labels: string[];
+  /** Severity or priority → label name. */
+  priorities: Record<string, string>;
+}
+
+/** Linear: one team, by a personal API key. */
+export interface LinearSettings {
+  teamKey: string;
+  /** Names; ones the team and workspace lack are skipped. */
+  labels: string[];
+  /** Severity or priority → 1 (urgent) to 4 (low). */
+  priorities: Record<string, string>;
+  /** A state's name; empty takes the team's first completed state. */
+  resolveState: string;
+}
+
+export type TicketSettings =
+  | JiraSettings
+  | MeegleSettings
+  | ServiceNowSettings
+  | GitHubSettings
+  | GitLabSettings
+  | LinearSettings;
+
 export interface TicketConnector {
   id: string;
   name: string;
   system: TicketSystem;
-  settings: JiraSettings | MeegleSettings | ServiceNowSettings;
-  /** Which secrets are set: `api_token`, `webhook_secret`, `plugin_secret`, `password`, `client_secret`, `api_key`. */
+  settings: TicketSettings;
+  /** Which secrets are set: `apiToken`, `webhookSecret`, `pluginSecret`, `password`, `clientSecret`, `apiKey`. */
   secretsSet: string[];
   comments: TicketComments;
   transitionOnResolve: boolean;
@@ -96,10 +137,15 @@ export type TicketConnectorInput = Omit<TicketConnector, 'id' | 'secretsSet' | '
   secrets: Record<string, string>;
 };
 
-/** A ticket made for an incident. */
-export interface IncidentTicket {
+/** What a ticket is made for: an incident, or an issue (an APM error, a RUM error or a log inspection finding). */
+export type TicketSubject = 'incident' | 'apm_error' | 'rum_error' | 'log_inspection';
+
+/** A ticket made in a ticket system. */
+export interface Ticket {
   id: string;
-  incidentId: string;
+  subjectKind: TicketSubject;
+  /** The incident ID, the APM error group's fingerprint, the RUM issue ID or the log inspection ID. */
+  subjectId: string;
   connectorId: string;
   system: TicketSystem;
   externalId: string;
@@ -114,47 +160,47 @@ export interface IncidentTicket {
 }
 
 export async function listConnectors(): Promise<TicketConnector[]> {
-  const { data } = await http.get<{ connectors: TicketConnector[] }>('/alerts/tickets/connectors');
+  const { data } = await http.get<{ connectors: TicketConnector[] }>('/incidents/tickets/connectors');
   return data.connectors;
 }
 
 /** The address of each Meegle platform, as the backend lists them. */
 export async function listSites(): Promise<{ meegle: Array<{ key: MeegleSite; url: string }> }> {
-  const { data } = await http.get<{ meegle: Array<{ key: MeegleSite; url: string }> }>('/alerts/tickets/sites');
+  const { data } = await http.get<{ meegle: Array<{ key: MeegleSite; url: string }> }>('/incidents/tickets/sites');
   return data;
 }
 
 export async function createConnector(input: TicketConnectorInput): Promise<TicketConnector> {
-  const { data } = await http.post<TicketConnector>('/alerts/tickets/connectors', input);
+  const { data } = await http.post<TicketConnector>('/incidents/tickets/connectors', input);
   return data;
 }
 
 export async function updateConnector(id: string, input: TicketConnectorInput): Promise<TicketConnector> {
-  const { data } = await http.put<TicketConnector>(`/alerts/tickets/connectors/${encodeURIComponent(id)}`, input);
+  const { data } = await http.put<TicketConnector>(`/incidents/tickets/connectors/${encodeURIComponent(id)}`, input);
   return data;
 }
 
 export async function deleteConnector(id: string) {
-  await http.delete(`/alerts/tickets/connectors/${encodeURIComponent(id)}`);
+  await http.delete(`/incidents/tickets/connectors/${encodeURIComponent(id)}`);
 }
 
 export async function testConnector(id: string): Promise<{ ok: boolean; detail: string }> {
   const { data } = await http.post<{ ok: boolean; detail: string }>(
-    `/alerts/tickets/connectors/${encodeURIComponent(id)}/test`,
+    `/incidents/tickets/connectors/${encodeURIComponent(id)}/test`,
   );
   return data;
 }
 
-export async function incidentTickets(incidentId: string): Promise<IncidentTicket[]> {
-  const { data } = await http.get<{ tickets: IncidentTicket[] }>(
-    `/alerts/incidents/${encodeURIComponent(incidentId)}/tickets`,
+export async function incidentTickets(incidentId: string): Promise<Ticket[]> {
+  const { data } = await http.get<{ tickets: Ticket[] }>(
+    `/incidents/${encodeURIComponent(incidentId)}/tickets`,
   );
   return data.tickets;
 }
 
-export async function createTicket(incidentId: string, connectorId: string): Promise<IncidentTicket> {
-  const { data } = await http.post<IncidentTicket>(
-    `/alerts/incidents/${encodeURIComponent(incidentId)}/tickets`,
+export async function createTicket(incidentId: string, connectorId: string): Promise<Ticket> {
+  const { data } = await http.post<Ticket>(
+    `/incidents/${encodeURIComponent(incidentId)}/tickets`,
     { connectorId: connectorId },
   );
   return data;

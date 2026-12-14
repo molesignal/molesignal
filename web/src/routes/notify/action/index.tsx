@@ -50,7 +50,7 @@ export function NotifyActionPage() {
         <p className="mt-2 text-center font-sans text-sm leading-relaxed text-tx-2">
           {gone ? t('action_link.unavailable_hint') : error.message}
         </p>
-        <Link to="/alerts/incidents" className={LINK_CLASS}>
+        <Link to="/incidents/list" className={LINK_CLASS}>
           {t('action_link.open_alerts')}
         </Link>
       </>
@@ -84,7 +84,7 @@ export function NotifyActionPage() {
         <div className="mt-5">
           <ActionOutcome lng={lng} link={link.data} act={act} action={action} />
         </div>
-        <Link to={`/alerts/incidents/${encodeURIComponent(alert.id)}`} className={LINK_CLASS}>
+        <Link to={`/incidents/detail/${encodeURIComponent(alert.id)}`} className={LINK_CLASS}>
           {t('action_link.open_alert')}
         </Link>
       </>

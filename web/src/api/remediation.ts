@@ -152,46 +152,46 @@ export interface RemediationRun {
 }
 
 export async function listActions(): Promise<RemediationAction[]> {
-  const { data } = await http.get<{ actions: RemediationAction[] }>('/alerts/remediation/actions');
+  const { data } = await http.get<{ actions: RemediationAction[] }>('/incidents/remediation/actions');
   return data.actions;
 }
 
 export async function createAction(input: RemediationActionInput): Promise<RemediationAction> {
-  const { data } = await http.post<RemediationAction>('/alerts/remediation/actions', input);
+  const { data } = await http.post<RemediationAction>('/incidents/remediation/actions', input);
   return data;
 }
 
 export async function updateAction(id: string, input: RemediationActionInput): Promise<RemediationAction> {
-  const { data } = await http.put<RemediationAction>(`/alerts/remediation/actions/${encodeURIComponent(id)}`, input);
+  const { data } = await http.put<RemediationAction>(`/incidents/remediation/actions/${encodeURIComponent(id)}`, input);
   return data;
 }
 
 export async function deleteAction(id: string) {
-  await http.delete(`/alerts/remediation/actions/${encodeURIComponent(id)}`);
+  await http.delete(`/incidents/remediation/actions/${encodeURIComponent(id)}`);
 }
 
 export async function listClusters(): Promise<KubernetesCluster[]> {
-  const { data } = await http.get<{ clusters: KubernetesCluster[] }>('/alerts/remediation/clusters');
+  const { data } = await http.get<{ clusters: KubernetesCluster[] }>('/incidents/remediation/clusters');
   return data.clusters;
 }
 
 export async function createCluster(input: KubernetesClusterInput): Promise<KubernetesCluster> {
-  const { data } = await http.post<KubernetesCluster>('/alerts/remediation/clusters', input);
+  const { data } = await http.post<KubernetesCluster>('/incidents/remediation/clusters', input);
   return data;
 }
 
 export async function updateCluster(id: string, input: KubernetesClusterInput): Promise<KubernetesCluster> {
-  const { data } = await http.put<KubernetesCluster>(`/alerts/remediation/clusters/${encodeURIComponent(id)}`, input);
+  const { data } = await http.put<KubernetesCluster>(`/incidents/remediation/clusters/${encodeURIComponent(id)}`, input);
   return data;
 }
 
 export async function deleteCluster(id: string) {
-  await http.delete(`/alerts/remediation/clusters/${encodeURIComponent(id)}`);
+  await http.delete(`/incidents/remediation/clusters/${encodeURIComponent(id)}`);
 }
 
 export async function testCluster(id: string): Promise<{ ok: boolean; version: string }> {
   const { data } = await http.post<{ ok: boolean; version: string }>(
-    `/alerts/remediation/clusters/${encodeURIComponent(id)}/test`,
+    `/incidents/remediation/clusters/${encodeURIComponent(id)}/test`,
   );
   return data;
 }
@@ -201,7 +201,7 @@ export async function incidentRemediations(
   incidentId: string,
 ): Promise<{ actions: RemediationAction[]; runs: RemediationRun[] }> {
   const { data } = await http.get<{ actions: RemediationAction[]; runs: RemediationRun[] }>(
-    `/alerts/incidents/${encodeURIComponent(incidentId)}/remediations`,
+    `/incidents/${encodeURIComponent(incidentId)}/remediations`,
   );
   return data;
 }
@@ -222,17 +222,17 @@ export async function requestRemediation(
     run: RemediationRun | null;
     approval: { id: string; requiredApprovals: number };
     preapproved?: boolean;
-  }>(`/alerts/incidents/${encodeURIComponent(incidentId)}/remediations`, input);
+  }>(`/incidents/${encodeURIComponent(incidentId)}/remediations`, input);
   return data;
 }
 
 export async function preapprovalOverview(): Promise<PreapprovalOverview> {
-  const { data } = await http.get<PreapprovalOverview>('/alerts/remediation/preapproval');
+  const { data } = await http.get<PreapprovalOverview>('/incidents/remediation/preapproval');
   return data;
 }
 
 export async function setPreapprovalEnabled(enabled: boolean): Promise<{ enabled: boolean }> {
-  const { data } = await http.put<{ enabled: boolean }>('/alerts/remediation/preapproval', { enabled });
+  const { data } = await http.put<{ enabled: boolean }>('/incidents/remediation/preapproval', { enabled });
   return data;
 }
 
@@ -242,20 +242,20 @@ export async function setPreapproval(
   input: RemediationPreapprovalInput,
 ): Promise<RemediationPreapproval> {
   const { data } = await http.put<{ preapproval: RemediationPreapproval }>(
-    `/alerts/remediation/actions/${encodeURIComponent(actionId)}/preapproval`,
+    `/incidents/remediation/actions/${encodeURIComponent(actionId)}/preapproval`,
     input,
   );
   return data.preapproval;
 }
 
 export async function clearPreapproval(actionId: string) {
-  await http.delete(`/alerts/remediation/actions/${encodeURIComponent(actionId)}/preapproval`);
+  await http.delete(`/incidents/remediation/actions/${encodeURIComponent(actionId)}/preapproval`);
 }
 
 /** Another person confirms a pre-approval (an L3 action needs two). */
 export async function confirmPreapproval(actionId: string): Promise<RemediationPreapproval> {
   const { data } = await http.post<{ preapproval: RemediationPreapproval }>(
-    `/alerts/remediation/actions/${encodeURIComponent(actionId)}/preapproval/confirm`,
+    `/incidents/remediation/actions/${encodeURIComponent(actionId)}/preapproval/confirm`,
   );
   return data.preapproval;
 }

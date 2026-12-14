@@ -1,20 +1,21 @@
-import type * as React from 'react';
+import * as React from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router-dom';
 
 import type { ProductStateProps } from '@/product/states';
 import { ListPage } from '@/product/templates';
 import { useAlertsSidebarStore } from '@/stores/sidebarCollapse';
 
-import { AlertsNav } from './Layout';
+import { ModuleNav, ModuleViews, moduleOf } from './Layout';
 
 /**
- * The frame every page of the Alerts module stands in.
+ * The frame every page of the reliability modules (Incidents, Alerts, On-call) stands in.
  *
- * The module has one name. Which page is open is said by the menu of its pages
- * beside it, so the title above does not change from page to page, and the
- * actions in the header are the ones that belong to the page being read.
+ * A module has one name. Which page is open is said by the menu of its pages beside it, so the
+ * title above does not change from page to page, and the actions in the header are the ones that
+ * belong to the page being read. A page with views shows them as tabs above what it lists.
  */
-export function AlertsPage({
+export function ModulePage({
   action,
   lead,
   listHead,
@@ -31,19 +32,31 @@ export function AlertsPage({
   children?: React.ReactNode;
 }) {
   const { t } = useTranslation('alerts');
+  const { pathname } = useLocation();
+  const module = moduleOf(pathname);
   // A wide page (a timetable, a table of many columns) is read with the menu folded away.
-  const folded = useAlertsSidebarStore((state) => state.collapsed);
-  const unfold = useAlertsSidebarStore((state) => state.toggle);
+  const folded = useAlertsSidebarStore((store) => store.collapsed);
+  const unfold = useAlertsSidebarStore((store) => store.toggle);
+  const views = <ModuleViews />;
 
   return (
     <ListPage
       appearance="surface"
-      title={t('title')}
-      subtitle={t('subtitle')}
-      sections={<AlertsNav />}
+      title={t(`modules.${module}.title`)}
+      subtitle={t(`modules.${module}.subtitle`)}
+      sections={<ModuleNav module={module} />}
       sectionNavigation={{ collapsed: folded, onExpand: unfold, expandLabel: t('subnav.expand_navigation') }}
       toolbar={action}
-      lead={lead}
+      lead={
+        lead ? (
+          <>
+            {views}
+            {lead}
+          </>
+        ) : (
+          views
+        )
+      }
       listHead={listHead}
       state={state}
       {...(contentSurface !== undefined ? { contentSurface } : {})}

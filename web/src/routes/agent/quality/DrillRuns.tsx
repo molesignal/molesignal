@@ -57,7 +57,7 @@ export function DrillRuns({
             </h3>
             <span className="text-tx-3">{t(`quality.drills.sources.${drill.source}`)}</span>
             <Link
-              to={`/alerts/incidents/${encodeURIComponent(drill.incidentId)}`}
+              to={`/incidents/detail/${encodeURIComponent(drill.incidentId)}`}
               className="ml-auto text-[var(--blue-ink)] hover:text-tx-0"
             >
               {t('quality.drills.open_incident')}

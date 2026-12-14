@@ -30,7 +30,7 @@ export function IncidentMajor({ incident, surface }: { incident: Incident; surfa
   const { t } = useTranslation('alerts');
   const queryClient = useQueryClient();
   const { users, nameOf } = useUsers();
-  const access = useActionAccess({ permission: 'alerts.incidents.escalate' });
+  const access = useActionAccess({ permission: 'incidents.escalate' });
   const [updating, setUpdating] = React.useState(false);
   const [title, setTitle] = React.useState('');
   const key = ['incident-response', incident.id];

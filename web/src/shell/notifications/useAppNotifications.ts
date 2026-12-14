@@ -26,7 +26,7 @@ function useIncidentNotifications(): AppNotification[] {
   const query = useQuery({
     queryKey: ['alerts', 'incidents', 'active'],
     queryFn: () => incidentsApi.list(),
-    enabled: !!ctx && canAccessProductPath('/alerts/incidents', access),
+    enabled: !!ctx && canAccessProductPath('/incidents/list', access),
     refetchInterval: 30_000,
   });
 
@@ -45,7 +45,7 @@ function useIncidentNotifications(): AppNotification[] {
       }),
       severity: incident.severity,
       incidentId: incident.id,
-      to: `/alerts/incidents/${encodeURIComponent(incident.id)}`,
+      to: `/incidents/detail/${encodeURIComponent(incident.id)}`,
     }));
 }
 

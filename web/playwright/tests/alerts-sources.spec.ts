@@ -219,17 +219,17 @@ test('an incident an alert source opened names the source and lists its group, n
   page.on('request', (request) => {
     if (request.url().includes('/api/v1/alerts/rules/src-1')) ruleReads.push(request.url());
   });
-  await page.route(/\/api\/v1\/alerts\/incidents(\?.*)?$/, (route) => route.fulfill({ json: [incident] }));
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-ext$/, (route) => route.fulfill({ json: incident }));
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-ext\/source$/, (route) => route.fulfill({ json: incidentSource }));
+  await page.route(/\/api\/v1\/incidents(\?.*)?$/, (route) => route.fulfill({ json: [incident] }));
+  await page.route(/\/api\/v1\/incidents\/inc-ext$/, (route) => route.fulfill({ json: incident }));
+  await page.route(/\/api\/v1\/incidents\/inc-ext\/source$/, (route) => route.fulfill({ json: incidentSource }));
   await page.route(/\/api\/v1\/alerts\/sources$/, (route) => route.fulfill({ json: [source] }));
 
-  await page.goto('/alerts/incidents');
+  await page.goto('/incidents/list');
   const row = page.locator('tbody tr').first();
   await expect(row).toContainText('Alertmanager');
   await expect(row).toContainText('Production Prometheus');
 
-  await page.goto('/alerts/incidents/inc-ext');
+  await page.goto('/incidents/detail/inc-ext');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('HighCPU');
   await expect(page.getByText('Source', { exact: true }).first()).toBeVisible();
   await expect(page.locator('a[href="/alerts/sources/src-1"]').first()).toHaveText('Production Prometheus');

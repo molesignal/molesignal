@@ -55,12 +55,12 @@ function swap(now: number, id: string, fields: Record<string, unknown>) {
 }
 
 async function routeSchedule(page: Page, schedule: ReturnType<typeof swapSchedule>, swaps: unknown[]) {
-  await page.route(/\/api\/v1\/schedules\/sch-swap$/, (route) => route.fulfill({ json: withCoverage(schedule, NOW) }));
-  await page.route(/\/api\/v1\/schedules\/sch-swap\/coverage(?:\?.*)?$/, (route) => {
+  await page.route(/\/api\/v1\/oncall\/schedules\/sch-swap$/, (route) => route.fulfill({ json: withCoverage(schedule, NOW) }));
+  await page.route(/\/api\/v1\/oncall\/schedules\/sch-swap\/coverage(?:\?.*)?$/, (route) => {
     const params = new URL(route.request().url()).searchParams;
     return route.fulfill({ json: scheduleCoverage(schedule, Number(params.get('from')), Number(params.get('to'))) });
   });
-  await page.route(/\/api\/v1\/schedules\/sch-swap\/swaps$/, (route) =>
+  await page.route(/\/api\/v1\/oncall\/schedules\/sch-swap\/swaps$/, (route) =>
     route.request().method() === 'GET' ? route.fulfill({ json: { swaps } }) : route.fallback(),
   );
 }
@@ -71,13 +71,13 @@ test('someone on call asks a member to take their shift', async ({ page, mockSer
   await routeSchedule(page, swapSchedule(now), []);
 
   let sent: Record<string, unknown> | null = null;
-  await page.route(/\/api\/v1\/schedules\/sch-swap\/swaps$/, async (route) => {
+  await page.route(/\/api\/v1\/oncall\/schedules\/sch-swap\/swaps$/, async (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     sent = route.request().postDataJSON() as Record<string, unknown>;
     return route.fulfill({ json: swap(now, 'sw-new', { requesterId: 'dev', targetId: 'u2', ...sent }) });
   });
 
-  await page.goto('/alerts/schedules/sch-swap');
+  await page.goto('/oncall/schedules/sch-swap');
   await page.getByRole('button', { name: 'Ask for a swap' }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Ask for a swap' });
@@ -105,7 +105,7 @@ test('the person asked answers, and a manager approves when the schedule needs i
   ]);
 
   const answered: string[] = [];
-  await page.route(/\/api\/v1\/schedules\/sch-swap\/swaps\/[^/]+\/(accept|approve)$/, (route) => {
+  await page.route(/\/api\/v1\/oncall\/schedules\/sch-swap\/swaps\/[^/]+\/(accept|approve)$/, (route) => {
     const [, id, answer] = /swaps\/([^/]+)\/(\w+)$/.exec(route.request().url()) ?? [];
     answered.push(`${id}:${answer}`);
     return route.fulfill({
@@ -113,7 +113,7 @@ test('the person asked answers, and a manager approves when the schedule needs i
     });
   });
 
-  await page.goto('/alerts/schedules/sch-swap');
+  await page.goto('/oncall/schedules/sch-swap');
 
   const asked = page.locator('[data-swap="sw-ask"]');
   await expect(asked).toContainText('Kenji Watanabe asks');
@@ -141,13 +141,13 @@ test('a schedule asks for approval of swaps from its editor', async ({ page, moc
   await routeSchedule(page, swapSchedule(now), []);
 
   let saved: Record<string, unknown> | null = null;
-  await page.route(/\/api\/v1\/schedules\/sch-swap$/, async (route) => {
+  await page.route(/\/api\/v1\/oncall\/schedules\/sch-swap$/, async (route) => {
     if (route.request().method() !== 'PUT') return route.fallback();
     saved = route.request().postDataJSON() as Record<string, unknown>;
     return route.fulfill({ json: { ...swapSchedule(now), ...saved } });
   });
 
-  await page.goto('/alerts/schedules/sch-swap');
+  await page.goto('/oncall/schedules/sch-swap');
   await page.getByTestId('page-header').getByRole('button', { name: 'Edit schedule' }).click();
   await page.getByRole('switch', { name: 'Swaps need approval' }).click();
   await page.getByRole('button', { name: 'Save' }).click();
@@ -159,18 +159,18 @@ test('my swaps and my own calendar from the schedules list', async ({ page, mock
   await mountMockRoutes(page, mockServer.port);
   const now = NOW;
 
-  await page.route(/\/api\/v1\/schedules\/swaps$/, (route) =>
+  await page.route(/\/api\/v1\/oncall\/schedules\/swaps$/, (route) =>
     route.fulfill({ json: { swaps: [swap(now, 'sw-mine', {}), swap(now, 'sw-sent', { requesterId: 'dev', targetId: 'u3' })] } }),
   );
   let feeds: unknown[] = [];
-  await page.route(/\/api\/v1\/schedules\/calendar-feeds$/, (route) => {
+  await page.route(/\/api\/v1\/oncall\/schedules\/calendar-feeds$/, (route) => {
     if (route.request().method() === 'GET') return route.fulfill({ json: { feeds } });
     const feed = { id: 'feed-1', scheduleId: null, scheduleName: null, createdAt: now, lastUsedAt: null };
     feeds = [feed];
-    return route.fulfill({ json: { feed, path: '/api/v1/public/calendar/0123abcd.ics', url: null } });
+    return route.fulfill({ json: { feed, path: '/api/v1/public/oncall/calendar/0123abcd.ics', url: null } });
   });
 
-  await page.goto('/alerts/schedules');
+  await page.goto('/oncall/schedules');
 
   const swapsButton = page.locator('[data-my-swaps-button]');
   await expect(swapsButton).toContainText('1');
@@ -178,7 +178,7 @@ test('my swaps and my own calendar from the schedules list', async ({ page, mock
   const mine = page.getByRole('dialog', { name: 'My shift swaps' });
   await expect(mine.locator('[data-swap="sw-mine"]').getByRole('link', { name: 'Search on-call' })).toHaveAttribute(
     'href',
-    '/alerts/schedules/sch-swap',
+    '/oncall/schedules/sch-swap',
   );
   await expect(mine.locator('[data-swap="sw-mine"]').getByRole('button', { name: 'Accept' })).toBeVisible();
   await expect(mine.locator('[data-swap="sw-sent"]').getByRole('button', { name: 'Withdraw' })).toBeVisible();
@@ -189,11 +189,11 @@ test('my swaps and my own calendar from the schedules list', async ({ page, mock
   await subscribe.getByRole('button', { name: 'Create address' }).click();
   const origin = new URL(page.url()).origin;
   await expect(subscribe.locator('[data-calendar-subscription]')).toContainText(
-    `${origin}/api/v1/public/calendar/0123abcd.ics`,
+    `${origin}/api/v1/public/oncall/calendar/0123abcd.ics`,
   );
   await expect(subscribe).toContainText('No external address is set for this instance');
   await expect(subscribe.getByRole('link', { name: 'Open in calendar app' })).toHaveAttribute(
     'href',
-    `${origin.replace(/^https?:\/\//, 'webcal://')}/api/v1/public/calendar/0123abcd.ics`,
+    `${origin.replace(/^https?:\/\//, 'webcal://')}/api/v1/public/oncall/calendar/0123abcd.ics`,
   );
 });

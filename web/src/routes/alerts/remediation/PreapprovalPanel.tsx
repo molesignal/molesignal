@@ -49,7 +49,7 @@ const STATE_INK: Record<string, string> = {
 
 /** Pre-approving takes what approving takes. */
 function usePreapproveAccess() {
-  const preapprove = useActionAccess({ permission: 'alerts.remediation.preapprove' });
+  const preapprove = useActionAccess({ permission: 'incidents.remediation.preapprove' });
   const approve = useActionAccess({ permission: 'agent.approve' });
 
   return preapprove.disabled ? preapprove : approve;
@@ -59,7 +59,7 @@ function usePreapproveAccess() {
 export function PreapprovalSwitch() {
   const { t } = useTranslation('alerts');
   const queryClient = useQueryClient();
-  const access = useActionAccess({ permission: 'alerts.remediation.preapprove' });
+  const access = useActionAccess({ permission: 'incidents.remediation.preapprove' });
   const overview = useQuery({ queryKey: PREAPPROVAL_KEY, queryFn: remediationApi.preapprovalOverview });
 
   const switchTo = useMutation({

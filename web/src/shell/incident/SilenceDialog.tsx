@@ -45,7 +45,7 @@ export function IncidentSilenceDialog({
 }: IncidentSilenceDialogProps) {
   const { t } = useTranslation('alerts');
   const queryClient = useQueryClient();
-  const silenceAccess = useActionAccess({ permission: 'alerts.incidents.silence' });
+  const silenceAccess = useActionAccess({ permission: 'incidents.silence' });
   const [durationSecs, setDurationSecs] = React.useState('3600');
   const [comment, setComment] = React.useState('');
 

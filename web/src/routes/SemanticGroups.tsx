@@ -21,7 +21,7 @@ import { JsonEditor } from '@/shell/JsonEditor';
 import { queryStateFor } from '@/shell/query/State';
 import { toast } from '@/shell/ui/sonner';
 
-import { AlertsPage } from './alerts/Frame';
+import { ModulePage } from './alerts/Frame';
 
 const OP_OPTIONS: Array<{ value: api.MatchOp; label: string }> = [
   { value: 'eq', label: '= (eq)' },
@@ -92,7 +92,7 @@ export function SemanticGroups() {
 
   return (
     <>
-      <AlertsPage
+      <ModulePage
         action={
           <>
             <ChromeButton
@@ -174,7 +174,7 @@ export function SemanticGroups() {
             },
           ]}
         />
-      </AlertsPage>
+      </ModulePage>
 
       <GroupDrawer
         open={editing !== null}

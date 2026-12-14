@@ -233,7 +233,7 @@ export async function clusters(): Promise<{ local: string; clusters: ClusterChoi
 
 export async function incidentSource(incidentId: string): Promise<IncidentSource> {
   const { data } = await http.get<IncidentSource>(
-    `/alerts/incidents/${encodeURIComponent(incidentId)}/source`,
+    `/incidents/${encodeURIComponent(incidentId)}/source`,
   );
   return data;
 }

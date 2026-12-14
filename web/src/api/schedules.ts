@@ -23,31 +23,31 @@ export interface OverrideInput {
 }
 
 export async function list(): Promise<Schedule[]> {
-  const { data } = await http.get<Schedule[]>('/schedules');
+  const { data } = await http.get<Schedule[]>('/oncall/schedules');
   return data;
 }
 export async function get(id: string): Promise<Schedule> {
-  const { data } = await http.get<Schedule>(`/schedules/${id}`);
+  const { data } = await http.get<Schedule>(`/oncall/schedules/${id}`);
   return data;
 }
 export async function create(s: ScheduleInput): Promise<Schedule> {
-  const { data } = await http.post<Schedule>('/schedules', s);
+  const { data } = await http.post<Schedule>('/oncall/schedules', s);
   return data;
 }
 export async function update(id: string, s: ScheduleInput): Promise<Schedule> {
-  const { data } = await http.put<Schedule>(`/schedules/${id}`, s);
+  const { data } = await http.put<Schedule>(`/oncall/schedules/${id}`, s);
   return data;
 }
 export async function remove(id: string) {
-  await http.delete(`/schedules/${id}`);
+  await http.delete(`/oncall/schedules/${id}`);
 }
 /** Append an override; the backend returns the full updated schedule. */
 export async function addOverride(id: string, ov: OverrideInput): Promise<Schedule> {
-  const { data } = await http.post<Schedule>(`/schedules/${id}/overrides`, ov);
+  const { data } = await http.post<Schedule>(`/oncall/schedules/${id}/overrides`, ov);
   return data;
 }
 export async function removeOverride(id: string, overrideId: string): Promise<Schedule> {
-  const { data } = await http.delete<Schedule>(`/schedules/${id}/overrides/${overrideId}`);
+  const { data } = await http.delete<Schedule>(`/oncall/schedules/${id}/overrides/${overrideId}`);
   return data;
 }
 export async function updateOverride(
@@ -56,14 +56,14 @@ export async function updateOverride(
   ov: OverrideInput,
 ): Promise<Schedule> {
   const { data } = await http.put<Schedule>(
-    `/schedules/${id}/overrides/${overrideId}`,
+    `/oncall/schedules/${id}/overrides/${overrideId}`,
     ov,
   );
   return data;
 }
 /** Who is on call when in `[from, to)` (micros, at most 90 days), as the server works it out. */
 export async function coverage(id: string, from: number, to: number): Promise<ScheduleCoverage> {
-  const { data } = await http.get<ScheduleCoverage>(`/schedules/${id}/coverage`, {
+  const { data } = await http.get<ScheduleCoverage>(`/oncall/schedules/${id}/coverage`, {
     params: { from, to },
   });
   return data;
@@ -76,12 +76,12 @@ export type CoveragePreviewInput = Pick<Schedule, 'timezone' | 'enabled' | 'rota
 };
 
 export async function previewCoverage(input: CoveragePreviewInput): Promise<ScheduleCoverage> {
-  const { data } = await http.post<ScheduleCoverage>('/schedules/coverage-preview', input);
+  const { data } = await http.post<ScheduleCoverage>('/oncall/schedules/coverage-preview', input);
   return data;
 }
 
 export async function whoIsOnCall(id: string, at?: number): Promise<{ userId: string | null }> {
-  const { data } = await http.get<{ userId: string | null }>(`/schedules/${id}/on-call`, {
+  const { data } = await http.get<{ userId: string | null }>(`/oncall/schedules/${id}/on-call`, {
     params: at ? { at } : undefined,
   });
   return data;
@@ -106,21 +106,21 @@ export interface IssuedCalendarFeed {
 }
 
 export async function calendarFeeds(): Promise<CalendarFeed[]> {
-  const { data } = await http.get<{ feeds: CalendarFeed[] }>('/schedules/calendar-feeds');
+  const { data } = await http.get<{ feeds: CalendarFeed[] }>('/oncall/schedules/calendar-feeds');
   return data.feeds;
 }
 
 /** Makes the feed, or gives the existing one a new address (the old one stops working). */
 export async function createCalendarFeed(scheduleId?: string): Promise<IssuedCalendarFeed> {
   const { data } = await http.post<IssuedCalendarFeed>(
-    '/schedules/calendar-feeds',
+    '/oncall/schedules/calendar-feeds',
     scheduleId ? { scheduleId: scheduleId } : {},
   );
   return data;
 }
 
 export async function deleteCalendarFeed(id: string) {
-  await http.delete(`/schedules/calendar-feeds/${encodeURIComponent(id)}`);
+  await http.delete(`/oncall/schedules/calendar-feeds/${encodeURIComponent(id)}`);
 }
 
 export type SwapStatus =
@@ -163,20 +163,20 @@ export type SwapAnswer = 'accept' | 'decline' | 'cancel' | 'approve' | 'reject';
 
 /** The swaps I asked for and those asking me. */
 export async function mySwaps(): Promise<SwapRequest[]> {
-  const { data } = await http.get<{ swaps: SwapRequest[] }>('/schedules/swaps');
+  const { data } = await http.get<{ swaps: SwapRequest[] }>('/oncall/schedules/swaps');
   return data.swaps;
 }
 
 export async function swaps(scheduleId: string): Promise<SwapRequest[]> {
   const { data } = await http.get<{ swaps: SwapRequest[] }>(
-    `/schedules/${encodeURIComponent(scheduleId)}/swaps`,
+    `/oncall/schedules/${encodeURIComponent(scheduleId)}/swaps`,
   );
   return data.swaps;
 }
 
 export async function requestSwap(scheduleId: string, input: SwapInput): Promise<SwapRequest> {
   const { data } = await http.post<SwapRequest>(
-    `/schedules/${encodeURIComponent(scheduleId)}/swaps`,
+    `/oncall/schedules/${encodeURIComponent(scheduleId)}/swaps`,
     input,
   );
   return data;
@@ -188,7 +188,7 @@ export async function answerSwap(
   answer: SwapAnswer,
 ): Promise<SwapRequest> {
   const { data } = await http.post<SwapRequest>(
-    `/schedules/${encodeURIComponent(scheduleId)}/swaps/${encodeURIComponent(swapId)}/${answer}`,
+    `/oncall/schedules/${encodeURIComponent(scheduleId)}/swaps/${encodeURIComponent(swapId)}/${answer}`,
   );
   return data;
 }

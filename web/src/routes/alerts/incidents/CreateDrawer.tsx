@@ -41,18 +41,36 @@ const MAX_PEOPLE = 10;
 /** The longest title the server keeps. */
 const MAX_TITLE = 200;
 
+/** What a new incident starts from when it is opened from something else, such as an issue. */
+export interface IncidentDraft {
+  title: string;
+  description: string;
+  /** Comma separated, as the field takes them. */
+  services: string;
+  /** `key=value` pairs, one per line, as the field takes them. */
+  labels: string;
+}
+
 /**
  * An incident opened by hand, for what no rule caught: a customer's report, something someone
  * saw. It says what happened and how bad, and who should take it; it then pages like any other.
  */
-export function IncidentCreateDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function IncidentCreateDrawer({
+  open,
+  onClose,
+  initial,
+}: {
+  open: boolean;
+  onClose: () => void;
+  initial?: IncidentDraft | undefined;
+}) {
   const { t } = useTranslation('alerts');
   const levels = useImportance();
   const priorities = prioritiesOf(levels);
   const urgencies = urgenciesOf(levels);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const access = useActionAccess({ permission: 'alerts.incidents.create' });
+  const access = useActionAccess({ permission: 'incidents.create' });
   const users = useUsers();
   const teams = useTeams();
   const policies = useQuery({ queryKey: ['escalation-policies'], queryFn: () => escalationsApi.list(), enabled: open });
@@ -71,8 +89,8 @@ export function IncidentCreateDrawer({ open, onClose }: { open: boolean; onClose
 
   React.useEffect(() => {
     if (!open) return;
-    setTitle('');
-    setDescription('');
+    setTitle(initial?.title.slice(0, MAX_TITLE) ?? '');
+    setDescription(initial?.description ?? '');
     setSeverity('error');
     setPriority('');
     setUrgency('');
@@ -80,10 +98,10 @@ export function IncidentCreateDrawer({ open, onClose }: { open: boolean; onClose
     setTeamId('');
     setPolicyId('');
     setPeople([]);
-    setServices('');
-    setLabels('');
+    setServices(initial?.services ?? '');
+    setLabels(initial?.labels ?? '');
     setMajor(false);
-  }, [open]);
+  }, [open, initial]);
 
   const assignment = (): NewIncidentAssignment => {
     if (assignKind === 'team') return { kind: 'team', teamId: teamId };
@@ -109,7 +127,7 @@ export function IncidentCreateDrawer({ open, onClose }: { open: boolean; onClose
       toast.success(t('create_incident.created'));
       await refreshIncidents(queryClient, incident.id);
       onClose();
-      navigate(`/alerts/incidents/${encodeURIComponent(incident.id)}`);
+      navigate(`/incidents/detail/${encodeURIComponent(incident.id)}`);
     },
     onError: (error) => toast.error(toApiError(error).message),
   });

@@ -17,7 +17,7 @@ import type { Schedule } from '@/types/alerting';
 import { myShift } from './myShift';
 import { Panel } from './Panel';
 
-const SCHEDULES_PATH = '/alerts/schedules';
+const SCHEDULES_PATH = '/oncall/schedules';
 
 /** A shift's span in the reader's time zone, the day said once when it starts and ends on it. */
 function shiftSpan(startAt: number, endAt: number, locale: string, timeZone: string, hour12: boolean): string {

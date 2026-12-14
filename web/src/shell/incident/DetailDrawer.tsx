@@ -24,7 +24,7 @@ import { PRIORITY_TONE, SEVERITY_TONE, STATUS_TONE } from './tones';
 
 /**
  * Incident detail drawer. Loads the full incident via
- * `GET /alerts/incidents/{id}` (which
+ * `GET /incidents/{id}` (which
  * returns complete `trace_ids` / `host_ids` / `affected_services` /
  * `triggering_query.sample_values`, unlike the list endpoint which
  * truncates each handle list to the top 1 element).
@@ -45,9 +45,9 @@ export function IncidentDetailDrawer({ incidentId, onClose }: IncidentDetailDraw
   const queryClient = useQueryClient();
   const [silenceOpen, setSilenceOpen] = React.useState(false);
   const acknowledgePermission = useActionAccess({
-    permission: 'alerts.incidents.acknowledge',
+    permission: 'incidents.acknowledge',
   });
-  const silencePermission = useActionAccess({ permission: 'alerts.incidents.silence' });
+  const silencePermission = useActionAccess({ permission: 'incidents.silence' });
 
   React.useEffect(() => {
     if (!incidentId) setSilenceOpen(false);

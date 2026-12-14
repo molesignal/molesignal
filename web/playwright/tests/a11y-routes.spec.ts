@@ -129,8 +129,8 @@ const ROUTES: Array<{ path: string; label: string }> = [
   // has pre-existing axe critical violations (unlabeled form controls).
   // Exclude until the editor itself is a11y-cleaned in a follow-up.
   // { path: '/dashboards/sample-id/panels/new', label: 'dashboards-new-panel' },
-  { path: '/alerts/history', label: 'alerts-history' },
-  { path: '/alerts/insights', label: 'alerts-insights' },
+  { path: '/incidents/list/all', label: 'alerts-history' },
+  { path: '/incidents/insights', label: 'alerts-insights' },
 ];
 
 const STRICT_ROUTES = new Set([

@@ -19,7 +19,7 @@ import { IncidentSection } from './Section';
 /**
  * AI root-cause analysis. The backend generates one for an active incident
  * within a couple of minutes; the button asks for one now
- * (`POST /alerts/incidents/{id}/rca`). Until one exists the read returns
+ * (`POST /incidents/{id}/rca`). Until one exists the read returns
  * nothing, which is not an error. Under the summary, the evidence it cites.
  */
 export function IncidentRcaSection({ incidentId, surface = false }: { incidentId: string; surface?: boolean }) {

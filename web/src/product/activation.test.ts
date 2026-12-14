@@ -31,7 +31,7 @@ const EVERY_READ: PermissionKey[] = [
   'streams.query',
   'dashboards.read',
   'alerts.rules.read',
-  'schedules.read',
+  'oncall.schedules.read',
   'notify.connectors.read',
   'agent.models.read',
   'pipelines.read',
@@ -44,7 +44,7 @@ const EVERY_CONFIGURE: PermissionKey[] = [
   'saved_views.create',
   'dashboards.create',
   'alerts.rules.manage',
-  'schedules.create',
+  'oncall.schedules.create',
   'notify.connectors.manage',
   'agent.models.manage',
   'pipelines.create',
@@ -110,7 +110,7 @@ describe('deriveActivationState', () => {
       deriveActivationState(EMPTY_ORG, FULL_ACCESS).steps.map((step) => [step.id, step.to]),
     );
 
-    expect(to.schedule).toBe('/alerts/schedules');
+    expect(to.schedule).toBe('/oncall/schedules');
     expect(to.notification).toBe('/settings/notify/connectors');
     expect(to.ai).toBe('/agent/settings/models');
   });
@@ -263,7 +263,7 @@ describe('deriveActivationState', () => {
   });
 
   it('does not hold a reader who can see fewer than three steps to three', () => {
-    const narrow = access(['streams.read', 'logs.write', 'schedules.read', 'schedules.create']);
+    const narrow = access(['streams.read', 'logs.write', 'oncall.schedules.read', 'oncall.schedules.create']);
 
     expect(deriveActivationState(EMPTY_ORG, narrow).ready).toBe(false);
     expect(
@@ -368,7 +368,7 @@ describe('canReadActivationStep', () => {
     expect(canReadActivationStep('notification', access(['notify.connectors.read']))).toBe(true);
     expect(canReadActivationStep('notification', access(['notify.connectors.manage']))).toBe(false);
     expect(canReadActivationStep('ai', access(['agent.models.read']))).toBe(true);
-    expect(canReadActivationStep('schedule', access(['schedules.read']))).toBe(true);
+    expect(canReadActivationStep('schedule', access(['oncall.schedules.read']))).toBe(true);
   });
 
   it('keeps recent dashboards for a platform session, whose read is its own', () => {
@@ -377,7 +377,7 @@ describe('canReadActivationStep', () => {
 
   it('asks for nothing until what the reader holds is known', () => {
     expect(
-      canReadActivationStep('schedule', access(['schedules.read'], [], 'loading')),
+      canReadActivationStep('schedule', access(['oncall.schedules.read'], [], 'loading')),
     ).toBe(false);
     expect(canReadActivationStep('schedule', null)).toBe(false);
   });

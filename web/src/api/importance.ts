@@ -44,11 +44,11 @@ export const DEFAULT_LEVELS: ImportanceLevels = {
 };
 
 export async function get(): Promise<StoredImportance> {
-  const { data } = await http.get<StoredImportance>('/alerts/importance');
+  const { data } = await http.get<StoredImportance>('/incidents/importance');
   return data;
 }
 
 export async function save(levels: ImportanceLevels): Promise<StoredImportance> {
-  const { data } = await http.put<StoredImportance>('/alerts/importance', levels);
+  const { data } = await http.put<StoredImportance>('/incidents/importance', levels);
   return data;
 }

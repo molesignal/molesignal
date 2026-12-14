@@ -54,6 +54,8 @@ export type ProductOwnerModule =
   | 'infrastructure'
   | 'dashboards'
   | 'alerts'
+  | 'incidents'
+  | 'oncall'
   | 'synthetics'
   | 'streams'
   | 'pipelines'

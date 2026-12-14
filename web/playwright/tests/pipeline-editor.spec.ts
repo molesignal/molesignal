@@ -919,10 +919,10 @@ test.describe('Pipeline editor', () => {
       urgency: 'high',
     };
 
-    await page.route(/\/api\/v1\/alerts\/incidents(\?.*)?$/, (route) =>
+    await page.route(/\/api\/v1\/incidents(\?.*)?$/, (route) =>
       route.fulfill({ json: [{ ...incident, affectedServices: ['checkout'] }] }),
     );
-    await page.route(/\/api\/v1\/alerts\/incidents\/inc-1$/, (route) => route.fulfill({ json: incident }));
+    await page.route(/\/api\/v1\/incidents\/inc-1$/, (route) => route.fulfill({ json: incident }));
 
     await page.goto('/pipelines/new');
     await nameField(page).fill('tidy');

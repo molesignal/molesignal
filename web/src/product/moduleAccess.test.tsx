@@ -32,7 +32,7 @@ function access(
   };
 }
 
-const PAGES = ['/alerts/incidents', '/alerts/routing', '/alerts/schedules'] as const;
+const PAGES = ['/incidents/list', '/alerts/routing', '/oncall/schedules'] as const;
 
 function openable() {
   return renderHook(() => useOpenablePages(PAGES, (path) => path)).result.current;
@@ -47,7 +47,7 @@ function landing() {
     <MemoryRouter initialEntries={['/alerts']}>
       <Routes>
         <Route path="/alerts" element={<FirstOpenablePage paths={PAGES} />} />
-        <Route path="/alerts/:page" element={<Opened />} />
+        <Route path="*" element={<Opened />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -60,22 +60,22 @@ describe('useOpenablePages', () => {
 
   it('leaves out the pages the catalog closes to the reader', () => {
     session.access = access([
-      ['/alerts/incidents', false],
+      ['/incidents/list', false],
       ['/alerts/routing', true],
-      ['/alerts/schedules', false],
+      ['/oncall/schedules', false],
     ]);
 
     expect(openable()).toEqual(['/alerts/routing']);
   });
 
   it('keeps a page the catalog says nothing about, which is for the route guard to decide', () => {
-    session.access = access([['/alerts/incidents', false]]);
+    session.access = access([['/incidents/list', false]]);
 
-    expect(openable()).toEqual(['/alerts/routing', '/alerts/schedules']);
+    expect(openable()).toEqual(['/alerts/routing', '/oncall/schedules']);
   });
 
   it('offers them all until what the reader holds is known', () => {
-    session.access = access([['/alerts/incidents', false]], 'loading');
+    session.access = access([['/incidents/list', false]], 'loading');
 
     expect(openable()).toEqual(PAGES);
   });
@@ -84,19 +84,19 @@ describe('useOpenablePages', () => {
 describe('FirstOpenablePage', () => {
   it('opens on the first page the reader may see', () => {
     session.access = access([
-      ['/alerts/incidents', false],
+      ['/incidents/list', false],
       ['/alerts/routing', false],
-      ['/alerts/schedules', true],
+      ['/oncall/schedules', true],
     ]);
     landing();
 
-    expect(screen.getByText('/alerts/schedules')).toBeTruthy();
+    expect(screen.getByText('/oncall/schedules')).toBeTruthy();
   });
 
   it('opens on the first page when none is open, so that the guard can say why', () => {
     session.access = access(PAGES.map((path) => [path, false] as const));
     landing();
 
-    expect(screen.getByText('/alerts/incidents')).toBeTruthy();
+    expect(screen.getByText('/incidents/list')).toBeTruthy();
   });
 });

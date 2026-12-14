@@ -143,7 +143,7 @@ function entryText(
       return (
         <>
           {t('incident_timeline.merged', { actor })}{' '}
-          <Link className="text-tx-0 underline-offset-2 hover:underline" to={`/alerts/incidents/${String(detail.into)}`}>
+          <Link className="text-tx-0 underline-offset-2 hover:underline" to={`/incidents/detail/${String(detail.into)}`}>
             {t('incident_timeline.merged_target')}
           </Link>
         </>
@@ -242,7 +242,7 @@ function entryText(
           {t('incident_timeline.inhibited', { rule: String(detail.ruleName ?? '') })}{' '}
           <Link
             className="text-tx-0 underline-offset-2 hover:underline"
-            to={`/alerts/incidents/${String(detail.sourceIncidentId ?? '')}`}
+            to={`/incidents/detail/${String(detail.sourceIncidentId ?? '')}`}
           >
             {String(detail.sourceSummary ?? '')}
           </Link>
@@ -348,7 +348,7 @@ export function IncidentTimelineView({ incident }: { incident: Incident }) {
   const queryClient = useQueryClient();
   const users = useUsers();
   const teams = useTeams();
-  const access = useActionAccess({ permission: 'alerts.incidents.update' });
+  const access = useActionAccess({ permission: 'incidents.update' });
   const [note, setNote] = React.useState('');
   const [view, setView] = React.useState<TimelineView>('all');
 
@@ -455,7 +455,7 @@ export function IncidentTimelineView({ incident }: { incident: Incident }) {
             {merged.map((child) => (
               <li key={child.id} className="flex min-w-0 items-center gap-2 font-sans text-xs">
                 <Link
-                  to={`/alerts/incidents/${child.id}`}
+                  to={`/incidents/detail/${child.id}`}
                   className="min-w-0 truncate text-tx-0 underline-offset-2 hover:underline"
                 >
                   {child.summary}

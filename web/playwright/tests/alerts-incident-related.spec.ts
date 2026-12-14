@@ -9,10 +9,10 @@ const MINUTE = 60_000_000;
 test('an incident names past ones like it and the changes near its trigger', async ({ page, mockServer }) => {
   await mountMockRoutes(page, mockServer.port);
 
-  const incident = await (await page.request.get(`http://127.0.0.1:${mockServer.port}/api/v1/alerts/incidents/inc-2292`)).json();
+  const incident = await (await page.request.get(`http://127.0.0.1:${mockServer.port}/api/v1/incidents/inc-2292`)).json();
   const triggered: number = incident.createdAt;
 
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-2292\/similar$/, (route) =>
+  await page.route(/\/api\/v1\/incidents\/inc-2292\/similar$/, (route) =>
     route.fulfill({
       json: {
         incidents: [
@@ -33,7 +33,7 @@ test('an incident names past ones like it and the changes near its trigger', asy
       },
     }),
   );
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-2292\/changes$/, (route) =>
+  await page.route(/\/api\/v1\/incidents\/inc-2292\/changes$/, (route) =>
     route.fulfill({
       json: {
         from: triggered - 30 * MINUTE,
@@ -56,13 +56,13 @@ test('an incident names past ones like it and the changes near its trigger', asy
     }),
   );
 
-  await page.goto('/alerts/incidents/inc-2292');
+  await page.goto('/incidents/detail/inc-2292');
 
   const similar = page.locator('[data-incident-similar]');
   const past = similar.locator('[data-similar-incident="inc-2259"]');
   await expect(past.getByRole('link', { name: 'Checkout p95 above 800 ms during the sale' })).toHaveAttribute(
     'href',
-    '/alerts/incidents/inc-2259',
+    '/incidents/detail/inc-2259',
   );
   await expect(past).toContainText('lasted 50m');
   await expect(past).toContainText('resolved by Kenji Watanabe');
@@ -87,7 +87,7 @@ test('an incident names past ones like it and the changes near its trigger', asy
 
 test('an incident without history or changes says so', async ({ page, mockServer }) => {
   await mountMockRoutes(page, mockServer.port);
-  await page.goto('/alerts/incidents/inc-2292');
+  await page.goto('/incidents/detail/inc-2292');
 
   await expect(page.getByText('No similar incident in the last 90 days.')).toBeVisible();
   await expect(page.getByText(/Nothing was reported for these services/)).toBeVisible();

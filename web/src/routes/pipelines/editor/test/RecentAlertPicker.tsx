@@ -23,7 +23,7 @@ export function RecentAlertPicker({
   onFailure: (reason: string) => void;
 }) {
   const { t } = useTranslation('pipelines');
-  const access = useActionAccess({ permission: 'alerts.incidents.read' });
+  const access = useActionAccess({ permission: 'incidents.read' });
   const [loading, setLoading] = React.useState(false);
   const [picked, setPicked] = React.useState('');
 

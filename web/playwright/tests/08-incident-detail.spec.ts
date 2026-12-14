@@ -1,11 +1,11 @@
 /**
- * Incident detail — full-page deep link (`/alerts/incidents/:id`).
+ * Incident detail — full-page deep link (`/incidents/detail/:id`).
  *
  * Verifies the bookmarkable, keyboard-navigable {@link IncidentDetail} page,
  * which reuses the drawer's `IncidentBody` renderer and wires acknowledge and
  * resolve actions to the backend:
  *
- *   navigate directly to /alerts/incidents/:id
+ *   navigate directly to /incidents/detail/:id
  *     → the title is the summary; the statement says how the incident stands
  *     → body surfaces timeline / cross-signal handles / triggering query
  *     → Acknowledge + Resolve mutate and refetch; an acknowledged incident no longer
@@ -64,11 +64,11 @@ test.describe('Incident detail — deep link', () => {
   });
 
   test('renders full incident context and the back link', async ({ page }) => {
-    await page.route(`**/api/v1/alerts/incidents/${INCIDENT_ID}`, (route) =>
+    await page.route(`**/api/v1/incidents/${INCIDENT_ID}`, (route) =>
       route.fulfill({ json: INCIDENT }),
     );
 
-    await page.goto(`/alerts/incidents/${INCIDENT_ID}`);
+    await page.goto(`/incidents/detail/${INCIDENT_ID}`);
 
     // Header title = summary.
     await expect(page.getByText(INCIDENT.summary)).toBeVisible({ timeout: 10_000 });
@@ -84,8 +84,8 @@ test.describe('Incident detail — deep link', () => {
     await expect(page.getByText(/percentile_cont/i)).toBeVisible();
     // The way back to the incidents list is the first crumb above the title.
     await expect(
-      page.getByTestId('page-header').getByRole('link', { name: 'Alerts', exact: true }),
-    ).toHaveAttribute('href', '/alerts/incidents');
+      page.getByTestId('page-header').getByRole('link', { name: 'Incidents', exact: true }),
+    ).toHaveAttribute('href', '/incidents/list');
   });
 
   test('Acknowledge then Resolve mutate, refetch, and re-gate the toolbar', async ({ page }) => {
@@ -95,19 +95,19 @@ test.describe('Incident detail — deep link', () => {
     // returning 'open' forever and hiding nothing.
     let status: 'open' | 'acknowledged' = 'open';
     let resolveCalled = false;
-    await page.route(`**/api/v1/alerts/incidents/${INCIDENT_ID}`, (route) =>
+    await page.route(`**/api/v1/incidents/${INCIDENT_ID}`, (route) =>
       route.fulfill({ json: { ...INCIDENT, status } }),
     );
-    await page.route(`**/api/v1/alerts/incidents/${INCIDENT_ID}/ack`, (route) => {
+    await page.route(`**/api/v1/incidents/${INCIDENT_ID}/ack`, (route) => {
       status = 'acknowledged';
       return route.fulfill({ status: 200, json: {} });
     });
-    await page.route(`**/api/v1/alerts/incidents/${INCIDENT_ID}/resolve`, (route) => {
+    await page.route(`**/api/v1/incidents/${INCIDENT_ID}/resolve`, (route) => {
       resolveCalled = true;
       return route.fulfill({ status: 200, json: {} });
     });
 
-    await page.goto(`/alerts/incidents/${INCIDENT_ID}`);
+    await page.goto(`/incidents/detail/${INCIDENT_ID}`);
 
     // Initially open → both Acknowledge and Resolve are offered.
     const ackBtn = page.getByTestId('incident-ack');
@@ -128,11 +128,11 @@ test.describe('Incident detail — deep link', () => {
   });
 
   test('a missing incident reads as a clean not-found empty state', async ({ page }) => {
-    await page.route(`**/api/v1/alerts/incidents/${INCIDENT_ID}`, (route) =>
+    await page.route(`**/api/v1/incidents/${INCIDENT_ID}`, (route) =>
       route.fulfill({ status: 404, json: { error: 'not found' } }),
     );
 
-    await page.goto(`/alerts/incidents/${INCIDENT_ID}`);
+    await page.goto(`/incidents/detail/${INCIDENT_ID}`);
 
     await expect(page.getByText(/incident not found/i)).toBeVisible({ timeout: 10_000 });
     // No action buttons on a non-existent incident.

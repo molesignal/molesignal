@@ -38,7 +38,7 @@ export function RemediationActionDrawer({
 }) {
   const { t } = useTranslation('alerts');
   const queryClient = useQueryClient();
-  const manageAccess = useActionAccess({ permission: 'alerts.remediation.manage' });
+  const manageAccess = useActionAccess({ permission: 'incidents.remediation.manage' });
   const [draft, setDraft] = React.useState<ActionDraft>(() => draftOf(editing));
   const set = (patch: Partial<ActionDraft>) => setDraft((current) => ({ ...current, ...patch }));
 

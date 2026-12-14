@@ -49,7 +49,7 @@ export function useHomeStatus(period: HomeWindow) {
   const can = (path: string, ...permissions: PermissionKey[]) =>
     canAccessProductPath(path, access) && permissions.some((permission) => hasPermission(permission, access));
   const allowed = {
-    incidents: can('/alerts/incidents', 'alerts.incidents.read'),
+    incidents: can('/incidents/list', 'incidents.read'),
     rules: can('/alerts/rules', 'alerts.rules.read'),
     services: can('/apm/overview', 'apm.services.read', 'sys.telemetry.read'),
     checks: can('/synthetics/checks', 'synthetics.monitors.read'),

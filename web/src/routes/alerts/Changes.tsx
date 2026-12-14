@@ -15,7 +15,7 @@ import { FormInput, FormSelect } from '@/shell/FormDrawer';
 import { cn } from '@/shell/lib/cn';
 import { useAuthStore } from '@/stores/auth';
 
-import { AlertsPage } from './Frame';
+import { ModulePage } from './Frame';
 import { alertFlatTableClassName } from './Surfaces';
 
 const HOUR_MICROS = 3_600_000_000;
@@ -81,7 +81,7 @@ export function AlertsChanges() {
         : null;
 
   return (
-    <AlertsPage
+    <ModulePage
       state={state}
       listHead={
         <>
@@ -173,6 +173,6 @@ export function AlertsChanges() {
           },
         ]}
       />
-    </AlertsPage>
+    </ModulePage>
   );
 }

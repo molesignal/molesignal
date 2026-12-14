@@ -103,9 +103,9 @@ export function AlertsScheduleDetail() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const users = useUsers();
-  const manageAccess = useActionAccess({ permission: 'schedules.update' });
-  const deleteAccess = useActionAccess({ permission: 'schedules.delete' });
-  const overridesAccess = useActionAccess({ permission: 'schedules.overrides.manage' });
+  const manageAccess = useActionAccess({ permission: 'oncall.schedules.update' });
+  const deleteAccess = useActionAccess({ permission: 'oncall.schedules.delete' });
+  const overridesAccess = useActionAccess({ permission: 'oncall.schedules.overrides.manage' });
   const [nowMicros, setNowMicros] = React.useState(
     () => Date.now() * 1000,
   );
@@ -193,7 +193,7 @@ export function AlertsScheduleDetail() {
     onSuccess: (saved) => {
       toast.success(t('schedules.toast_copied'));
       invalidate();
-      navigate(`/alerts/schedules/${saved.id}`);
+      navigate(`/oncall/schedules/${saved.id}`);
     },
     onError: (error) => toast.error(toApiError(error).message),
   });
@@ -203,7 +203,7 @@ export function AlertsScheduleDetail() {
     onSuccess: () => {
       toast.success(tc('status.deleted'));
       void queryClient.invalidateQueries({ queryKey: ['schedules'] });
-      navigate('/alerts/schedules');
+      navigate('/oncall/schedules');
     },
     onError: (error) => toast.error(toApiError(error).message),
   });
@@ -679,7 +679,7 @@ function RotationRuleCard({
   onView: () => void;
 }) {
   const { t, i18n } = useTranslation('alerts');
-  const manageAccess = useActionAccess({ permission: 'schedules.update' });
+  const manageAccess = useActionAccess({ permission: 'oncall.schedules.update' });
   const byId = React.useMemo(
     () => new Map(users.map((user) => [user.id, user])),
     [users],
@@ -947,7 +947,7 @@ function OverrideList({
   onDelete: (override: ScheduleOverride) => void;
 }) {
   const { t } = useTranslation('alerts');
-  const manageAccess = useActionAccess({ permission: 'schedules.overrides.manage' });
+  const manageAccess = useActionAccess({ permission: 'oncall.schedules.overrides.manage' });
   const byId = React.useMemo(
     () => new Map(users.map((user) => [user.id, user])),
     [users],
@@ -1092,7 +1092,7 @@ function AddOverrideForm({
   onSaved: () => void;
 }) {
   const { t, i18n } = useTranslation('alerts');
-  const manageAccess = useActionAccess({ permission: 'schedules.overrides.manage' });
+  const manageAccess = useActionAccess({ permission: 'oncall.schedules.overrides.manage' });
   const formRef = React.useRef<HTMLFormElement>(null);
   const [userId, setUserId] = React.useState('');
   const [reason, setReason] = React.useState('');

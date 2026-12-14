@@ -45,9 +45,9 @@ export function IncidentRemediation({ incident, surface }: { incident: Incident;
   const queryClient = useQueryClient();
   const { nameOf } = useUsers();
   const currentUserId = useAuthStore((state) => state.ctx?.userId ?? '');
-  const startAccess = useActionAccess({ permission: 'alerts.incidents.remediate' });
+  const startAccess = useActionAccess({ permission: 'incidents.remediation.run' });
   const approveAccess = useActionAccess({ permission: 'agent.approve' });
-  const manageAccess = useActionAccess({ permission: 'alerts.remediation.manage' });
+  const manageAccess = useActionAccess({ permission: 'incidents.remediation.manage' });
   const [starting, setStarting] = React.useState<RemediationAction | null>(null);
   const key = ['incident-remediations', incident.id];
   const remediations = useQuery({
@@ -78,7 +78,7 @@ export function IncidentRemediation({ incident, surface }: { incident: Incident;
             {manageAccess.allowed && (
               <>
                 {' '}
-                <Link to="/alerts/remediation" className="text-indigo-soft underline-offset-2 hover:underline">
+                <Link to="/incidents/remediation" className="text-indigo-soft underline-offset-2 hover:underline">
                   {t('remediation.run.set_up')}
                 </Link>
               </>

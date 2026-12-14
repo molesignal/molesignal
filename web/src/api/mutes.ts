@@ -35,7 +35,7 @@ export async function silenceIncident(
   input: { durationSecs: number; comment: string },
 ): Promise<MuteRule> {
   const { data } = await http.post<MuteRule>(
-    `/alerts/incidents/${encodeURIComponent(incidentId)}/silence`,
+    `/incidents/${encodeURIComponent(incidentId)}/silence`,
     input,
   );
   return data;

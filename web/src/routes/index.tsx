@@ -43,7 +43,9 @@ import { AlertsEscalations } from './alerts/escalation';
 import { AlertsHistory } from './alerts/History';
 import { AlertsInhibitions } from './alerts/inhibition';
 import { AlertsInsights } from './alerts/Insights';
-import { ALERT_PAGES } from './alerts/Layout';
+import { AlertsIssues } from './alerts/issues';
+import { ALERT_PAGES, INCIDENT_PAGES, NOISE_PAGES, ONCALL_PAGES } from './alerts/Layout';
+import { IncidentsMajor } from './alerts/major';
 import { AlertsPostmortems } from './alerts/postmortems';
 import { AlertsRemediation } from './alerts/remediation';
 import { AlertsRouting } from './alerts/routing';
@@ -390,31 +392,36 @@ export const router = createBrowserRouter(aboveShell([
       { path: 'dashboards/:id', element: <DashboardView /> },
       { path: 'dashboards/:id/edit', element: <DashboardEditor /> },
       { path: 'dashboards/:id/panels/new', element: <DashboardNewPanel /> },
+      { path: 'incidents', element: <FirstOpenablePage paths={INCIDENT_PAGES} /> },
+      { path: 'incidents/list', element: <Alerts /> },
+      { path: 'incidents/list/all', element: <AlertsHistory /> },
+      { path: 'incidents/issues', element: <AlertsIssues /> },
+      { path: 'incidents/postmortems', element: <AlertsPostmortems /> },
+      { path: 'incidents/changes', element: <AlertsChanges /> },
+      { path: 'incidents/insights', element: <AlertsInsights /> },
+      { path: 'incidents/major', element: <IncidentsMajor /> },
+      { path: 'incidents/remediation', element: <AlertsRemediation /> },
+      { path: 'incidents/tickets', element: <AlertsTickets /> },
+      { path: 'incidents/detail/:id', element: <IncidentDetail /> },
+      { path: 'oncall', element: <FirstOpenablePage paths={ONCALL_PAGES} /> },
+      { path: 'oncall/schedules', element: <AlertsSchedules /> },
+      { path: 'oncall/schedules/:id', element: <AlertsScheduleDetail /> },
+      { path: 'oncall/escalations', element: <AlertsEscalations /> },
       { path: 'alerts', element: <FirstOpenablePage paths={ALERT_PAGES} /> },
-      { path: 'alerts/incidents', element: <Alerts /> },
       { path: 'alerts/rules', element: <Alerts /> },
       { path: 'alerts/rules/new', element: <AlertRuleWorkbench /> },
       { path: 'alerts/rules/:id/edit', element: <AlertRuleWorkbench /> },
-      { path: 'alerts/history', element: <AlertsHistory /> },
-      { path: 'alerts/changes', element: <AlertsChanges /> },
-      { path: 'alerts/insights', element: <AlertsInsights /> },
       { path: 'alerts/anomaly/add', element: <AlertsAnomaly /> },
       { path: 'alerts/anomaly/edit/:id', element: <AlertsAnomaly /> },
-      { path: 'alerts/escalations', element: <AlertsEscalations /> },
-      { path: 'alerts/schedules', element: <AlertsSchedules /> },
-      { path: 'alerts/schedules/:id', element: <AlertsScheduleDetail /> },
       { path: 'alerts/routing', element: <AlertsRouting /> },
-      { path: 'alerts/silences', element: <AlertsSilences /> },
-      { path: 'alerts/inhibitions', element: <AlertsInhibitions /> },
       { path: 'alerts/sources', element: <AlertsSources /> },
       { path: 'alerts/sources/:id', element: <AlertsSourceDetail /> },
-      { path: 'alerts/remediation', element: <AlertsRemediation /> },
-      { path: 'alerts/tickets', element: <AlertsTickets /> },
-      { path: 'alerts/postmortems', element: <AlertsPostmortems /> },
       { path: 'alerts/discovery', element: <AlertsDiscovery /> },
-      { path: 'alerts/semantic-groups', element: <SemanticGroups /> },
-      // Alias for the planned /alerts/import-semantic-groups route.
-      { path: 'alerts/import-semantic-groups', element: <SemanticGroups /> },
+      { path: 'alerts/noise', element: <FirstOpenablePage paths={NOISE_PAGES} /> },
+      { path: 'alerts/noise/groups', element: <SemanticGroups /> },
+      { path: 'alerts/noise/groups/import', element: <SemanticGroups /> },
+      { path: 'alerts/noise/inhibitions', element: <AlertsInhibitions /> },
+      { path: 'alerts/noise/silences', element: <AlertsSilences /> },
       ...SYNTHETICS_ROUTES,
 
       /* DATA */
@@ -537,7 +544,6 @@ export const router = createBrowserRouter(aboveShell([
 
       /* Legacy and keyboard navigation routes. */
       { path: 'investigate', element: <Investigate /> },
-      { path: 'alerts/incidents/:id', element: <IncidentDetail /> },
       { path: 'saved-views', element: <SavedViewsRoute /> },
 
       /* 认证区内未知子路由（含错拼的 settings/iam 子路径）：保留外壳渲染友好 404，

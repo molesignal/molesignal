@@ -36,7 +36,7 @@ const QUERY_KEY = ['alerts', 'importance'] as const;
 export function ImportanceSettings() {
   const { t } = useTranslation('settings-admin');
   const queryClient = useQueryClient();
-  const access = useActionAccess({ permission: 'alerts.importance.manage' });
+  const access = useActionAccess({ permission: 'incidents.importance.manage' });
   const query = useQuery({ queryKey: QUERY_KEY, queryFn: importanceApi.get });
   const [draft, setDraft] = React.useState<ImportanceLevels | null>(null);
 

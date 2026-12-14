@@ -2,7 +2,7 @@ import { expect, mountMockRoutes, test } from '../fixtures/mockBackend';
 
 test('a root cause analysis lists the evidence it cites, each piece opening where it came from', async ({ page, mockServer }) => {
   await mountMockRoutes(page, mockServer.port);
-  await page.goto('/alerts/incidents/inc-2291');
+  await page.goto('/incidents/detail/inc-2291');
   await page.getByTestId('incident-rca-generate').click();
 
   const evidence = page.locator('[data-rca-evidence]');

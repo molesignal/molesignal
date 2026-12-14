@@ -97,7 +97,7 @@ test('a rule is written, tried on the incidents of now, and says what it holds b
     });
   });
 
-  await page.goto('/alerts/inhibitions');
+  await page.goto('/alerts/noise/inhibitions');
 
   // A row reads as the sentence it is, and says what it is doing now.
   const row = page.getByRole('row', { name: /Same service/ });
@@ -144,7 +144,7 @@ test('deleting a rule that holds incidents back says they will notify', async ({
     return route.fulfill({ json: { deleted: true } });
   });
 
-  await page.goto('/alerts/inhibitions');
+  await page.goto('/alerts/noise/inhibitions');
   await page.getByRole('button', { name: 'Delete inhibit rule Same service' }).click();
 
   const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
@@ -163,9 +163,9 @@ test('an inhibited incident says why in the list and on its page, and can notify
   let lifted = false;
   const current = () => (lifted ? { ...HELD, inhibition: null, inhibitionLiftedBy: 'u1' } : HELD);
 
-  await page.route(/\/api\/v1\/alerts\/incidents(\?.*)?$/, (route) => route.fulfill({ json: [WORSE, current()] }));
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-held$/, (route) => route.fulfill({ json: current() }));
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-held\/timeline$/, (route) =>
+  await page.route(/\/api\/v1\/incidents(\?.*)?$/, (route) => route.fulfill({ json: [WORSE, current()] }));
+  await page.route(/\/api\/v1\/incidents\/inc-held$/, (route) => route.fulfill({ json: current() }));
+  await page.route(/\/api\/v1\/incidents\/inc-held\/timeline$/, (route) =>
     route.fulfill({
       json: {
         entries: [
@@ -188,12 +188,12 @@ test('an inhibited incident says why in the list and on its page, and can notify
       },
     }),
   );
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-held\/inhibition\/lift$/, (route) => {
+  await page.route(/\/api\/v1\/incidents\/inc-held\/inhibition\/lift$/, (route) => {
     lifted = true;
     return route.fulfill({ json: current() });
   });
 
-  await page.goto('/alerts/incidents');
+  await page.goto('/incidents/list');
 
   const heldRow = page.getByRole('row', { name: /Checkout p95 above 800 ms/ });
   await expect(heldRow).toContainText('Inhibited');
@@ -204,7 +204,7 @@ test('an inhibited incident says why in the list and on its page, and can notify
   await expect(page.getByRole('row', { name: /Checkout database is down/ })).toHaveCount(0);
   await expect(heldRow).toBeVisible();
 
-  await page.goto('/alerts/incidents/inc-held');
+  await page.goto('/incidents/detail/inc-held');
 
   const note = page.locator('[data-incident-inhibition="held"]');
   await expect(note).toContainText('Notifications are held back because of');
@@ -220,7 +220,7 @@ test('an inhibited incident says why in the list and on its page, and can notify
 test('a rule whose every incident is held back says so', async ({ page, mockServer }) => {
   await mountMockRoutes(page, mockServer.port);
 
-  await page.route(/\/api\/v1\/alerts\/incidents(\?.*)?$/, (route) => route.fulfill({ json: [HELD] }));
+  await page.route(/\/api\/v1\/incidents(\?.*)?$/, (route) => route.fulfill({ json: [HELD] }));
 
   await page.goto('/alerts/rules');
 

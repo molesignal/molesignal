@@ -39,12 +39,12 @@ test('a holiday calendar is read from an ICS file, and one in use cannot be dele
 
   let created: Record<string, unknown> | null = null;
   let parsed: string | null = null;
-  await page.route(/\/api\/v1\/alerts\/holiday-calendars$/, (route) => {
+  await page.route(/\/api\/v1\/oncall\/holiday-calendars$/, (route) => {
     if (route.request().method() !== 'POST') return route.fulfill({ json: [CALENDAR] });
     created = route.request().postDataJSON() as Record<string, unknown>;
     return route.fulfill({ status: 201, json: { ...CALENDAR, ...created, id: 'cal-new' } });
   });
-  await page.route(/\/api\/v1\/alerts\/holiday-calendars\/parse$/, (route) => {
+  await page.route(/\/api\/v1\/oncall\/holiday-calendars\/parse$/, (route) => {
     parsed = (route.request().postDataJSON() as { content: string }).content;
     return route.fulfill({
       json: {
@@ -55,7 +55,7 @@ test('a holiday calendar is read from an ICS file, and one in use cannot be dele
       },
     });
   });
-  await page.route(/\/api\/v1\/alerts\/holiday-calendars\/cal-cn\/references$/, (route) =>
+  await page.route(/\/api\/v1\/oncall\/holiday-calendars\/cal-cn\/references$/, (route) =>
     route.fulfill({ json: [{ kind: 'routing_rule', id: 'rr-1', name: 'Checkout on workdays' }] }),
   );
 
@@ -108,7 +108,7 @@ test('the organization adds a priority and an urgency level, and moves a severit
   await mountMockRoutes(page, mockServer.port);
 
   let saved: Record<string, unknown> | null = null;
-  await page.route(/\/api\/v1\/alerts\/importance$/, (route) => {
+  await page.route(/\/api\/v1\/incidents\/importance$/, (route) => {
     if (route.request().method() !== 'PUT') {
       return route.fulfill({ json: { levels: BUILT_IN_LEVELS, updatedBy: null, updatedAt: 0 } });
     }

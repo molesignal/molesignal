@@ -73,7 +73,7 @@ describe('quality scores', () => {
     };
     expect(answerLink(answer)).toBe('/agent/chat?chat=chat%201');
     expect(answerLink({ ...answer, targetKind: 'incident_rca', targetId: 'inc-1' })).toBe(
-      '/alerts/incidents/inc-1',
+      '/incidents/detail/inc-1',
     );
     expect(answerLink({ ...answer, attribution: {} })).toBeNull();
   });

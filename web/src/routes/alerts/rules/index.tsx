@@ -21,7 +21,7 @@ import {
   adaptRule,
   formatDurationSecs,
 } from '../alertRuleModel';
-import { AlertsPage } from '../Frame';
+import { ModulePage } from '../Frame';
 import { AlertsActivation } from '../incidents/Activation';
 import { alertFlatTableClassName } from '../Surfaces';
 import { NewRuleMenu } from './NewRule';
@@ -120,9 +120,9 @@ export function AlertRulesPage() {
   if (!loading && !failed && rules.length === 0) {
     // No rule yet: the first run carries the one way forward, so the header offers nothing.
     return (
-      <AlertsPage contentSurface={false}>
+      <ModulePage contentSurface={false}>
         <AlertsActivation />
-      </AlertsPage>
+      </ModulePage>
     );
   }
 
@@ -163,7 +163,7 @@ export function AlertRulesPage() {
         : null;
 
   return (
-    <AlertsPage
+    <ModulePage
       action={
         <>
           {/* The rules in view are exported; with every rule in view, the whole set is. */}
@@ -296,6 +296,6 @@ export function AlertRulesPage() {
           },
         ]}
       />
-    </AlertsPage>
+    </ModulePage>
   );
 }

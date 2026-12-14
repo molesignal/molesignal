@@ -23,7 +23,7 @@ export function IncidentsPanel({ status, className }: { status: HomeStatus; clas
   const qc = useQueryClient();
   const { nameOf } = useUsers();
   const summary = status.summaries.incidents;
-  const acknowledgeAccess = useActionAccess({ permission: 'alerts.incidents.acknowledge' });
+  const acknowledgeAccess = useActionAccess({ permission: 'incidents.acknowledge' });
   const acknowledge = useMutation({
     mutationFn: incidentsApi.ack,
     onSuccess: () => void qc.invalidateQueries({ queryKey: HOME_INCIDENTS_QUERY_KEY }),
@@ -34,7 +34,7 @@ export function IncidentsPanel({ status, className }: { status: HomeStatus; clas
     <Panel
       title={t('home.incidents.title')}
       count={summary?.active.length}
-      action={{ label: t('home.view_all'), to: '/alerts/incidents' }}
+      action={{ label: t('home.view_all'), to: '/incidents/list' }}
       className={className}
       testId="home-incidents"
     >
@@ -62,7 +62,7 @@ export function IncidentsPanel({ status, className }: { status: HomeStatus; clas
                 />
                 <div className="min-w-0 flex-1">
                   <Link
-                    to={`/alerts/incidents/${encodeURIComponent(incident.id)}`}
+                    to={`/incidents/detail/${encodeURIComponent(incident.id)}`}
                     className="block truncate font-sans text-sm text-tx-0 after:absolute after:inset-0"
                   >
                     {incident.summary || incident.id}

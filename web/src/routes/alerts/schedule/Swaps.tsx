@@ -104,7 +104,7 @@ export function ScheduleSwapsCard({
 }) {
   const { t } = useTranslation('alerts');
   const currentUserId = useAuthStore((state) => state.ctx?.userId ?? '');
-  const manageAccess = useActionAccess({ permission: 'schedules.swaps.approve' });
+  const manageAccess = useActionAccess({ permission: 'oncall.schedules.swaps.approve' });
   const [showSettled, setShowSettled] = React.useState(false);
   const [requesting, setRequesting] = React.useState(false);
   const swaps = useQuery({
@@ -323,7 +323,7 @@ function SwapRow({
           {showSchedule && (
             <>
               <Link
-                to={`/alerts/schedules/${encodeURIComponent(swap.scheduleId)}`}
+                to={`/oncall/schedules/${encodeURIComponent(swap.scheduleId)}`}
                 className="text-tx-1 underline-offset-2 hover:underline"
               >
                 {swap.scheduleName ?? t('schedules.swaps.open_schedule')}

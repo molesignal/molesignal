@@ -9,6 +9,7 @@ import { cn } from '@/shell/lib/cn';
 import { FittedSelect } from '@/shell/ui/fitted-select';
 
 import { QuickStartDrawer } from './QuickStartDrawer';
+import { AssignedPanel } from './status/AssignedPanel';
 import { ChecksPanel } from './status/ChecksPanel';
 import { IncidentsPanel } from './status/IncidentsPanel';
 import { IntakePanel } from './status/IntakePanel';
@@ -107,6 +108,7 @@ export function Home() {
           {allowed.intake && <IntakePanel status={status} />}
           {allowed.checks && <ChecksPanel status={status} />}
           <OnCallPanel />
+          <AssignedPanel />
         </div>
       </div>
       <QuickStartDrawer

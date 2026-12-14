@@ -62,37 +62,44 @@
     "all": "全部规则"
   },
   "subnav": {
-    "label": "告警视图",
-    "incidents": "告警事件",
+    "incidents": "事件",
     "rules": "规则",
     "sources": "告警来源",
     "status_pages": "状态页",
-    "history": "历史",
     "insights": "洞察",
     "groups": "分组",
-    "escalations": "升级",
-    "schedules": "值班排班",
+    "escalations": "升级策略",
+    "schedules": "排班",
     "silences": "静默策略",
     "inhibitions": "抑制",
     "routing": "路由",
     "remediation": "修复动作",
-    "tickets": "工单",
+    "tickets": "工单连接器",
     "postmortems": "复盘",
     "discovery": "自动发现",
-    "group_respond": "处理",
     "group_detect": "检测",
     "group_noise": "降噪",
     "group_notify": "通知",
-    "group_follow_up": "联动",
-    "search_placeholder": "搜索告警页面…",
-    "search_aria": "搜索告警的页面",
+    "search_placeholder": "搜索页面…",
+    "search_aria": "搜索本模块的页面",
     "no_results": "没有匹配的页面",
     "collapse_group": "收起{{group}}",
     "expand_group": "展开{{group}}",
-    "open_navigation": "打开告警导航",
-    "collapse_navigation": "收起告警导航",
-    "expand_navigation": "展开告警导航",
-    "changes": "变更"
+    "open_navigation": "打开模块导航",
+    "collapse_navigation": "收起模块导航",
+    "expand_navigation": "展开模块导航",
+    "changes": "变更",
+    "issues": "问题",
+    "noise": "降噪",
+    "major": "重大事件",
+    "views": {
+      "active": "进行中",
+      "all": "全部"
+    },
+    "group_handle": "处理",
+    "group_review": "复盘与分析",
+    "group_configure": "配置",
+    "group_oncall": "值班"
   },
   "history": {
     "error_title": "无法加载告警历史",
@@ -2601,7 +2608,7 @@
   },
   "tickets": {
     "new_connector": "新建工单连接器",
-    "empty": "还没有工单连接器。连上 Jira、ServiceNow 或飞书项目以后，可以在事件上建单，也可以按规则自动建单。",
+    "empty": "还没有工单连接器。连上 Jira、ServiceNow、飞书项目、GitHub、GitLab 或 Linear 以后，可以在事件上建单，也可以按规则自动建单。",
     "auto_on": "自动建单",
     "auto_off": "手动建单",
     "test": "测试连接",
@@ -2621,7 +2628,10 @@
     "systems": {
       "jira": "Jira",
       "meegle": "飞书项目",
-      "servicenow": "ServiceNow"
+      "servicenow": "ServiceNow",
+      "github": "GitHub",
+      "gitlab": "GitLab",
+      "linear": "Linear"
     },
     "drawer": {
       "new_title": "新建工单连接器",
@@ -2702,7 +2712,35 @@
       "resolve_state_hint": "state 字段的值；默认 6（已解决）。",
       "close_code": "解决代码",
       "close_code_hint": "close_code 的选项各实例不同；空着不写。",
-      "done_states_hint_servicenow": "state 字段的值，逗号分隔；默认 6、7、8（已解决、已关闭、已取消）。"
+      "done_states_hint_servicenow": "state 字段的值，逗号分隔；默认 6、7、8（已解决、已关闭、已取消）。",
+      "github": "GitHub Issues",
+      "api_url": "API 地址",
+      "api_url_hint": "github.com 用 https://api.github.com；GitHub Enterprise Server 用 https://<主机>/api/v3。",
+      "owner": "所有者",
+      "repo": "仓库",
+      "access_token": "访问令牌",
+      "github_token_hint": "细粒度令牌，给这个仓库 Issues 的读写权限。",
+      "labels_hint_created": "逗号分隔；仓库里没有的标签会自动建出来。",
+      "priorities_hint_labels": "填标签名；先看事件的优先级，没设或没填时再看严重度。空着不加。",
+      "assignees": "指派给",
+      "assignees_hint": "用户名，逗号分隔。",
+      "gitlab": "GitLab Issues",
+      "gitlab_site_hint": "https://gitlab.com，或自建实例的地址。",
+      "project": "项目",
+      "project_hint": "完整路径（如 group/project）或项目 ID。",
+      "gitlab_token_hint": "个人或项目访问令牌，要 api 范围。",
+      "gitlab_issue_type": "工作项类型",
+      "gitlab_incident": "事件（Incident）",
+      "gitlab_incident_hint": "GitLab 的事件类型，带自己的时间线。",
+      "gitlab_issue": "议题（Issue）",
+      "linear": "Linear",
+      "team_key": "团队标识",
+      "team_key_hint": "issue 编号的前缀，如 OPS。",
+      "linear_api_key_hint": "个人 API Key，在 Linear 的 Security & access 里生成。",
+      "labels_hint_linear": "逗号分隔；团队和工作区里都没有的标签跳过。",
+      "priorities_hint_linear": "1 紧急、2 高、3 中、4 低；先看事件的优先级，没设或没填时再看严重度。空着不设。",
+      "resolve_state_linear": "解决事件时移到的状态",
+      "resolve_state_linear_hint": "状态的名字；空着用团队里排在最前的已完成类状态。"
     },
     "incident": {
       "none": "还没有工单。",
@@ -2805,7 +2843,17 @@
       "auto_priority_hint": "设了以后，没设优先级的事件不会自动宣布。",
       "any_priority": "不看优先级",
       "at_least_priority": "{{priority}} 及以上"
-    }
+    },
+    "page": {
+      "none": "未设置",
+      "edit": "编辑设置",
+      "tasks_one": "{{count}} 项任务",
+      "tasks_other": "{{count}} 项任务",
+      "auto_on": "开启",
+      "auto_off": "关闭"
+    },
+    "open_war_room": "进入作战室",
+    "join_meeting": "加入会议"
   },
   "postmortems": {
     "empty": "还没有复盘。在事件详情里「写复盘」开始。",
@@ -3106,7 +3154,7 @@
       "shift_based_not_fetched": "文件里只有这个 shift-based 排班的名字，没有它的内容，所以跳过。重新运行迁移脚本，或用 GET /v3/schedules/{id} 取。",
       "schedule_unreadable": "读不了这个排班：{{detail}}",
       "timezone_unknown": "时区「{{timezone}}」不是 IANA 时区名。",
-      "layers_missing": "文件里没有这个排班的层。用 GET /schedules/{id} 取。",
+      "layers_missing": "文件里没有这个排班的层。用 GET /oncall/schedules/{id} 取。",
       "rotations_missing": "文件里没有这个排班的轮换。用 GET /v2/schedules/{id} 取。",
       "events_missing": "文件里没有这个排班的轮换和事件。用 GET /v3/schedules/{id} 取。",
       "time_invalid": "{{rotation}}：「{{value}}」不是时间。",
@@ -3127,7 +3175,7 @@
       "rotation_type_unsupported": "{{rotation}}：轮换类型 {{value}} 认不出。",
       "rotation_length_invalid": "{{rotation}}：轮换长度 {{value}} 不能用。",
       "restriction_unsupported": "{{rotation}}：时段限制 {{value}} 写不成每周时段。",
-      "rendered_in_other_zone": "{{rotation}}：这份响应是按别的时区渲染的（{{value}}），它的时段限制没法按排班的时区读。请用 GET /schedules/{id} 取，不要传 time_zone。",
+      "rendered_in_other_zone": "{{rotation}}：这份响应是按别的时区渲染的（{{value}}），它的时段限制没法按排班的时区读。请用 GET /oncall/schedules/{id} 取，不要传 time_zone。",
       "starts_before_handoff": "{{rotation}}：这一层比它的轮换开始得早，那段时间谁值班不确定。",
       "rendered_mismatch": "从 {{at}} 到 {{until}} 和来源不一样：来源是 {{expected}}，这次导入会是 {{actual}}。",
       "rendered_mismatch_more_one": "还有 {{count}} 段。",
@@ -3216,5 +3264,62 @@
       "open": "打开"
     },
     "open": "打开 {{change}}"
+  },
+  "issues": {
+    "collapse": "收起工单",
+    "expand": "展开工单",
+    "kinds": {
+      "all": "全部来源",
+      "apm_error": "APM 错误",
+      "rum_error": "RUM 错误",
+      "log_inspection": "日志巡检"
+    },
+    "levels": {
+      "normal": "正常",
+      "attention": "需关注",
+      "abnormal": "异常",
+      "unknown": "未判定"
+    },
+    "last_seen": "最近出现于 {{value}}",
+    "unassigned": "无人负责",
+    "unassign": "交出",
+    "assign_me": "认领",
+    "status": {
+      "unresolved": "未解决",
+      "open": "待处理",
+      "investigating": "排查中",
+      "regressed": "回归",
+      "resolved": "已解决",
+      "ignored": "已忽略",
+      "all": "全部状态"
+    },
+    "status_label": "状态",
+    "open_incident": "从这个问题开事件",
+    "holders": {
+      "me": "分给我的",
+      "none": "无人负责",
+      "anyone": "所有人"
+    },
+    "holder_label": "负责人",
+    "kind_label": "来源",
+    "empty": "最近 7 天没有符合条件的问题。",
+    "empty_mine": "没有分给你的问题。"
+  },
+  "modules": {
+    "incidents": {
+      "title": "事件",
+      "subtitle": "正在处理、需要跟进的事，处理得怎样，以及重大事件怎么运作。",
+      "nav": "事件的页面"
+    },
+    "alerts": {
+      "title": "告警",
+      "subtitle": "用什么发现事件、怎么降噪，以及事件路由给谁。",
+      "nav": "告警的页面"
+    },
+    "oncall": {
+      "title": "值班",
+      "subtitle": "谁来响应、什么时候，以及没人响应时交给谁。",
+      "nav": "值班的页面"
+    }
   }
 }

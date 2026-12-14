@@ -97,7 +97,7 @@ export function StatusBand({ status, period }: { status: HomeStatus; period: Hom
         {allowed.incidents && (
           <Tile
             id="incidents"
-            to="/alerts/incidents"
+            to="/incidents/list"
             label={t('home.tiles.incidents')}
             value={incidents ? String(incidents.active.length) : '—'}
             valueTone={

@@ -34,7 +34,7 @@ test.describe('the command palette', () => {
     await page.keyboard.press('Home');
 
     const acknowledged = page.waitForRequest(
-      (request) => /\/alerts\/incidents\/inc-2292\/ack/.test(request.url()) && request.method() === 'POST',
+      (request) => /\/incidents\/inc-2292\/ack/.test(request.url()) && request.method() === 'POST',
     );
     await page.keyboard.press('Alt+KeyA');
     await acknowledged;

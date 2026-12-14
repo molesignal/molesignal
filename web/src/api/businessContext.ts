@@ -68,7 +68,7 @@ export const businessContextApi = {
   /** For each business key, the values whose requests to the incident's services failed most. */
   async incidentImpact(incidentId: string): Promise<IncidentBusinessImpact> {
     const { data } = await http.get<IncidentBusinessImpact>(
-      `/alerts/incidents/${encodeURIComponent(incidentId)}/business-impact`,
+      `/incidents/${encodeURIComponent(incidentId)}/business-impact`,
     );
     return data;
   },

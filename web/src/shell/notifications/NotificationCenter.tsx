@@ -41,7 +41,7 @@ function NotificationRow({
   const { t } = useTranslation('shell');
   const { t: ta } = useTranslation('alerts');
   const queryClient = useQueryClient();
-  const acknowledgeAccess = useActionAccess({ permission: 'alerts.incidents.acknowledge' });
+  const acknowledgeAccess = useActionAccess({ permission: 'incidents.acknowledge' });
 
   const acknowledge = useMutation({
     mutationFn: (id: string) => incidentsApi.ack(id),

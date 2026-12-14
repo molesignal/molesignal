@@ -1,6 +1,6 @@
 /**
- * Remediation actions and tickets: actions set up beforehand run on an incident once approved; Jira
- * and Meegle connectors make tickets for incidents.
+ * Remediation actions and tickets: actions set up beforehand run on an incident once approved; Jira,
+ * Meegle, ServiceNow, GitHub, GitLab and Linear connectors make tickets for incidents.
  */
 import type { Page } from '@playwright/test';
 
@@ -59,10 +59,10 @@ async function capture(page: Page, pattern: RegExp, reply: (body: Record<string,
 test('an incident runs a remediation action once someone approves it', async ({ page, mockServer }) => {
   await mountMockRoutes(page, mockServer.port);
   let runs: unknown[] = [];
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-2292\/remediations$/, (route) =>
+  await page.route(/\/api\/v1\/incidents\/inc-2292\/remediations$/, (route) =>
     route.request().method() === 'GET' ? route.fulfill({ json: { actions: [restart], runs } }) : route.fallback(),
   );
-  const requested = await capture(page, /\/api\/v1\/alerts\/incidents\/inc-2292\/remediations$/, () => {
+  const requested = await capture(page, /\/api\/v1\/incidents\/inc-2292\/remediations$/, () => {
     runs = [run({})];
     return { run: run({}), approval: { id: 'appr-1', requiredApprovals: 1 } };
   });
@@ -71,7 +71,7 @@ test('an incident runs a remediation action once someone approves it', async ({ 
     return { approval: { id: 'appr-1', status: 'executed' } };
   });
 
-  await page.goto('/alerts/incidents/inc-2292');
+  await page.goto('/incidents/detail/inc-2292');
   const section = page.locator('[data-incident-remediation]');
   await section.locator('[data-remediation-action="act-restart"]').getByRole('button', { name: 'Run' }).click();
 
@@ -98,14 +98,14 @@ test('an incident runs a remediation action once someone approves it', async ({ 
 
 test('a remediation action calls an address with a secret header and a JSON body', async ({ page, mockServer }) => {
   await mountMockRoutes(page, mockServer.port);
-  const saved = await capture(page, /\/api\/v1\/alerts\/remediation\/actions$/, (body) => ({
+  const saved = await capture(page, /\/api\/v1\/incidents\/remediation\/actions$/, (body) => ({
     ...restart,
     ...body,
     id: 'act-new',
     secretsSet: ['header:Authorization'],
   }));
 
-  await page.goto('/alerts/remediation');
+  await page.goto('/incidents/remediation');
   await page.getByRole('button', { name: 'New remediation action' }).click();
   const drawer = page.locator('[data-remediation-drawer]');
   await drawer.getByRole('textbox', { name: 'Name', exact: true }).fill('Restart checkout pods');
@@ -161,20 +161,20 @@ test('a Jira connector makes a ticket for an incident', async ({ page, mockServe
     auto: { enabled: false, conditions: [], minSeverity: null },
     onMajorIncident: false,
     enabled: true,
-    webhookPath: '/api/v1/public/tickets/jira/tc-jira',
+    webhookPath: '/api/v1/public/incidents/tickets/jira/tc-jira',
     createdAt: NOW,
     updatedAt: NOW,
   };
   let connectors: unknown[] = [];
-  await page.route(/\/api\/v1\/alerts\/tickets\/connectors$/, (route) =>
+  await page.route(/\/api\/v1\/incidents\/tickets\/connectors$/, (route) =>
     route.request().method() === 'GET' ? route.fulfill({ json: { connectors } }) : route.fallback(),
   );
-  const saved = await capture(page, /\/api\/v1\/alerts\/tickets\/connectors$/, () => {
+  const saved = await capture(page, /\/api\/v1\/incidents\/tickets\/connectors$/, () => {
     connectors = [jira];
     return jira;
   });
 
-  await page.goto('/alerts/tickets');
+  await page.goto('/incidents/tickets');
   await page.getByRole('button', { name: 'New ticket connector' }).click();
   const drawer = page.locator('[data-ticket-drawer]');
   await drawer.getByRole('textbox', { name: 'Name', exact: true }).fill('Ops Jira');
@@ -194,15 +194,16 @@ test('a Jira connector makes a ticket for an incident', async ({ page, mockServe
     secrets: { apiToken: 'atl-123', webhookSecret: 'hook-secret' },
     transitionOnResolve: true,
   });
-  await expect(page.locator('[data-jira-webhook]')).toContainText('/api/v1/public/tickets/jira/tc-jira');
+  await expect(page.locator('[data-jira-webhook]')).toContainText('/api/v1/public/incidents/tickets/jira/tc-jira');
 
   let tickets: unknown[] = [];
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-2292\/tickets$/, (route) =>
+  await page.route(/\/api\/v1\/incidents\/inc-2292\/tickets$/, (route) =>
     route.request().method() === 'GET' ? route.fulfill({ json: { tickets } }) : route.fallback(),
   );
   const ticket = {
     id: 't-1',
-    incidentId: 'inc-2292',
+    subjectKind: 'incident',
+    subjectId: 'inc-2292',
     connectorId: 'tc-jira',
     system: 'jira',
     externalId: '10042',
@@ -215,12 +216,12 @@ test('a Jira connector makes a ticket for an incident', async ({ page, mockServe
     syncedAt: NOW,
     lastError: '',
   };
-  const made = await capture(page, /\/api\/v1\/alerts\/incidents\/inc-2292\/tickets$/, () => {
+  const made = await capture(page, /\/api\/v1\/incidents\/inc-2292\/tickets$/, () => {
     tickets = [ticket];
     return ticket;
   });
 
-  await page.goto('/alerts/incidents/inc-2292');
+  await page.goto('/incidents/detail/inc-2292');
   await page.locator('[data-incident-tickets]').getByRole('button', { name: 'Create in Ops Jira' }).click();
   await expect(page.getByText('Created OPS-42')).toBeVisible();
   expect(made[0]).toEqual({ connectorId: 'tc-jira' });
@@ -235,7 +236,7 @@ test('a Meegle connector picks its platform, which fixes the address, and names 
   mockServer,
 }) => {
   await mountMockRoutes(page, mockServer.port);
-  const saved = await capture(page, /\/api\/v1\/alerts\/tickets\/connectors$/, (body) => ({
+  const saved = await capture(page, /\/api\/v1\/incidents\/tickets\/connectors$/, (body) => ({
     ...body,
     id: 'tc-meegle',
     secretsSet: ['pluginSecret'],
@@ -243,7 +244,7 @@ test('a Meegle connector picks its platform, which fixes the address, and names 
     updatedAt: NOW,
   }));
 
-  await page.goto('/alerts/tickets');
+  await page.goto('/incidents/tickets');
   await page.getByRole('button', { name: 'New ticket connector' }).click();
   await page.getByRole('radio', { name: /Meegle/ }).click();
   const drawer = page.locator('[data-ticket-drawer]');
@@ -282,7 +283,7 @@ test('a ServiceNow connector signs in its chosen way and maps severities to impa
   mockServer,
 }) => {
   await mountMockRoutes(page, mockServer.port);
-  const saved = await capture(page, /\/api\/v1\/alerts\/tickets\/connectors$/, (body) => ({
+  const saved = await capture(page, /\/api\/v1\/incidents\/tickets\/connectors$/, (body) => ({
     ...body,
     id: 'tc-snow',
     secretsSet: ['clientSecret'],
@@ -290,7 +291,7 @@ test('a ServiceNow connector signs in its chosen way and maps severities to impa
     updatedAt: NOW,
   }));
 
-  await page.goto('/alerts/tickets');
+  await page.goto('/incidents/tickets');
   await page.getByRole('button', { name: 'New ticket connector' }).click();
   await page.getByRole('radio', { name: /ServiceNow/ }).click();
 
@@ -326,5 +327,64 @@ test('a ServiceNow connector signs in its chosen way and maps severities to impa
       doneStates: ['6', '7', '8'],
     },
     secrets: { clientSecret: 'shh' },
+  });
+});
+
+test('GitHub, GitLab and Linear connectors ask for what each of them needs', async ({ page, mockServer }) => {
+  await mountMockRoutes(page, mockServer.port);
+  const saved = await capture(page, /\/api\/v1\/incidents\/tickets\/connectors$/, (body) => ({
+    ...body,
+    id: `tc-${String(body.system)}`,
+    secretsSet: Object.keys((body.secrets as Record<string, string>) ?? {}),
+    createdAt: NOW,
+    updatedAt: NOW,
+  }));
+
+  await page.goto('/incidents/tickets');
+  await page.getByRole('button', { name: 'New ticket connector' }).click();
+  const drawer = page.locator('[data-ticket-drawer]');
+
+  // GitLab opens incidents unless told otherwise.
+  await drawer.getByRole('radio', { name: 'GitLab', exact: true }).click();
+  await expect(drawer.getByRole('textbox', { name: 'Site address' })).toHaveValue('https://gitlab.com');
+  await expect(drawer.getByRole('radio', { name: /Incident/ })).toBeChecked();
+
+  await drawer.getByRole('radio', { name: 'GitHub', exact: true }).click();
+  await drawer.getByRole('textbox', { name: 'Name', exact: true }).fill('Ops GitHub');
+  await expect(drawer.getByRole('textbox', { name: 'API address' })).toHaveValue('https://api.github.com');
+  await drawer.getByRole('textbox', { name: 'Owner' }).fill('acme');
+  await drawer.getByRole('textbox', { name: 'Repository', exact: true }).fill('ops');
+  await drawer.getByLabel('Access token').fill('github_pat_1');
+  await drawer.locator('[data-ticket-priorities]').getByRole('textbox', { name: 'Critical', exact: true }).fill('sev1');
+  await drawer.getByRole('textbox', { name: 'Assignees' }).fill('octocat, hubot');
+  await page.getByRole('button', { name: 'Save' }).click();
+
+  await expect.poll(() => saved.length).toBe(1);
+  expect(saved[0]).toMatchObject({
+    system: 'github',
+    settings: {
+      apiUrl: 'https://api.github.com',
+      owner: 'acme',
+      repo: 'ops',
+      labels: ['incident'],
+      priorities: { critical: 'sev1' },
+      assignees: ['octocat', 'hubot'],
+    },
+    secrets: { apiToken: 'github_pat_1' },
+  });
+
+  await page.getByRole('button', { name: 'New ticket connector' }).click();
+  await drawer.getByRole('radio', { name: 'Linear', exact: true }).click();
+  await drawer.getByRole('textbox', { name: 'Name', exact: true }).fill('Ops Linear');
+  await drawer.getByRole('textbox', { name: 'Team key' }).fill('OPS');
+  await drawer.getByLabel('API key').fill('lin_api_1');
+  await drawer.getByRole('textbox', { name: 'State when resolved' }).fill('Done');
+  await page.getByRole('button', { name: 'Save' }).click();
+
+  await expect.poll(() => saved.length).toBe(2);
+  expect(saved[1]).toMatchObject({
+    system: 'linear',
+    settings: { teamKey: 'OPS', priorities: { critical: '1', error: '2', warning: '3', info: '4' }, resolveState: 'Done' },
+    secrets: { apiKey: 'lin_api_1' },
   });
 });

@@ -7,12 +7,13 @@ export type PermissionDomain =
   | 'observability'
   | 'dashboards'
   | 'alerts'
+  | 'incidents'
+  | 'oncall'
   | 'pipelines'
   | 'reports'
   | 'status_pages'
   | 'synthetics'
   | 'service_levels'
-  | 'postmortems'
   | 'agent';
 
 export interface PermissionDefinition {

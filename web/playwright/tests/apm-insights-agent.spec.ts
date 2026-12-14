@@ -58,7 +58,7 @@ test('a service and its endpoints and errors can be investigated from where they
 
 test('an incident on a service says whom it reaches and where it may come from', async ({ page, mockServer }) => {
   await boot(page, mockServer.port);
-  await page.goto('/alerts/incidents/inc-2292');
+  await page.goto('/incidents/detail/inc-2292');
 
   const radius = page.locator('[data-incident-blast-radius]');
   await expect(radius.locator('[data-blast-node="service:gateway"]')).toContainText('gateway');

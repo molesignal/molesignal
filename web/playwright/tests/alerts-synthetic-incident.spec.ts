@@ -36,13 +36,13 @@ test('an incident a synthetic check opened names the check and links to it, not 
   page.on('request', (request) => {
     if (request.url().includes('/api/v1/alerts/rules/monitor-1')) ruleReads.push(request.url());
   });
-  await page.route(/\/api\/v1\/alerts\/incidents(\?.*)?$/, (route) => route.fulfill({ json: [incident] }));
-  await page.route(/\/api\/v1\/alerts\/incidents\/inc-synth$/, (route) => route.fulfill({ json: incident }));
+  await page.route(/\/api\/v1\/incidents(\?.*)?$/, (route) => route.fulfill({ json: [incident] }));
+  await page.route(/\/api\/v1\/incidents\/inc-synth$/, (route) => route.fulfill({ json: incident }));
 
-  await page.goto('/alerts/incidents');
+  await page.goto('/incidents/list');
   await expect(page.locator('tbody tr').first()).toContainText('Synthetic');
 
-  await page.goto('/alerts/incidents/inc-synth');
+  await page.goto('/incidents/detail/inc-synth');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Checkout API');
   await expect(page.getByText('Synthetic check', { exact: true })).toBeVisible();
   await expect(page.locator('a[href="/synthetics/checks/monitor-1"]')).toHaveText('Checkout API');

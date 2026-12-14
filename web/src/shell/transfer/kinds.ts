@@ -29,22 +29,22 @@ function bundleKind(
   };
 }
 
-export const ESCALATION_POLICIES = bundleKind('/alerts/escalations/export', '/alerts/escalations/import', 'policies', {
+export const ESCALATION_POLICIES = bundleKind('/oncall/escalations/export', '/oncall/escalations/import', 'policies', {
   testPrefix: 'policy',
   texts: 'transfer.policies',
   fileName: 'molesignal-escalation-policies',
-  readPermission: 'alerts.escalations.read',
-  managePermission: 'alerts.escalations.manage',
+  readPermission: 'oncall.escalations.read',
+  managePermission: 'oncall.escalations.manage',
   queryKey: ['escalation-policies'],
   placeholder: '{"format": "molesignal.escalation-policies/v1", "policies": []}',
 });
 
-export const SCHEDULES = bundleKind('/schedules/export', '/schedules/import', 'schedules', {
+export const SCHEDULES = bundleKind('/oncall/schedules/export', '/oncall/schedules/import', 'schedules', {
   testPrefix: 'schedule',
   texts: 'transfer.schedules',
   fileName: 'molesignal-schedules',
-  readPermission: 'schedules.read',
-  managePermission: 'schedules.create',
+  readPermission: 'oncall.schedules.read',
+  managePermission: 'oncall.schedules.create',
   queryKey: ['schedules'],
   placeholder: '{"format": "molesignal.schedules/v1", "schedules": []}',
   migrationSources: SCHEDULE_SOURCES,

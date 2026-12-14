@@ -16,7 +16,7 @@ import { StatusWord, type StatusTone } from '@/shell/StatusWord';
 import type { IncidentStatus, Priority, Severity } from '@/types/alerting';
 
 import { formatDurationSecs } from './alertRuleModel';
-import { AlertsPage } from './Frame';
+import { ModulePage } from './Frame';
 import { PrioritySelect } from './incidents';
 import { SEVERITIES_WORST_FIRST, incidentDurationSecs } from './incidents/model';
 import { IncidentSummaryCell } from './incidents/SummaryCell';
@@ -123,7 +123,7 @@ export function AlertsHistory() {
 
   return (
     <>
-      <AlertsPage
+      <ModulePage
         state={state}
         listHead={
           <>
@@ -245,7 +245,7 @@ export function AlertsHistory() {
             }}
           />
         )}
-      </AlertsPage>
+      </ModulePage>
       <IncidentDetailDrawer incidentId={viewingIncidentId} onClose={() => setViewingIncidentId(null)} />
     </>
   );

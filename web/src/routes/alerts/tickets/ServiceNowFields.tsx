@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { ServiceNowSettings } from '@/api/tickets';
 import { FormField, FormInput, FormRadio, FormSection } from '@/shell/FormDrawer';
+
+import { type SystemFieldsProps, words } from './connectorFields';
 
 // A record's priority comes from its impact and urgency: what ServiceNow's default matrix reads as
 // critical, high, moderate and planning.
@@ -21,24 +22,8 @@ export const SERVICENOW: ServiceNowSettings = {
   doneStates: ['6', '7', '8'],
 };
 
-const words = (text: string) =>
-  text
-    .split(',')
-    .map((word) => word.trim())
-    .filter(Boolean);
-
 /** Where a ServiceNow connector creates records, how it signs in, and what it writes on them. */
-export function ServiceNowFields({
-  value,
-  onChange,
-  secretField,
-  priorityFields,
-}: {
-  value: ServiceNowSettings;
-  onChange: (next: ServiceNowSettings) => void;
-  secretField: (key: string, label: string) => ReactNode;
-  priorityFields: (priorities: Record<string, string>, onPriorities: (next: Record<string, string>) => void) => ReactNode;
-}) {
+export function ServiceNowFields({ value, onChange, secretField, priorityFields }: SystemFieldsProps<ServiceNowSettings>) {
   const { t } = useTranslation('alerts');
 
   return (

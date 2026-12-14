@@ -14,7 +14,7 @@ import { LoadingState } from '@/shell/LoadingState';
 /**
  * An incident on the investigation stack: the same body as its drawer
  * (signals, root-cause analysis with its evidence, timeline), read from
- * `GET /alerts/incidents/{id}`.
+ * `GET /incidents/{id}`.
  */
 export function IncidentFrame({ frame }: FrameProps) {
   const { t } = useTranslation('alerts');

@@ -93,7 +93,7 @@ test.describe('the users list', () => {
 });
 
 test.describe('the status column', () => {
-  for (const path of ['/alerts/rules', '/alerts/silences', '/iam/users', '/alerts/incidents']) {
+  for (const path of ['/alerts/rules', '/alerts/noise/silences', '/iam/users', '/incidents/list']) {
     test(`${path} says it in words, with no chip behind them`, async ({ page, mockServer }) => {
       await mountMockRoutes(page, mockServer.port);
       await page.goto(path);
