@@ -18,6 +18,8 @@ use super::*;
 /// 被过滤掉的行不构建 LabelSet；命中行也只在首次见到该 label 组合时构建一次。选择器的 series
 /// 一律带上 `__name__`；函数、算术与聚合在各自求值处按 PromQL 语义去掉它（见 `metric_name`）。
 /// 物化样本总数超过 `max_samples` 时直接报错（matrix 上限），提示收窄窗口。
+/// Scans fold batches through [`SeriesBuilder`] as they read them; this gathers ready batches.
+#[cfg(test)]
 pub(super) fn batches_to_series(
     batches: &[RecordBatch],
     matchers: &Matchers,
@@ -26,19 +28,79 @@ pub(super) fn batches_to_series(
     end_us: i64,
     max_samples: usize,
 ) -> Result<Vec<Series>> {
-    // 固定指标名的选择器每行指标名都一样，series key 里不必再放它。
-    let key_has_name = filter.name().is_none();
-    let mut by_key: HashMap<String, usize> = HashMap::new();
-    let mut series: Vec<Series> = Vec::new();
-    let mut total = 0usize;
-    let mut key_buf = String::new();
+    let mut builder = SeriesBuilder::new(matchers, filter, start_us, end_us, max_samples);
 
-    for b in batches {
+    for batch in batches {
+        builder.push(batch)?;
+    }
+
+    Ok(builder.finish())
+}
+
+/// Groups a selector's samples into series one batch at a time, so that a scan can drop each
+/// batch once it is folded in instead of holding every batch it read until the end.
+pub(super) struct SeriesBuilder<'a> {
+    matchers: &'a Matchers,
+    filter: &'a MetricFilter,
+    start_us: i64,
+    end_us: i64,
+    max_samples: usize,
+    // 固定指标名的选择器每行指标名都一样，series key 里不必再放它。
+    key_has_name: bool,
+    by_key: HashMap<String, usize>,
+    series: Vec<Series>,
+    total: usize,
+    key_buf: String,
+}
+
+impl<'a> SeriesBuilder<'a> {
+    pub(super) fn new(
+        matchers: &'a Matchers,
+        filter: &'a MetricFilter,
+        start_us: i64,
+        end_us: i64,
+        max_samples: usize,
+    ) -> Self {
+        Self {
+            matchers,
+            filter,
+            start_us,
+            end_us,
+            max_samples,
+            key_has_name: filter.name().is_none(),
+            by_key: HashMap::new(),
+            series: Vec::new(),
+            total: 0,
+            key_buf: String::new(),
+        }
+    }
+
+    /// Folds one batch into the series and returns how many samples it added.
+    pub(super) fn push(&mut self, b: &RecordBatch) -> Result<usize> {
+        let (matchers, filter, start_us, end_us, max_samples, key_has_name) = (
+            self.matchers,
+            self.filter,
+            self.start_us,
+            self.end_us,
+            self.max_samples,
+            self.key_has_name,
+        );
+
+        let Self {
+            by_key,
+            series,
+            total,
+            key_buf,
+            ..
+        } = self;
+
+        let before = *total;
+
         let schema = b.schema();
 
         let (Ok(ts_idx), Ok(value_idx)) = (schema.index_of("_timestamp"), schema.index_of("value"))
         else {
-            continue;
+            return Ok(0);
         };
 
         let ts_arr = b
@@ -52,11 +114,11 @@ pub(super) fn batches_to_series(
         let value_f64 = arrow::compute::cast(b.column(value_idx), &DataType::Float64).ok();
 
         let (Some(ts_arr), Some(value_f64)) = (ts_arr, value_f64) else {
-            continue;
+            return Ok(0);
         };
 
         let Some(val_arr) = value_f64.as_any().downcast_ref::<Float64Array>() else {
-            continue;
+            return Ok(0);
         };
 
         let temporality_arr = schema
@@ -83,7 +145,7 @@ pub(super) fn batches_to_series(
             .ok()
             .and_then(|index| b.column(index).as_any().downcast_ref::<StringArray>())
         else {
-            continue;
+            return Ok(0);
         };
 
         // label 列一个 batch 解析一次。
@@ -154,9 +216,9 @@ pub(super) fn batches_to_series(
                 }
             };
 
-            total += 1;
+            *total += 1;
 
-            if total > max_samples {
+            if *total > max_samples {
                 return Err(Error::invalid(format!(
                     "promql selector matched more than {max_samples} samples; \
                      narrow the time window or add label matchers"
@@ -181,60 +243,66 @@ pub(super) fn batches_to_series(
                 MetricSampleMetadata::new(temporality, monotonic, start_time_us),
             );
         }
+
+        Ok(*total - before)
     }
 
-    for s in &mut series {
-        if !s.sample_metadata.is_empty() {
-            debug_assert_eq!(s.samples.len(), s.sample_metadata.len());
+    /// Sorts each series by time, keeping the value read last for a repeated timestamp, and the
+    /// series by their labels.
+    pub(super) fn finish(mut self) -> Vec<Series> {
+        for s in &mut self.series {
+            if !s.sample_metadata.is_empty() {
+                debug_assert_eq!(s.samples.len(), s.sample_metadata.len());
 
-            let mut combined = s
-                .samples
-                .drain(..)
-                .zip(s.sample_metadata.drain(..))
-                .collect::<Vec<_>>();
+                let mut combined = s
+                    .samples
+                    .drain(..)
+                    .zip(s.sample_metadata.drain(..))
+                    .collect::<Vec<_>>();
 
-            combined.sort_by_key(|(sample, _)| sample.0);
-            let mut deduplicated: Vec<((i64, f64), MetricSampleMetadata)> =
-                Vec::with_capacity(combined.len());
+                combined.sort_by_key(|(sample, _)| sample.0);
+                let mut deduplicated: Vec<((i64, f64), MetricSampleMetadata)> =
+                    Vec::with_capacity(combined.len());
 
-            for point in combined {
-                if let Some(last) = deduplicated.last_mut()
-                    && last.0.0 == point.0.0
-                {
-                    *last = point;
-                    continue;
+                for point in combined {
+                    if let Some(last) = deduplicated.last_mut()
+                        && last.0.0 == point.0.0
+                    {
+                        *last = point;
+                        continue;
+                    }
+
+                    deduplicated.push(point);
                 }
 
-                deduplicated.push(point);
-            }
-
-            (s.samples, s.sample_metadata) = deduplicated.into_iter().unzip();
-            continue;
-        }
-
-        s.samples.sort_by_key(|&(t, _)| t);
-        // Multiple batches can contain the same series/timestamp (for example
-        // retrying an intake). Keep the most recently materialized value so a
-        // duplicate point cannot create a zero-duration or artificial reset.
-        let mut deduplicated: Vec<(i64, f64)> = Vec::with_capacity(s.samples.len());
-
-        for sample in s.samples.drain(..) {
-            if let Some(last) = deduplicated.last_mut()
-                && last.0 == sample.0
-            {
-                *last = sample;
+                (s.samples, s.sample_metadata) = deduplicated.into_iter().unzip();
                 continue;
             }
 
-            deduplicated.push(sample);
+            s.samples.sort_by_key(|&(t, _)| t);
+            // Multiple batches can contain the same series/timestamp (for example
+            // retrying an intake). Keep the most recently materialized value so a
+            // duplicate point cannot create a zero-duration or artificial reset.
+            let mut deduplicated: Vec<(i64, f64)> = Vec::with_capacity(s.samples.len());
+
+            for sample in s.samples.drain(..) {
+                if let Some(last) = deduplicated.last_mut()
+                    && last.0 == sample.0
+                {
+                    *last = sample;
+                    continue;
+                }
+
+                deduplicated.push(sample);
+            }
+
+            s.samples = deduplicated;
         }
 
-        s.samples = deduplicated;
+        // 稳定排序：series 间按 label 字典序
+        self.series.sort_by(|a, b| a.labels.cmp(&b.labels));
+        self.series
     }
-
-    // 稳定排序：series 间按 label 字典序
-    series.sort_by(|a, b| a.labels.cmp(&b.labels));
-    Ok(series)
 }
 
 /// matchers 与 label 列的预解析绑定：每个 matcher 解析一次列下标（缺列＝label

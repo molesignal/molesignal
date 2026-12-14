@@ -79,6 +79,7 @@ use crate::infra::{
 mod aggregate;
 mod args;
 mod binary;
+mod budget;
 pub mod capabilities;
 mod datetime;
 mod eval_utils;
@@ -102,6 +103,7 @@ mod types;
 use aggregate::*;
 use args::*;
 use binary::*;
+pub use budget::SampleBudget;
 use datetime::*;
 use eval_utils::*;
 // Exposed for criterion benches (`benches/*`); not part of the stable API.
@@ -197,6 +199,8 @@ pub struct PromQLEngine {
     metric_sources: Option<MetricSources>,
     /// 单个 selector 读取行数上限（`[querier].max_scan_rows`）；0 = 不限制。
     max_scan_rows: u64,
+    /// Memory all running queries may hold in samples; `None` leaves it unbounded.
+    budget: Option<Arc<SampleBudget>>,
 }
 
 impl PromQLEngine {
@@ -209,7 +213,14 @@ impl PromQLEngine {
             catalog_source: None,
             metric_sources: None,
             max_scan_rows: 0,
+            budget: None,
         }
+    }
+
+    /// Bounds the samples all running queries hold in memory together (see [`SampleBudget`]).
+    pub fn with_sample_budget(mut self, budget: Arc<SampleBudget>) -> Self {
+        self.budget = Some(budget);
+        self
     }
 
     /// 注入指标目录：选择器读持有其指标的流。
@@ -261,6 +272,27 @@ impl PromqlEngine for PromQLEngine {
         fields(otel.kind = "internal", molesignal.query.engine = "promql")
     )]
     async fn execute(&self, req: QueryRequest) -> Result<QueryResult> {
+        match &self.budget {
+            Some(budget) => {
+                budget::LEASE
+                    .scope(budget.lease(), self.evaluate(req))
+                    .await
+            }
+            None => self.evaluate(req).await,
+        }
+    }
+
+    async fn query_exemplars(
+        &self,
+        req: QueryRequest,
+    ) -> Result<domain::metrics::PrometheusExemplarQueryResult> {
+        self.query_exemplars_inner(req).await
+    }
+}
+
+impl PromQLEngine {
+    /// Parses and evaluates one query; its selectors charge the lease of the running query.
+    async fn evaluate(&self, req: QueryRequest) -> Result<QueryResult> {
         let started = Instant::now();
         let expr = parser::parse(&req.statement)
             .map_err(|e| Error::invalid(format!("promql parse: {e}")))?;
@@ -287,13 +319,6 @@ impl PromqlEngine for PromQLEngine {
         let vec = self.eval(&expr, &req, at_us).await?;
         let result = instant_to_query_result(vec, started);
         Ok(result)
-    }
-
-    async fn query_exemplars(
-        &self,
-        req: QueryRequest,
-    ) -> Result<domain::metrics::PrometheusExemplarQueryResult> {
-        self.query_exemplars_inner(req).await
     }
 }
 

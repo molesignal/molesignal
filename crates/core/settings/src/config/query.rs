@@ -58,6 +58,11 @@ pub struct SearchSettings {
     /// range PromQL 的按窗口分桶增量缓存（实时仪表盘刷新只重算活跃窗口）。
     #[serde(default)]
     pub stream_agg_cache: StreamAggCacheSettings,
+    /// Memory, in MiB, that all running PromQL queries may hold in samples together. A query
+    /// that finds it held by others waits briefly, then gets HTTP 429. 0 = a quarter of the
+    /// node's memory limit.
+    #[serde(default)]
+    pub promql_memory_size: u64,
 }
 
 impl Default for SearchSettings {
@@ -66,6 +71,7 @@ impl Default for SearchSettings {
             admission: AdmissionSettings::default(),
             max_result_rows: default_max_result_rows(),
             stream_agg_cache: StreamAggCacheSettings::default(),
+            promql_memory_size: 0,
         }
     }
 }

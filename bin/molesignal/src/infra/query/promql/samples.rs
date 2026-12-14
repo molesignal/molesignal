@@ -64,7 +64,9 @@ impl PromQLEngine {
         // 样本文件只能从请求组织自己的对象前缀读取。
         let store = scoped_to_org(self.object_store.clone(), &req.org_id);
         let reader = ParquetReader::new(store.clone());
-        let mut batches = Vec::new();
+        let lease = budget::current();
+        let mut builder =
+            SeriesBuilder::new(&vs.matchers, &filter, start_us, at_us, MAX_MATRIX_SAMPLES);
         let mut rows = 0_u64;
 
         for source in &sources {
@@ -118,23 +120,34 @@ impl PromQLEngine {
                     .sum::<u64>();
 
                 ensure_within_scan_limit(rows, self.max_scan_rows)?;
-                batches.extend(file_batches);
+
+                // Each file is folded into series as soon as it is read and its batches dropped:
+                // holding every batch of the window as well as the series doubled the peak.
+                fold(&mut builder, lease.as_deref(), &file_batches).await?;
             }
 
-            batches.extend(storage.buffered_batches);
+            fold(&mut builder, lease.as_deref(), &storage.buffered_batches).await?;
         }
 
-        if batches.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        batches_to_series(
-            &batches,
-            &vs.matchers,
-            &filter,
-            start_us,
-            at_us,
-            MAX_MATRIX_SAMPLES,
-        )
+        Ok(builder.finish())
     }
+}
+
+/// Folds batches into the series and charges the samples they added to the query's lease.
+async fn fold(
+    builder: &mut SeriesBuilder<'_>,
+    lease: Option<&budget::Lease>,
+    batches: &[RecordBatch],
+) -> Result<()> {
+    let mut added = 0;
+
+    for batch in batches {
+        added += builder.push(batch)?;
+    }
+
+    if let Some(lease) = lease {
+        lease.charge(added).await?;
+    }
+
+    Ok(())
 }

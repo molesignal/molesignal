@@ -28,7 +28,7 @@ use crate::{
             federated::FederatedDistributedEngine,
             language_router::LanguageRoutedEngine,
             parquet_table::parquet_metadata_cache,
-            promql::PromQLEngine,
+            promql::{PromQLEngine, SampleBudget},
             remote::{RemotePromqlEngine, RemoteQueryClient, RemoteSqlEngine},
             tantivy_pruner::TantivyPruner,
         },
@@ -98,11 +98,19 @@ impl QueryRuntime {
         );
 
         let local_promql: Arc<PromQLEngine> = {
+            let budget = SampleBudget::sized(settings.search.promql_memory_size);
+
+            tracing::info!(
+                bytes = budget.bytes(),
+                "PromQL queries share a memory budget for samples"
+            );
+
             let engine = PromQLEngine::new(storage.catalog_files.clone(), read_store.clone())
                 .with_streams(core.streams.clone())
                 .with_metric_directory(core.metric_directory.clone())
                 .with_catalog_source(storage.catalog_query.clone())
-                .with_max_scan_rows(settings.querier.max_scan_rows);
+                .with_max_scan_rows(settings.querier.max_scan_rows)
+                .with_sample_budget(budget);
 
             let settings = &settings.search.stream_agg_cache;
 
