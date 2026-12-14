@@ -2,19 +2,56 @@
 // Copyright (c) 2026 MoleSignal Authors
 
 //! 后端请求的并发许可：一个请求占一个许可，从第一次尝试到最后一次结束。等了多久、占了多久、
-//! 此刻有几个在等、几个在用都记成指标；等到期限还没拿到时，这次请求以 `concurrency_wait` 失败。
+//! 此刻有几个在等、几个在用都记成指标；等到期限还没拿到时，这次请求以 [`PermitsExhausted`] 失败。
 
 use std::{
+    error::Error,
+    fmt,
     sync::Arc,
     time::{Duration, Instant},
 };
 
-use object_store::Result as ObjectStoreResult;
+use object_store::{Error as OsError, Result as ObjectStoreResult};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::telemetry::{
     errors_total, permit_hold, permit_wait, permits_in_use, permits_waiting, timeout_error,
 };
+
+/// Every request permit of a backend stayed in use for a request's whole deadline: the backend is
+/// saturated, and the request can be tried again later.
+#[derive(Debug)]
+struct PermitsExhausted {
+    backend: &'static str,
+    waited: Duration,
+}
+
+impl fmt::Display for PermitsExhausted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "concurrency_wait deadline exceeded: every {} request permit stayed in use for {:?}",
+            self.backend, self.waited
+        )
+    }
+}
+
+impl Error for PermitsExhausted {}
+
+/// Whether `error`, or an error it wraps, is a request that gave up waiting for a permit.
+pub fn is_permits_exhausted(error: &(dyn Error + 'static)) -> bool {
+    let mut next = Some(error);
+
+    while let Some(error) = next {
+        if error.is::<PermitsExhausted>() {
+            return true;
+        }
+
+        next = error.source();
+    }
+
+    false
+}
 
 #[derive(Clone)]
 pub(super) struct Permits {
@@ -54,7 +91,13 @@ impl Permits {
                     .with_label_values(&[self.backend, operation, "permit_wait"])
                     .inc();
 
-                return Err(timeout_error(self.backend, "concurrency_wait"));
+                return Err(OsError::Generic {
+                    store: self.backend,
+                    source: Box::new(PermitsExhausted {
+                        backend: self.backend,
+                        waited: deadline,
+                    }),
+                });
             }
         };
 
@@ -127,6 +170,7 @@ mod tests {
         };
 
         assert!(error.to_string().contains("concurrency_wait"));
+        assert!(is_permits_exhausted(&error));
         assert_eq!(
             errors_total()
                 .with_label_values(&["permit_test_wait", "get", "permit_wait"])
@@ -155,6 +199,38 @@ mod tests {
 
         let holds = permit_hold().with_label_values(&["permit_test_wait", "get"]);
         assert_eq!(holds.get_sample_count(), 1);
+    }
+
+    /// The readers above the store wrap its error: Parquet as an external error, DataFusion as an
+    /// object store error inside its context. The wait is still recognised through them.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_given_up_wait_is_recognised_through_the_readers_wrapping() {
+        use datafusion::error::DataFusionError;
+        use parquet::errors::ParquetError;
+
+        let permits = Permits::new("permit_test_wrapped", 1);
+        let _held = permits.acquire("get", DEADLINE).await.unwrap();
+
+        let given_up = || async {
+            match permits.acquire("get", DEADLINE).await {
+                Ok(_) => panic!("the only permit is held"),
+                Err(error) => error,
+            }
+        };
+
+        let parquet = ParquetError::External(Box::new(given_up().await));
+        assert!(is_permits_exhausted(&parquet));
+
+        let datafusion = DataFusionError::Context(
+            "scan".into(),
+            Box::new(DataFusionError::ObjectStore(Box::new(given_up().await))),
+        );
+        assert!(is_permits_exhausted(&datafusion));
+
+        let other = timeout_error("permit_test_wrapped", "get");
+        assert!(!is_permits_exhausted(&ParquetError::External(Box::new(
+            other
+        ))));
     }
 
     #[tokio::test(flavor = "current_thread")]

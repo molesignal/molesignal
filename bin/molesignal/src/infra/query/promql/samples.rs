@@ -7,6 +7,8 @@
 use domain::metrics::METRIC_NAME_FIELD;
 use futures::{StreamExt, TryStreamExt, stream};
 use kernel::time::TimestampMicros;
+use tokio_util::task::AbortOnDropHandle;
+use tracing::Instrument;
 
 use super::*;
 use crate::infra::query::scan_limit::ensure_within_scan_limit;
@@ -63,7 +65,7 @@ impl PromQLEngine {
 
         // 样本文件只能从请求组织自己的对象前缀读取。
         let store = scoped_to_org(self.object_store.clone(), &req.org_id);
-        let reader = ParquetReader::new(store.clone());
+        let reader = Arc::new(ParquetReader::new(store.clone()));
         let lease = budget::current();
         let mut builder =
             SeriesBuilder::new(&vs.matchers, &filter, start_us, at_us, MAX_MATRIX_SAMPLES);
@@ -74,10 +76,8 @@ impl PromQLEngine {
                 .metric_files(&req.org_id, &source.stream, window)
                 .await?;
 
-            let projection = source
-                .sample_columns
-                .as_ref()
-                .map(|columns| columns.iter().map(String::as_str).collect::<Vec<_>>());
+            let projection = source.sample_columns.clone().map(Arc::<[String]>::from);
+            let name = filter.name().map(Arc::<str>::from);
 
             // 流里放拥有所有权的 key：future 借用 `storage.files` 的元素会让 `Send` 推断失败。
             let files = storage
@@ -86,27 +86,30 @@ impl PromQLEngine {
                 .map(|fm| (fm.object_key.clone(), fm.size_bytes))
                 .collect::<Vec<_>>();
 
-            let (reader, projection, name) = (&reader, projection.as_deref(), filter.name());
-
+            // Each read runs as its own task, so it finishes and hands its storage permit back
+            // while this query waits for its sample budget: a read held paused inside the stream
+            // kept its permit, and eight such reads held every permit of the store.
             let reads = files.into_iter().map(|(object_key, size_bytes)| {
-                let store = store.clone();
+                let read = read_file(
+                    reader.clone(),
+                    store.clone(),
+                    object_key,
+                    size_bytes,
+                    (start_us, at_us),
+                    projection.clone(),
+                    name.clone(),
+                );
+
+                let task = AbortOnDropHandle::new(tokio::spawn(read.in_current_span()));
 
                 async move {
-                    // 时间窗口下推：边界文件只解码与窗口相交的 row group 与页（裁剪的窗口左闭右开，
-                    // 样本窗口含右端）；QueryFile 里的权威 size 避免每文件再做一次 HEAD。
-                    let mut options = ReadOptions::new()
-                        .with_time_range(start_us, at_us.saturating_add(1))
-                        .with_known_size(size_bytes);
-
-                    if let Some(name) = name {
-                        options = options.with_equals(METRIC_NAME_FIELD, name);
+                    match task.await {
+                        Ok(batches) => batches,
+                        Err(error) if error.is_panic() => {
+                            std::panic::resume_unwind(error.into_panic())
+                        }
+                        Err(error) => Err(Error::internal(format!("sample file read: {error}"))),
                     }
-
-                    if let Some(columns) = projection {
-                        options = options.with_columns(columns);
-                    }
-
-                    reader.read_from_store(store, &object_key, options).await
                 }
             });
 
@@ -131,6 +134,37 @@ impl PromQLEngine {
 
         Ok(builder.finish())
     }
+}
+
+/// Reads one sample file: only the row groups and pages that may hold the window and the metric.
+async fn read_file(
+    reader: Arc<ParquetReader>,
+    store: Arc<dyn ObjectStore>,
+    object_key: String,
+    size_bytes: u64,
+    (start_us, at_us): (i64, i64),
+    projection: Option<Arc<[String]>>,
+    name: Option<Arc<str>>,
+) -> Result<Vec<RecordBatch>> {
+    // 时间窗口下推：边界文件只解码与窗口相交的 row group 与页（裁剪的窗口左闭右开，样本窗口含
+    // 右端）；QueryFile 里的权威 size 避免每文件再做一次 HEAD。
+    let mut options = ReadOptions::new()
+        .with_time_range(start_us, at_us.saturating_add(1))
+        .with_known_size(size_bytes);
+
+    if let Some(name) = name.as_deref() {
+        options = options.with_equals(METRIC_NAME_FIELD, name);
+    }
+
+    let columns = projection
+        .as_deref()
+        .map(|columns| columns.iter().map(String::as_str).collect::<Vec<_>>());
+
+    if let Some(columns) = columns.as_deref() {
+        options = options.with_columns(columns);
+    }
+
+    reader.read_from_store(store, &object_key, options).await
 }
 
 /// Folds batches into the series and charges the samples they added to the query's lease.

@@ -33,6 +33,7 @@ mod transfer;
 
 use multipart::InstrumentedMultipartUpload;
 use permit::Permits;
+pub use permit::is_permits_exhausted;
 use retry::RetryPolicy;
 pub use telemetry::health_dur;
 use telemetry::{

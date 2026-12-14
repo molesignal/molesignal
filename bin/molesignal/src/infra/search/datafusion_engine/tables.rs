@@ -32,7 +32,9 @@ use crate::infra::{
         batches::BatchStream, current_views::CurrentView, executor,
         parquet_table::PrunedParquetTable,
     },
-    storage::{minute_counts::MinuteCountsKeys, parquet::writer},
+    storage::{
+        minute_counts::MinuteCountsKeys, object::production::is_permits_exhausted, parquet::writer,
+    },
 };
 
 /// 一张注册进本次查询的表：它的文件、内存缓冲与 schema，以及某些文件只读哪些行。按时间分批
@@ -166,7 +168,7 @@ fn limited(dataframe: DataFrame, limit: Option<usize>) -> Result<DataFrame> {
 }
 
 /// `collect()` 才会触发 DataFusion 的惰性分析（类型强制等），这类失败是 SQL 本身的问题，
-/// 按无效请求应答 400；其余执行期错误是内部错误。
+/// 按无效请求应答 400；等不到对象存储请求许可的按资源耗尽应答 429；其余执行期错误是内部错误。
 pub(super) fn collect_error(error: DataFusionError) -> Error {
     let root = error.find_root();
 
@@ -176,6 +178,12 @@ pub(super) fn collect_error(error: DataFusionError) -> Error {
     ) {
         tracing::warn!(%error, "query planning failed");
         return Error::invalid(format!("query could not be planned: {root}"));
+    }
+
+    // Object storage was saturated: every request permit stayed in use for the read's deadline.
+    // The query can be tried again later, so it is not an internal error.
+    if is_permits_exhausted(&error) {
+        return Error::resource_exhausted(format!("datafusion collect: {error}"));
     }
 
     Error::internal(format!("datafusion collect: {error}"))

@@ -42,8 +42,10 @@ use parquet::{
     file::metadata::{PageIndexPolicy, ParquetMetaData, ParquetMetaDataReader},
 };
 
+mod failure;
 mod pages;
 
+use failure::read_error;
 use pages::RowTest;
 
 use super::stored_text::read_schema;
@@ -125,7 +127,7 @@ fn head_err(object_key: &str, e: OsError) -> Error {
         OsError::NotFound { .. } => {
             Error::not_found(format!("object_store head: {object_key} not found"))
         }
-        other => Error::internal(format!("object_store head: {other}")),
+        other => read_error("object_store head", other),
     }
 }
 
@@ -248,7 +250,7 @@ impl ParquetReader {
 
         let builder = ParquetRecordBatchStreamBuilder::new(reader)
             .await
-            .map_err(|error| Error::internal(format!("parquet schema footer: {error}")))?;
+            .map_err(|error| read_error("parquet schema footer", error))?;
 
         Ok(read_schema(builder.schema()).unwrap_or_else(|| builder.schema().clone()))
     }
@@ -356,7 +358,7 @@ impl ParquetReader {
             .map_err(|e| Error::internal(format!("parquet stream: {e}")))?;
 
         Ok(stream
-            .map(|batch| batch.map_err(|e| Error::internal(format!("parquet read: {e}"))))
+            .map(|batch| batch.map_err(|e| read_error("parquet read", e)))
             .boxed())
     }
 
@@ -399,7 +401,7 @@ impl ParquetReader {
                     .build()
                     .map_err(|e| Error::internal(format!("parquet stream: {e}")))
             })
-            .map_ok(|window| window.map_err(|e| Error::internal(format!("parquet read: {e}"))))
+            .map_ok(|window| window.map_err(|e| read_error("parquet read", e)))
             .try_flatten();
 
         Ok(batches.boxed())
@@ -414,7 +416,7 @@ async fn text_metadata(
 ) -> Result<ArrowReaderMetadata> {
     let metadata = ArrowReaderMetadata::load_async(reader, options.clone())
         .await
-        .map_err(|e| Error::internal(format!("parquet metadata: {e}")))?;
+        .map_err(|e| read_error("parquet metadata", e))?;
 
     match read_schema(metadata.schema()) {
         Some(schema) => {
