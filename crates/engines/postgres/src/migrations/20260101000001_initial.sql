@@ -3839,6 +3839,9 @@ CREATE TABLE IF NOT EXISTS agent_knowledge_files (
     content            TEXT         NOT NULL,
     size_bytes         BIGINT       NOT NULL,
     content_hash       VARCHAR(64)  NOT NULL,
+    -- What the file says about itself, worked out on write: {description, references,
+    -- verifiedAt, conflicts}
+    outline            JSONB        NOT NULL DEFAULT '{}',
     created_by         VARCHAR(64)  NOT NULL,
     updated_by         VARCHAR(64)  NOT NULL,
     created_at         TIMESTAMPTZ  NOT NULL,
@@ -3848,6 +3851,31 @@ CREATE TABLE IF NOT EXISTS agent_knowledge_files (
         (scope = 'org' AND team_id IS NULL) OR (scope = 'team' AND team_id IS NOT NULL)
     )
 );
+
+-- Every change of a knowledge file, kept after the file is deleted so it can be restored: the
+-- content after the change, or for a deletion the content deleted. Not a child of
+-- agent_knowledge_files, which loses the row on deletion; trimmed to the latest revisions of a
+-- path and to recent ones on every write of the base.
+CREATE TABLE IF NOT EXISTS agent_knowledge_revisions (
+    id                 VARCHAR(64)  PRIMARY KEY,
+    org_id             VARCHAR(64)  NOT NULL,
+    -- org, team:<id>
+    scope_key          VARCHAR(96)  NOT NULL,
+    path               VARCHAR(512) NOT NULL,
+    -- created | updated | deleted | renamed | restored
+    action             VARCHAR(16)  NOT NULL,
+    content            TEXT         NOT NULL,
+    size_bytes         BIGINT       NOT NULL,
+    content_hash       VARCHAR(64)  NOT NULL,
+    -- the path before a rename
+    previous_path      VARCHAR(512),
+    -- the Mole Agent chat the change was made in
+    chat_id            VARCHAR(64),
+    created_by         VARCHAR(64)  NOT NULL,
+    created_at         TIMESTAMPTZ  NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_knowledge_revisions_path
+    ON agent_knowledge_revisions(org_id, scope_key, path, created_at DESC);
 
 -- 记忆：个人的与团队的；忘掉只是标记，可以撤销。
 CREATE TABLE IF NOT EXISTS agent_memories (
@@ -9025,6 +9053,24 @@ FROM (VALUES
     ('agent.skill.bundled.init.description', 'es', 'Revisa la configuración actual, hazme preguntas tema por tema y documenta lo aprendido en un archivo a la vez, tras confirmarlo. Usa MOLE.md como índice de los demás archivos.'),
     ('agent.skill.bundled.init.description', 'fr', 'Examinez la configuration existante, posez des questions sujet par sujet et consignez les connaissances dans des fichiers validés un par un, avec des liens vers ces fichiers dans MOLE.md.'),
     ('agent.skill.bundled.init.description', 'pt-br', 'Verifique o que já está configurado, faça perguntas a você sobre cada tema e registre o conhecimento um arquivo por vez, após sua confirmação, com o MOLE.md apontando para os demais.'),
+    ('agent.skill.bundled.tidy_knowledge.title', 'en-us', 'Tidy knowledge'),
+    ('agent.skill.bundled.tidy_knowledge.title', 'zh-cn', '整理知识'),
+    ('agent.skill.bundled.tidy_knowledge.title', 'zh-tw', '整理知識'),
+    ('agent.skill.bundled.tidy_knowledge.title', 'ja-jp', 'ナレッジの整理'),
+    ('agent.skill.bundled.tidy_knowledge.title', 'ko-kr', '지식 정리'),
+    ('agent.skill.bundled.tidy_knowledge.title', 'de', 'Wissensbasis aufräumen'),
+    ('agent.skill.bundled.tidy_knowledge.title', 'es', 'Ordenar la base de conocimientos'),
+    ('agent.skill.bundled.tidy_knowledge.title', 'fr', 'Ranger la base de connaissances'),
+    ('agent.skill.bundled.tidy_knowledge.title', 'pt-br', 'Organizar a base de conhecimento'),
+    ('agent.skill.bundled.tidy_knowledge.description', 'en-us', 'Fix references and the catalog in MOLE.md, settle conflicts and stale facts against what is set up now, and move lasting memories into the knowledge, one confirmed change at a time.'),
+    ('agent.skill.bundled.tidy_knowledge.description', 'zh-cn', '修好失效的引用和 MOLE.md 的目录，对照现有配置处理冲突和过时的事实，把长期有用的记忆写进知识，每处改动都先确认。'),
+    ('agent.skill.bundled.tidy_knowledge.description', 'zh-tw', '修正失效的引用與 MOLE.md 的目錄，對照現有設定處理衝突與過時的事實，把長期有用的記憶寫進知識，每處變更都先確認。'),
+    ('agent.skill.bundled.tidy_knowledge.description', 'ja-jp', '壊れた参照と MOLE.md の目次を直し、矛盾や古くなった事実を現在の設定と照らし合わせて整理し、長く役立つメモリーをナレッジに移します。変更はひとつずつ確認します。'),
+    ('agent.skill.bundled.tidy_knowledge.description', 'ko-kr', '깨진 참조와 MOLE.md 목차를 고치고, 충돌하거나 오래된 사실을 현재 설정과 대조해 정리하며, 오래 쓸 메모리를 지식으로 옮깁니다. 변경은 하나씩 확인합니다.'),
+    ('agent.skill.bundled.tidy_knowledge.description', 'de', 'Repariert Verweise und das Verzeichnis in MOLE.md, klärt Widersprüche und veraltete Fakten anhand der aktuellen Konfiguration und überführt dauerhafte Erinnerungen in die Wissensbasis – jede Änderung erst nach Bestätigung.'),
+    ('agent.skill.bundled.tidy_knowledge.description', 'es', 'Corrige las referencias y el índice de MOLE.md, resuelve contradicciones y datos desactualizados frente a la configuración actual y pasa los recuerdos duraderos a la base de conocimientos, confirmando cada cambio.'),
+    ('agent.skill.bundled.tidy_knowledge.description', 'fr', 'Corrige les références et le sommaire de MOLE.md, règle les contradictions et les faits périmés d’après la configuration actuelle et verse les souvenirs durables dans la base de connaissances, chaque modification étant confirmée.'),
+    ('agent.skill.bundled.tidy_knowledge.description', 'pt-br', 'Corrige referências e o índice do MOLE.md, resolve conflitos e fatos desatualizados com base na configuração atual e leva memórias duradouras para a base de conhecimento, confirmando cada alteração.'),
     ('agent.skill.bundled.alert_noise_reduction.title', 'en-us', 'Alert noise reduction'),
     ('agent.skill.bundled.alert_noise_reduction.title', 'zh-cn', '告警降噪'),
     ('agent.skill.bundled.alert_noise_reduction.title', 'zh-tw', '減少警示雜訊'),
@@ -9079,6 +9125,15 @@ FROM (VALUES
     ('agent.skill.bundled.init.argument_hint', 'es', '[en qué centrarse]'),
     ('agent.skill.bundled.init.argument_hint', 'fr', '[point à privilégier]'),
     ('agent.skill.bundled.init.argument_hint', 'pt-br', '[em que focar]'),
+    ('agent.skill.bundled.tidy_knowledge.argument_hint', 'en-us', '[what to focus on]'),
+    ('agent.skill.bundled.tidy_knowledge.argument_hint', 'zh-cn', '[侧重哪些方面]'),
+    ('agent.skill.bundled.tidy_knowledge.argument_hint', 'zh-tw', '[要著重哪些方面]'),
+    ('agent.skill.bundled.tidy_knowledge.argument_hint', 'ja-jp', '[重点項目]'),
+    ('agent.skill.bundled.tidy_knowledge.argument_hint', 'ko-kr', '[중점적으로 살펴볼 내용]'),
+    ('agent.skill.bundled.tidy_knowledge.argument_hint', 'de', '[Schwerpunkt]'),
+    ('agent.skill.bundled.tidy_knowledge.argument_hint', 'es', '[en qué centrarse]'),
+    ('agent.skill.bundled.tidy_knowledge.argument_hint', 'fr', '[point à privilégier]'),
+    ('agent.skill.bundled.tidy_knowledge.argument_hint', 'pt-br', '[em que focar]'),
     ('agent.skill.bundled.insight.title', 'en-us', 'Usage insight'),
     ('agent.skill.bundled.insight.title', 'zh-cn', '使用复盘'),
     ('agent.skill.bundled.insight.title', 'zh-tw', '使用情況回顧'),

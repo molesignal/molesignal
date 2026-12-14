@@ -69,6 +69,10 @@ const BUILTIN: &[(&str, &str)] = &[
         include_str!("builtin/alert-noise-reduction/SKILL.md"),
     ),
     ("init", include_str!("builtin/init/SKILL.md")),
+    (
+        "tidy-knowledge",
+        include_str!("builtin/tidy-knowledge/SKILL.md"),
+    ),
     ("insight", include_str!("builtin/insight/SKILL.md")),
     ("rum-triage", include_str!("builtin/rum-triage/SKILL.md")),
     (

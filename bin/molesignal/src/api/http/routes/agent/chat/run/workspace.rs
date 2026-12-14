@@ -8,7 +8,10 @@
 //! 会话写记忆的地方的：团队会话是本队的，个人会话是发起人的。
 
 use agent::{
-    knowledge::{ENTRY_FILE, entry_prompt},
+    knowledge::{
+        ENTRY_FILE, health,
+        prompt::{EntryBlock, entry_prompt},
+    },
     memory::index_prompt,
     scope::{ChatScope, Scope},
 };
@@ -112,24 +115,48 @@ async fn knowledge_entries(
         )
     }));
 
-    let mut entries = Vec::new();
+    let mut blocks = Vec::new();
 
     for (source, scope) in sources {
-        match state
-            .agent
-            .knowledge
-            .get(&ctx.org_id, &scope, ENTRY_FILE)
-            .await
-        {
-            Ok(Some(file)) if !file.content.trim().is_empty() => {
-                entries.push((source, file.content))
-            }
-            Ok(_) => {}
-            Err(error) => tracing::warn!(%error, "a knowledge entry file could not be read"),
+        match entry_block(state, ctx, source, &scope).await {
+            Ok(block) => blocks.push(block),
+            Err(error) => tracing::warn!(%error, "a knowledge base could not be read"),
         }
     }
 
-    entry_prompt(&entries)
+    entry_prompt(&blocks)
+}
+
+/// A base's MOLE.md and the files nothing leads to from it.
+async fn entry_block(
+    state: &AppState,
+    ctx: &IamContext,
+    source: String,
+    scope: &Scope,
+) -> kernel::Result<EntryBlock> {
+    let files = state.agent.knowledge.list(&ctx.org_id, scope).await?;
+
+    let entry = if files.iter().any(|file| file.path == ENTRY_FILE) {
+        state
+            .agent
+            .knowledge
+            .get(&ctx.org_id, scope, ENTRY_FILE)
+            .await?
+            .map(|file| file.content)
+    } else {
+        None
+    };
+
+    let unlisted = health::unlisted(&files)
+        .into_iter()
+        .map(|file| (file.path.clone(), file.outline.description.clone()))
+        .collect();
+
+    Ok(EntryBlock {
+        source,
+        entry,
+        unlisted,
+    })
 }
 
 async fn memory_index(

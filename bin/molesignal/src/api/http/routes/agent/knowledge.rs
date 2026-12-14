@@ -10,13 +10,20 @@
 //! - `DELETE /api/v1/agent/knowledge/file`     删一个文件或一个目录
 //! - `POST   /api/v1/agent/knowledge/move`     改名或移动
 //! - `POST   /api/v1/agent/knowledge/upload`   上传文本文件或整个文件夹（multipart）
+//! - `GET    /api/v1/agent/knowledge/history`  一个文件的修订（`&path=`）
+//! - `GET    /api/v1/agent/knowledge/revision` 一次修订的内容（`&id=`）
+//! - `GET    /api/v1/agent/knowledge/deleted`  删掉的文件
+//! - `POST   /api/v1/agent/knowledge/restore`  把一次修订写回去
 //!
 //! 组织知识人人能读，持有 `agent.manage` 的人能改；团队知识由团队成员与管理员读写。
 
 use std::collections::HashMap;
 
 use agent::{
-    knowledge::{ENTRY_FILE, KnowledgeBase, MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES},
+    knowledge::{
+        ENTRY_FILE, Expect, KnowledgeAuthor, KnowledgeBase, KnowledgeWrite, MAX_FILE_BYTES,
+        MAX_FILES, MAX_TOTAL_BYTES, health,
+    },
     scope::{Scope, Viewer},
 };
 use axum::{
@@ -25,13 +32,14 @@ use axum::{
     routing::{get, post},
 };
 use domain::iam::{IamContext, permission};
-use kernel::{Error, Result};
+use kernel::{Error, Result, time::TimestampMicros};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::viewer::{requested_scope, viewer};
 use crate::api::{AppState, http::routes::activity_audit};
 
+mod history;
 mod upload;
 
 pub fn routes() -> Router<AppState> {
@@ -47,6 +55,10 @@ pub fn routes() -> Router<AppState> {
             "/agent/knowledge/upload",
             post(upload::upload).layer(DefaultBodyLimit::max(MAX_TOTAL_BYTES + 256 * 1024)),
         )
+        .route("/agent/knowledge/history", get(history::history))
+        .route("/agent/knowledge/revision", get(history::revision))
+        .route("/agent/knowledge/deleted", get(history::deleted))
+        .route("/agent/knowledge/restore", post(history::restore))
 }
 
 #[derive(Debug, Deserialize)]
@@ -107,7 +119,7 @@ fn base_json(
         "bytes": base.map_or(0, |base| base.bytes),
         "entry": base.is_some_and(|base| base.entry_updated_at.is_some()),
         "entryUpdatedAt": base.and_then(|base| base.entry_updated_at.map(|at| at.0)),
-        "changedSinceEntry": base.map_or(0, |base| base.changed_since_entry),
+        "findings": base.map_or(0, |base| base.findings),
         "updatedAt": base.and_then(|base| base.updated_at.map(|at| at.0)),
         "canEdit": can_edit,
     })
@@ -178,10 +190,13 @@ async fn files(
             .map(|file| json!({
                 "path": file.path,
                 "sizeBytes": file.size_bytes,
+                "description": file.outline.description,
+                "verifiedAt": file.outline.verified_at.map(|at| at.0),
                 "updatedBy": file.updated_by.0,
                 "updatedAt": file.updated_at.0,
             }))
             .collect::<Vec<_>>(),
+        "findings": health::check(&files, TimestampMicros::now()),
         "canEdit": viewer.can_edit(&scope),
     })))
 }
@@ -205,7 +220,10 @@ async fn read_file(
     Ok(Json(json!({
         "path": file.path,
         "content": file.content,
+        "contentHash": file.content_hash,
         "sizeBytes": file.size_bytes,
+        "description": file.outline.description,
+        "verifiedAt": file.outline.verified_at.map(|at| at.0),
         "updatedBy": file.updated_by.0,
         "updatedAt": file.updated_at.0,
     })))
@@ -219,6 +237,13 @@ struct WriteReq {
     team_id: Option<String>,
     path: String,
     content: String,
+    /// The hash of the version the change was made from; the write is refused when the file has
+    /// changed since.
+    #[serde(default)]
+    base_hash: Option<String>,
+    /// Make a new file: refused when the path is taken.
+    #[serde(default)]
+    create: bool,
 }
 
 #[permission("agent.knowledge.manage")]
@@ -230,14 +255,26 @@ async fn write_file(
     let (scope, viewer) = knowledge_scope(&state, &ctx, &req.scope, req.team_id.as_deref()).await?;
     editable(&viewer, &scope)?;
 
+    let expect = match (req.create, req.base_hash) {
+        (true, _) => Expect::Absent,
+        (false, Some(hash)) => Expect::Hash(hash),
+        (false, None) => Expect::Any,
+    };
+
+    let write = KnowledgeWrite {
+        path: req.path.clone(),
+        content: req.content,
+        expect,
+    };
+
     state
         .agent
         .knowledge
         .put(
             &ctx.org_id,
             &scope,
-            &[(req.path.clone(), req.content)],
-            &ctx.user_id,
+            &[write],
+            &KnowledgeAuthor::person(&ctx.user_id),
         )
         .await?;
 
@@ -256,14 +293,29 @@ async fn delete_file(
     editable(&viewer, &scope)?;
 
     let path = query.path.unwrap_or_default();
+
     let deleted = state
         .agent
         .knowledge
-        .delete(&ctx.org_id, &scope, &path)
+        .delete(
+            &ctx.org_id,
+            &scope,
+            &path,
+            &KnowledgeAuthor::person(&ctx.user_id),
+        )
         .await?;
 
-    audit(&state, &ctx, &scope, "deleted", json!({ "path": path })).await;
-    Ok(Json(json!({ "deleted": deleted })))
+    audit(
+        &state,
+        &ctx,
+        &scope,
+        "deleted",
+        json!({ "path": path, "files": deleted.len() }),
+    )
+    .await;
+    Ok(Json(
+        json!({ "deleted": !deleted.is_empty(), "paths": deleted }),
+    ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -285,10 +337,16 @@ async fn move_file(
     let (scope, viewer) = knowledge_scope(&state, &ctx, &req.scope, req.team_id.as_deref()).await?;
     editable(&viewer, &scope)?;
 
-    state
+    let relinked = state
         .agent
         .knowledge
-        .rename(&ctx.org_id, &scope, &req.from, &req.to, &ctx.user_id)
+        .rename(
+            &ctx.org_id,
+            &scope,
+            &req.from,
+            &req.to,
+            &KnowledgeAuthor::person(&ctx.user_id),
+        )
         .await?;
 
     audit(
@@ -296,10 +354,10 @@ async fn move_file(
         &ctx,
         &scope,
         "moved",
-        json!({ "from": req.from, "to": req.to }),
+        json!({ "from": req.from, "to": req.to, "relinked": relinked }),
     )
     .await;
-    Ok(Json(json!({ "moved": true })))
+    Ok(Json(json!({ "moved": true, "relinked": relinked })))
 }
 
 pub(super) async fn audit(

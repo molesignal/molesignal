@@ -1,28 +1,30 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! `list_knowledge`、`read_knowledge`、`search_knowledge`、`edit_knowledge`。
+//! `list_knowledge`, `read_knowledge`, `search_knowledge` and `edit_knowledge` ([`edit`]).
 
 use agent::{
-    knowledge::{ENTRY_FILE, check_content, normalize_path},
+    knowledge::{
+        ENTRY_FILE, health, normalize_path,
+        reading::{MAX_READ_LINES, line_window},
+    },
     scope::{ChatScope, Scope},
 };
-use kernel::{Error, Result};
+use kernel::{Error, Result, time::TimestampMicros};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tool_runtime::{RiskLevel, ToolResult, catalog::BuiltinToolKind};
+use tool_runtime::{ToolResult, catalog::BuiltinToolKind};
 
 use super::{WorkspaceCall, parse};
-use crate::api::http::routes::{activity_audit, agent::tool_dispatcher::session};
 
-/// 读一个文件时最多交给模型这么多字节。
-const READ_BYTES: usize = 48 * 1024;
-/// 搜索默认与最多给几行。
+mod edit;
+
+/// Search returns this many sections unless asked for another number, and at most the second.
 const SEARCH_DEFAULT: usize = 20;
 const SEARCH_MAX: usize = 50;
 
 #[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Args {
     #[serde(default)]
     scope: Option<String>,
@@ -34,18 +36,8 @@ struct Args {
     query: Option<String>,
     #[serde(default)]
     limit: Option<usize>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct EditArgs {
-    path: String,
     #[serde(default)]
-    content: Option<String>,
-    #[serde(default)]
-    delete: bool,
-    #[serde(default)]
-    summary: Option<String>,
+    offset: Option<usize>,
 }
 
 pub(super) async fn execute(
@@ -54,7 +46,7 @@ pub(super) async fn execute(
     arguments: Value,
 ) -> Result<ToolResult> {
     if kind == BuiltinToolKind::EditKnowledge {
-        return edit(call, parse(arguments)?).await;
+        return edit::edit(call, parse(arguments)?).await;
     }
 
     let args: Args = parse(arguments)?;
@@ -74,14 +66,12 @@ pub(super) async fn execute(
 
     match kind {
         BuiltinToolKind::ListKnowledge => list(call, &scope).await,
-        BuiltinToolKind::ReadKnowledge => {
-            read(call, &scope, args.path.as_deref().unwrap_or_default()).await
-        }
+        BuiltinToolKind::ReadKnowledge => read(call, &scope, &args).await,
         _ => search(call, vec![scope], &args).await,
     }
 }
 
-/// 参数指的那份知识；没指定时是团队会话的团队，否则组织。
+/// The knowledge the arguments name; without one, the team chat's team, else the organization.
 fn requested(call: &WorkspaceCall<'_>, args: &Args) -> Result<Scope> {
     let chat_team = call.workspace.scope.team_id().cloned();
 
@@ -100,7 +90,8 @@ fn requested(call: &WorkspaceCall<'_>, args: &Args) -> Result<Scope> {
     }
 }
 
-/// 会话已经加载的知识：组织的，团队会话的团队或个人会话挂进来的团队。
+/// The knowledge the chat has loaded: the organization's, and the team chat's team or the teams
+/// mounted into a personal chat.
 fn loaded(call: &WorkspaceCall<'_>) -> Vec<Scope> {
     let mut scopes = vec![Scope::Org];
 
@@ -119,8 +110,9 @@ fn loaded(call: &WorkspaceCall<'_>) -> Vec<Scope> {
     scopes
 }
 
-/// 这个会话能不能读这份知识。个人会话读本人所在团队的知识时，`mount` 为真就把团队（连同它的
-/// 知识、Skill 与 MCP）挂进会话，并在对话里留一条提醒。
+/// Whether this chat may read this knowledge. When a personal chat reads the knowledge of a team
+/// its owner belongs to and `mount` is set, the team (with its knowledge, skills and MCP servers)
+/// is mounted into the chat, with a notice in the conversation.
 async fn admit(
     call: &WorkspaceCall<'_>,
     scope: &Scope,
@@ -197,14 +189,28 @@ async fn list(call: &WorkspaceCall<'_>, scope: &Scope) -> Result<ToolResult> {
 
     result["files"] = files
         .iter()
-        .map(|file| json!({ "path": file.path, "sizeBytes": file.size_bytes, "updatedAt": file.updated_at.0 }))
+        .map(|file| {
+            json!({
+                "path": file.path,
+                "description": file.outline.description,
+                "sizeBytes": file.size_bytes,
+                "verifiedAt": file.outline.verified_at.map(|at| at.0),
+                "updatedAt": file.updated_at.0,
+            })
+        })
         .collect();
 
+    result["findings"] = json!(health::check(&files, TimestampMicros::now()));
     Ok(ToolResult::json(result))
 }
 
-async fn read(call: &WorkspaceCall<'_>, scope: &Scope, path: &str) -> Result<ToolResult> {
-    let path = normalize_path(path.trim_start_matches('@'))?;
+async fn read(call: &WorkspaceCall<'_>, scope: &Scope, args: &Args) -> Result<ToolResult> {
+    let path = normalize_path(
+        args.path
+            .as_deref()
+            .unwrap_or_default()
+            .trim_start_matches('@'),
+    )?;
 
     let file = call
         .state
@@ -219,18 +225,26 @@ async fn read(call: &WorkspaceCall<'_>, scope: &Scope, path: &str) -> Result<Too
         )));
     };
 
-    let mut end = file.content.len().min(READ_BYTES);
-
-    while !file.content.is_char_boundary(end) {
-        end -= 1;
-    }
+    let window = line_window(
+        &file.content,
+        args.offset.unwrap_or(1),
+        args.limit.map(|limit| limit.min(MAX_READ_LINES)),
+    );
 
     let mut result = describe(call, scope);
     result["path"] = json!(file.path);
-    result["content"] = json!(&file.content[..end]);
-    result["truncated"] = json!(end < file.content.len());
+    result["content"] = json!(window.text);
+    result["firstLine"] = json!(window.first_line);
+    result["lastLine"] = json!(window.last_line);
+    result["totalLines"] = json!(window.total_lines);
+    result["nextOffset"] = json!(window.next_offset);
+    result["contentHash"] = json!(file.content_hash);
     result["sizeBytes"] = json!(file.size_bytes);
     result["updatedAt"] = json!(file.updated_at.0);
+
+    if window.cut {
+        result["lineCut"] = json!(true);
+    }
 
     Ok(ToolResult::json(result))
 }
@@ -257,110 +271,13 @@ async fn search(call: &WorkspaceCall<'_>, scopes: Vec<Scope>, args: &Args) -> Re
             let mut entry = describe(call, &hit.scope);
             entry["path"] = json!(hit.path);
             entry["line"] = json!(hit.line);
+            entry["heading"] = json!(hit.heading);
+            entry["before"] = json!(hit.before);
             entry["text"] = json!(hit.text);
+            entry["after"] = json!(hit.after);
             entry
         })
         .collect::<Vec<_>>();
 
     Ok(ToolResult::json(json!({ "query": query, "hits": hits })))
-}
-
-/// 会话能写的那份知识：团队会话写本队的，个人会话写组织的。
-async fn edit(call: &WorkspaceCall<'_>, args: EditArgs) -> Result<ToolResult> {
-    let workspace = call.workspace;
-
-    let scope = workspace
-        .scope
-        .team_id()
-        .map_or(Scope::Org, |team_id| Scope::Team {
-            team_id: team_id.clone(),
-        });
-
-    // 「只给建议」与「只读」的执行策略下不改任何东西。
-    if !call.ctx.execution_policy().allows_approval_request() {
-        return Ok(ToolResult::error(
-            "this chat's execution policy does not allow changes; switch it with /policy approval or /policy auto",
-        ));
-    }
-
-    if !workspace.viewer.can_edit(&scope) {
-        return Ok(ToolResult::error(
-            "a personal chat writes the organization's knowledge, which needs agent.manage; open a team chat to write a team's knowledge",
-        ));
-    }
-
-    let path = match normalize_path(args.path.trim_start_matches('@')) {
-        Ok(path) => path,
-        Err(error) => return Ok(ToolResult::error(error.to_string())),
-    };
-
-    let content = match (&args.content, args.delete) {
-        (_, true) => None,
-        (Some(content), false) => {
-            if let Err(error) = check_content(content) {
-                return Ok(ToolResult::error(error.to_string()));
-            }
-
-            Some(content.clone())
-        }
-        (None, false) => return Ok(ToolResult::error("give the whole new content, or delete")),
-    };
-
-    // 确认卡上说明改哪个文件、怎么改。
-    let mut shown = describe(call, &scope);
-    shown["path"] = json!(path);
-    shown["delete"] = json!(content.is_none());
-    shown["summary"] = json!(args.summary.as_deref().unwrap_or_default());
-    shown["sizeBytes"] = json!(content.as_ref().map_or(0, String::len));
-    shown["preview"] = json!(
-        content
-            .as_deref()
-            .map(|text| text.chars().take(600).collect::<String>())
-    );
-
-    // 「自动」不问改写（知识有历史版本），删除照样问；bypass permissions 都不问。
-    let skip = call
-        .ctx
-        .execution_policy()
-        .skips_confirmation(content.is_none());
-
-    if !skip
-        && let Err(result) =
-            session::confirmation(call.interaction, "edit_knowledge", &shown, RiskLevel::L1).await
-    {
-        return Ok(result);
-    }
-
-    let org_id = &call.ctx.iam_context().org_id;
-    let actor = &call.ctx.iam_context().user_id;
-    let store = &call.state.agent.knowledge;
-
-    let outcome = match &content {
-        Some(content) => store
-            .put(org_id, &scope, &[(path.clone(), content.clone())], actor)
-            .await
-            .map(|()| "written"),
-        None => store.delete(org_id, &scope, &path).await.map(|_| "deleted"),
-    };
-
-    let action = match outcome {
-        Ok(action) => action,
-        Err(error) => return Ok(ToolResult::error(error.to_string())),
-    };
-
-    activity_audit::record(
-        call.state,
-        call.ctx.iam_context(),
-        "agent.knowledge.changed",
-        "agent_knowledge",
-        &scope.key(),
-        json!({ "path": path, "action": action, "chatId": workspace.chat_id.0 }),
-    )
-    .await;
-
-    let mut result = describe(call, &scope);
-    result["path"] = json!(path);
-    result[action] = json!(true);
-
-    Ok(ToolResult::json(result))
 }

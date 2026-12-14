@@ -42,10 +42,17 @@ Go through these topics in order. For each, ask what you could not find (at most
 4. Common failures: past incidents and their causes, with how they were found.
 5. Access: how to reach clusters, consoles and dashboards (never write secrets, passwords or tokens - only where to find them).
 
-Before writing a topic, list the file path and a short summary of what it will hold, and wait for the person to agree. Then write it with `edit_knowledge` (they confirm the change once more in the chat). Use paths such as `services/payments.md`, `runbooks/high-error-rate.md`, `access.md`.
+Before writing a topic, list the file path and a short summary of what it will hold, and wait for the person to agree. Then write it with `edit_knowledge` (they confirm the change once more in the chat): a new file with `content`, a file that is already there with `edits`. Use paths such as `services/payments.md`, `runbooks/high-error-rate.md`, `access.md`.
+
+Write every file so the next reader can trust it and find their way in it:
+
+- Open it with frontmatter: `description:` one sentence on what the file covers and when to read it, and `verified:` today's date (`YYYY-MM-DD`) for what you checked against the systems.
+- Mark where a fact came from: `[source | as-of]`, such as `[list_alert_rules | 2026-12-15]` or `[asked Dana | 2026-12-15]`.
+- One fact per line under topical `##` headings. A file that will be longer than a screen opens with a `## Current picture` of at most 30 lines: the facts a reader most likely wants, then a line naming the other sections.
+- When the person and the systems disagree, or two answers do, write both on a line starting `CONFLICT:` with their sources rather than picking one.
 
 ## 4. Write MOLE.md
 
-Last, write or update MOLE.md: one line on what this knowledge covers, then a short table of contents with one line per file, each written as `@path` - for example `@runbooks/high-error-rate.md - what to check when the API error rate alert fires`. Keep MOLE.md under 80 lines; the details belong in the other files.
+Last, write or update MOLE.md: one line on what this knowledge covers, then a short table of contents with one line per file, each written as `@path` - for example `@runbooks/high-error-rate.md - what to check when the API error rate alert fires`. Keep MOLE.md under 80 lines; the details belong in the other files. A file MOLE.md leaves out is still listed to every chat with its description, but MOLE.md is where a reader starts.
 
-End with what was written and what is still missing.
+End with what was written and what is still missing. Later, `/tidy-knowledge` keeps the knowledge in shape: references, the catalog, conflicts and stale facts.

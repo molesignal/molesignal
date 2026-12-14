@@ -8,6 +8,7 @@ rust-version.workspace = true
 [dependencies]
 async-trait.workspace = true
 bytes.workspace = true
+chrono.workspace = true
 contracts = { path = "../../core/contracts" }
 domain = { path = "../../core/domain" }
 eventsource-stream.workspace = true

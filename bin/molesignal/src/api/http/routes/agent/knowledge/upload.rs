@@ -7,7 +7,7 @@
 //! 不是 UTF-8 文本的、以 `.` 开头的、太大的文件跳过并说明原因；其余的一起写，超出这份知识的
 //! 份额时一个都不写。
 
-use agent::knowledge::{MAX_FILE_BYTES, normalize_path};
+use agent::knowledge::{KnowledgeAuthor, KnowledgeWrite, MAX_FILE_BYTES, normalize_path};
 use axum::{
     Extension, Json,
     extract::{Multipart, State},
@@ -94,7 +94,7 @@ pub(super) async fn upload(
         }
 
         match String::from_utf8(bytes) {
-            Ok(text) if !text.contains('\0') => files.push((path, text)),
+            Ok(text) if !text.contains('\0') => files.push(KnowledgeWrite::any(path, text)),
             _ => skipped.push(json!({ "path": path, "reason": "not_text" })),
         }
     }
@@ -103,7 +103,12 @@ pub(super) async fn upload(
         state
             .agent
             .knowledge
-            .put(&ctx.org_id, &scope, &files, &ctx.user_id)
+            .put(
+                &ctx.org_id,
+                &scope,
+                &files,
+                &KnowledgeAuthor::person(&ctx.user_id),
+            )
             .await?;
 
         audit(

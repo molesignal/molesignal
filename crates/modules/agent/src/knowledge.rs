@@ -4,18 +4,32 @@
 //! Knowledge: one base for the organization and one for each team.
 //!
 //! A knowledge base is a set of UTF-8 text files, optionally organized into subdirectories. The
-//! entry file [`ENTRY_FILE`] loads automatically in sessions and contains only a directory listing
-//! and a one-sentence guide, using `@path` to point to other files; tools read other files as
-//! needed. Each file is limited to [`MAX_FILE_BYTES`], and each base is limited to
-//! [`MAX_TOTAL_BYTES`] and [`MAX_FILES`] files; files or directories starting with `.` are not
-//! accepted. Organization knowledge holds cross-team conventions; team knowledge holds the team's
-//! services, on-call handbooks, and upstream and downstream dependencies.
+//! entry file [`ENTRY_FILE`] loads automatically in sessions with a catalog of the files it does
+//! not lead to; it holds a directory listing and a one-sentence guide, using `@path` to point to
+//! other files, and tools read the other files as needed. Each file is limited to
+//! [`MAX_FILE_BYTES`], and each base is limited to [`MAX_TOTAL_BYTES`] and [`MAX_FILES`] files;
+//! files or directories starting with `.` are not accepted. Organization knowledge holds
+//! cross-team conventions; team knowledge holds the team's services, on-call handbooks, and
+//! upstream and downstream dependencies.
+//!
+//! Every change keeps a revision, deleted files included, so a change made by a person or by
+//! Mole Agent can be looked at and undone.
 
 use async_trait::async_trait;
 use kernel::{Error, Result, ids::Id, time::TimestampMicros};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::scope::Scope;
+
+pub mod edits;
+pub mod health;
+pub mod outline;
+pub mod prompt;
+pub mod reading;
+pub mod search;
+
+pub use outline::Outline;
 
 /// The entry file.
 pub const ENTRY_FILE: &str = "MOLE.md";
@@ -23,8 +37,10 @@ pub const MAX_FILE_BYTES: usize = 1024 * 1024;
 pub const MAX_TOTAL_BYTES: usize = 5 * 1024 * 1024;
 pub const MAX_FILES: usize = 200;
 pub const MAX_PATH_CHARS: usize = 512;
-/// The maximum length of an entry file passed to the model.
-const ENTRY_PROMPT_BYTES: usize = 32 * 1024;
+/// At most this many revisions are kept for one path.
+pub const MAX_REVISIONS: usize = 30;
+/// Revisions older than this many days are dropped; the files themselves stay.
+pub const REVISION_DAYS: i64 = 180;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,6 +51,7 @@ pub struct KnowledgeFile {
     pub content: String,
     pub size_bytes: i64,
     pub content_hash: String,
+    pub outline: Outline,
     pub created_by: Id,
     pub updated_by: Id,
     pub created_at: TimestampMicros,
@@ -47,6 +64,7 @@ pub struct KnowledgeFile {
 pub struct KnowledgeFileMeta {
     pub path: String,
     pub size_bytes: i64,
+    pub outline: Outline,
     pub updated_by: Id,
     pub updated_at: TimestampMicros,
 }
@@ -60,12 +78,12 @@ pub struct KnowledgeBase {
     pub bytes: i64,
     /// The entry file's last modification time; empty if there is no entry file.
     pub entry_updated_at: Option<TimestampMicros>,
-    /// The number of other files changed after the entry file: the entry file may be outdated.
-    pub changed_since_entry: i64,
+    /// How many findings [`health::check`] has for the base.
+    pub findings: i64,
     pub updated_at: Option<TimestampMicros>,
 }
 
-/// A line found by search.
+/// A section found by search: its best line, the headings it sits under and the lines beside it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct KnowledgeHit {
     pub scope: Scope,
@@ -73,6 +91,106 @@ pub struct KnowledgeHit {
     /// Counts from 1.
     pub line: usize,
     pub text: String,
+    pub heading: Option<String>,
+    pub before: Option<String>,
+    pub after: Option<String>,
+    pub score: u32,
+}
+
+/// What a write expects to find, so a change made from an old copy is refused instead of
+/// overwriting what someone wrote in the meantime.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Expect {
+    /// Create or replace, whatever is there.
+    Any,
+    /// Create only: the path must be free.
+    Absent,
+    /// Replace only the version with this content hash.
+    Hash(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct KnowledgeWrite {
+    pub path: String,
+    pub content: String,
+    pub expect: Expect,
+}
+
+impl KnowledgeWrite {
+    pub fn any(path: impl Into<String>, content: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            content: content.into(),
+            expect: Expect::Any,
+        }
+    }
+}
+
+/// Who changes knowledge: the person, and the Mole Agent chat when the change was made in one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KnowledgeAuthor {
+    pub user: Id,
+    pub chat: Option<Id>,
+}
+
+impl KnowledgeAuthor {
+    pub fn person(user: &Id) -> Self {
+        Self {
+            user: user.clone(),
+            chat: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RevisionAction {
+    Created,
+    Updated,
+    Deleted,
+    Renamed,
+    Restored,
+}
+
+impl RevisionAction {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Created => "created",
+            Self::Updated => "updated",
+            Self::Deleted => "deleted",
+            Self::Renamed => "renamed",
+            Self::Restored => "restored",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Some(match value {
+            "created" => Self::Created,
+            "updated" => Self::Updated,
+            "deleted" => Self::Deleted,
+            "renamed" => Self::Renamed,
+            "restored" => Self::Restored,
+            _ => return None,
+        })
+    }
+}
+
+/// One change of a file: the content after it (for a deletion, the content deleted).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KnowledgeRevision {
+    pub id: Id,
+    pub path: String,
+    pub action: RevisionAction,
+    pub size_bytes: i64,
+    pub content_hash: String,
+    /// The path before a rename.
+    pub previous_path: Option<String>,
+    pub chat_id: Option<Id>,
+    pub created_by: Id,
+    pub created_at: TimestampMicros,
+    /// Only when one revision is read.
+    pub content: Option<String>,
 }
 
 /// Validates and normalizes a path: separated by `/`, with no leading `/`, empty segments, `.`,
@@ -143,61 +261,9 @@ pub fn check_quota(files: usize, bytes: usize) -> Result<()> {
     Ok(())
 }
 
-/// Lines containing `query` (case-insensitive); if `query` has multiple words, every word must
-/// appear in the line.
-pub fn matching_lines(content: &str, query: &str, limit: usize) -> Vec<(usize, String)> {
-    let words = query
-        .split_whitespace()
-        .map(str::to_lowercase)
-        .collect::<Vec<_>>();
-
-    if words.is_empty() {
-        return Vec::new();
-    }
-
-    content
-        .lines()
-        .enumerate()
-        .filter(|(_, line)| {
-            let line = line.to_lowercase();
-            words.iter().all(|word| line.contains(word.as_str()))
-        })
-        .take(limit)
-        .map(|(number, line)| (number + 1, line.chars().take(300).collect()))
-        .collect()
-}
-
-/// The form in which automatically loaded session entry files are passed to the model.
-/// `entries` contains (source description, content) pairs, ordered by organization, then team.
-pub fn entry_prompt(entries: &[(String, String)]) -> Option<String> {
-    if entries.is_empty() {
-        return None;
-    }
-
-    let mut text = String::from(
-        "Knowledge written by this organization for you. Each block below is the entry file MOLE.md of one knowledge base. Paths written as @path are other files of the same base: read them with read_knowledge, find things with search_knowledge, and list a base with list_knowledge. Prefer this knowledge to guessing, and check facts that may have changed with your other tools.",
-    );
-
-    for (source, content) in entries {
-        let mut end = content.len().min(ENTRY_PROMPT_BYTES);
-
-        while !content.is_char_boundary(end) {
-            end -= 1;
-        }
-
-        let cut = if end < content.len() {
-            "\n[the rest of MOLE.md is cut; read it with read_knowledge]"
-        } else {
-            ""
-        };
-
-        text.push_str(&format!(
-            "\n\n<knowledge source=\"{source}\">\n{}{cut}\n</knowledge>",
-            &content[..end]
-        ));
-    }
-
-    Some(text)
+/// The hash a file's version is known by: SHA-256 of its content, in hex.
+pub fn content_hash(content: &str) -> String {
+    hex::encode(Sha256::digest(content.as_bytes()))
 }
 
 #[async_trait]
@@ -206,27 +272,37 @@ pub trait KnowledgeStore: Send + Sync {
     async fn bases(&self, org_id: &Id) -> Result<Vec<KnowledgeBase>>;
     async fn list(&self, org_id: &Id, scope: &Scope) -> Result<Vec<KnowledgeFileMeta>>;
     async fn get(&self, org_id: &Id, scope: &Scope, path: &str) -> Result<Option<KnowledgeFile>>;
-    /// Writes a set of files (creating or replacing them).
-    /// Quota is calculated after the write; if exceeded, no files are written.
+    /// Writes a set of files (creating or replacing them), each with a revision unless its
+    /// content is unchanged. Nothing is written when the base would go over its quota or a
+    /// file is not as its [`Expect`] says (a conflict).
     async fn put(
         &self,
         org_id: &Id,
         scope: &Scope,
-        files: &[(String, String)],
-        actor: &Id,
+        files: &[KnowledgeWrite],
+        author: &KnowledgeAuthor,
     ) -> Result<()>;
-    async fn delete(&self, org_id: &Id, scope: &Scope, path: &str) -> Result<bool>;
-    /// Renames or moves a file to another directory; reports a conflict if the destination file
-    /// already exists.
+    /// Deletes a file, or a folder with every file in it; returns the paths deleted. Their
+    /// revisions are kept, so they can be restored.
+    async fn delete(
+        &self,
+        org_id: &Id,
+        scope: &Scope,
+        path: &str,
+        author: &KnowledgeAuthor,
+    ) -> Result<Vec<String>>;
+    /// Renames or moves a file to another directory, taking its history along, and rewrites
+    /// `@from` into `@to` in the other files of the base; returns the files rewritten. Reports a
+    /// conflict if the destination file already exists.
     async fn rename(
         &self,
         org_id: &Id,
         scope: &Scope,
         from: &str,
         to: &str,
-        actor: &Id,
-    ) -> Result<()>;
-    /// Searches files in these scopes, returning at most `limit` lines.
+        author: &KnowledgeAuthor,
+    ) -> Result<Vec<String>>;
+    /// Searches files in these scopes, returning at most `limit` sections, best first.
     async fn search(
         &self,
         org_id: &Id,
@@ -234,6 +310,30 @@ pub trait KnowledgeStore: Send + Sync {
         query: &str,
         limit: usize,
     ) -> Result<Vec<KnowledgeHit>>;
+    /// The revisions of a path, newest first, without their content.
+    async fn history(
+        &self,
+        org_id: &Id,
+        scope: &Scope,
+        path: &str,
+    ) -> Result<Vec<KnowledgeRevision>>;
+    /// One revision with its content.
+    async fn revision(
+        &self,
+        org_id: &Id,
+        scope: &Scope,
+        id: &Id,
+    ) -> Result<Option<KnowledgeRevision>>;
+    /// The last deletion of every path that is not there now, newest first, without content.
+    async fn deleted(&self, org_id: &Id, scope: &Scope) -> Result<Vec<KnowledgeRevision>>;
+    /// Writes a revision's content back at its path; returns the path.
+    async fn restore(
+        &self,
+        org_id: &Id,
+        scope: &Scope,
+        id: &Id,
+        author: &KnowledgeAuthor,
+    ) -> Result<String>;
 }
 
 #[cfg(test)]
@@ -266,30 +366,17 @@ mod tests {
     }
 
     #[test]
-    fn every_word_must_be_on_the_line() {
-        let content = "payments uses postgres\ncheckout calls Payments over gRPC\nnothing here";
+    fn revision_actions_round_trip() {
+        for action in [
+            RevisionAction::Created,
+            RevisionAction::Updated,
+            RevisionAction::Deleted,
+            RevisionAction::Renamed,
+            RevisionAction::Restored,
+        ] {
+            assert_eq!(RevisionAction::parse(action.as_str()), Some(action));
+        }
 
-        let hits = matching_lines(content, "payments grpc", 10);
-        assert_eq!(
-            hits,
-            vec![(2, "checkout calls Payments over gRPC".to_string())]
-        );
-        assert_eq!(matching_lines(content, "payments", 1).len(), 1);
-        assert!(matching_lines(content, " ", 10).is_empty());
-    }
-
-    #[test]
-    fn entry_files_are_wrapped_and_long_ones_cut() {
-        assert!(entry_prompt(&[]).is_none());
-
-        let long = "目".repeat(ENTRY_PROMPT_BYTES);
-        let text = entry_prompt(&[
-            ("organization".into(), "# Services\n@services.md".into()),
-            ("team Platform".into(), long),
-        ])
-        .unwrap();
-
-        assert!(text.contains("<knowledge source=\"organization\">\n# Services"));
-        assert!(text.contains("the rest of MOLE.md is cut"));
+        assert_eq!(RevisionAction::parse("moved"), None);
     }
 }

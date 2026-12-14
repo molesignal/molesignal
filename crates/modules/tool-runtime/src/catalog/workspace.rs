@@ -13,7 +13,7 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
     match kind {
         BuiltinToolKind::ListKnowledge => ToolSpec::read(
             kind.name(),
-            "List the knowledge files of the organization or of a team: path, size and when each was changed. MOLE.md is the entry file that says what the others hold.",
+            "List the knowledge files of the organization or of a team: path, what each covers, size, when each was verified and changed, and findings worth a look (references to missing files, files MOLE.md does not lead to, conflicts, stale or long files). MOLE.md is the entry file that says what the others hold.",
             "platform",
             "knowledge",
             scope_schema(json!({}), &[]),
@@ -25,11 +25,15 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
         .mole_agent_only(),
         BuiltinToolKind::ReadKnowledge => ToolSpec::read(
             kind.name(),
-            "Read one knowledge file by its path, such as runbooks/payments.md. Paths written as @path in MOLE.md are knowledge files.",
+            "Read a knowledge file by its path, such as runbooks/payments.md; paths written as @path in MOLE.md are knowledge files. A long file comes a window of lines at a time and opens with its summary: read the top first, then go on from nextOffset, or start at the line search_knowledge found. Returns contentHash, which edit_knowledge needs to write the file whole.",
             "platform",
             "knowledge",
             scope_schema(
-                json!({ "path": {"type": "string", "maxLength": 512} }),
+                json!({
+                    "path": {"type": "string", "maxLength": 512},
+                    "offset": {"type": "integer", "minimum": 1, "description": "The first line to read, counting from 1. Defaults to 1."},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 2000, "description": "At most this many lines. Defaults to as many as fit in one read."}
+                }),
                 &["path"],
             ),
             open_output(),
@@ -40,7 +44,7 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
         .mole_agent_only(),
         BuiltinToolKind::SearchKnowledge => ToolSpec::read(
             kind.name(),
-            "Search the knowledge files for words, such as a service name or an error. Returns matching lines with their file and line number.",
+            "Search the knowledge files for words, such as a service name or an error. A section matches when every word is in it, in the headings it sits under or in the file's path. Returns the best sections first, each with its file, line number, headings and the lines beside it; read on with read_knowledge from that line.",
             "platform",
             "knowledge",
             scope_schema(
@@ -58,7 +62,7 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
         .mole_agent_only(),
         BuiltinToolKind::EditKnowledge => ToolSpec::read(
             kind.name(),
-            "Write or delete one knowledge file of this chat's scope: a team chat writes its team's knowledge, a personal chat the organization's. Explain in the chat which file you change and how before calling it; the person who asked confirms each change.",
+            "Change, create or delete one knowledge file of this chat's scope: a team chat writes its team's knowledge, a personal chat the organization's. Change an existing file with edits, each replacing a piece of text that occurs exactly once; write a new file, or a short one you read in full, whole with content (an existing file needs the contentHash you read as baseHash). Explain in the chat which file you change and how before calling it; the person who asked confirms each change, and every change can be undone from the file's history.",
             "platform",
             "knowledge",
             json!({
@@ -66,7 +70,22 @@ pub(super) fn spec(kind: BuiltinToolKind) -> ToolSpec {
                 "required": ["path"],
                 "properties": {
                     "path": {"type": "string", "maxLength": 512},
-                    "content": {"type": "string", "description": "The whole new content of the file."},
+                    "edits": {
+                        "type": "array",
+                        "maxItems": 50,
+                        "description": "Replacements applied in order. Each oldText must occur exactly once in the file: copy it exactly from what you read, with enough of the text around it.",
+                        "items": {
+                            "type": "object",
+                            "required": ["oldText", "newText"],
+                            "properties": {
+                                "oldText": {"type": "string"},
+                                "newText": {"type": "string"}
+                            },
+                            "additionalProperties": false
+                        }
+                    },
+                    "content": {"type": "string", "description": "The whole content of a new file, or of an existing one you read in full."},
+                    "baseHash": {"type": "string", "description": "The contentHash read_knowledge returned: the change is refused if the file changed since."},
                     "delete": {"type": "boolean", "description": "Delete the file instead of writing it."},
                     "summary": {"type": "string", "maxLength": 300, "description": "One sentence on what changes, shown in the confirmation."}
                 },
