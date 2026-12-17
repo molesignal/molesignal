@@ -1106,12 +1106,16 @@
     "builtin_read_only": "Los roles integrados son siempre de solo lectura.",
     "usage_breakdown": "Miembros: {{memberships}}, cuentas de servicio: {{service_accounts}}, invitaciones: {{invitations}}, vinculaciones: {{bindings}}",
     "builtin_descriptions": {
-      "platform_admin": "Todos los permisos de la plataforma.",
-      "platform_viewer": "Puede consultar todo en la plataforma, pero no modificar nada.",
-      "owner": "Todos los permisos de la organización.",
-      "admin": "Gestiona el día a día de la organización: miembros, roles, configuración y todos los recursos del producto.",
-      "editor": "Usa y modifica los recursos del producto.",
-      "viewer": "Acceso de solo lectura al producto."
+      "platform": {
+        "admin": "Todos los permisos de la plataforma.",
+        "viewer": "Lee todo en la plataforma y no modifica nada."
+      },
+      "org": {
+        "owner": "Todos los permisos de la organización.",
+        "admin": "Gestiona la organización día a día: miembros, roles, configuración y todos los recursos del producto.",
+        "editor": "Usa y modifica los recursos del producto.",
+        "viewer": "Acceso de solo lectura al producto."
+      }
     },
     "drawer_create_title": "Crear rol",
     "drawer_edit_title": "Editar rol",
@@ -1125,7 +1129,7 @@
     },
     "fields": {
       "key": "Clave",
-      "key_hint": "Usa letras minúsculas, números y guiones bajos. No puedes cambiar la clave después de crear el rol.",
+      "key_hint": "Letras minúsculas, números y guion bajo, en partes unidas por puntos, como org.oncall_lead. No se puede cambiar después de la creación.",
       "name": "Nombre",
       "description": "Descripción"
     },

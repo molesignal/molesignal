@@ -1106,12 +1106,16 @@
     "builtin_read_only": "As funções predefinidas são sempre somente leitura.",
     "usage_breakdown": "Membros: {{memberships}}, contas de serviço: {{service_accounts}}, convites: {{invitations}}, vínculos: {{bindings}}",
     "builtin_descriptions": {
-      "platform_admin": "Tem todas as permissões da plataforma.",
-      "platform_viewer": "Pode visualizar tudo na plataforma, mas não pode fazer alterações.",
-      "owner": "Tem todas as permissões da organização.",
-      "admin": "Gerencia a organização no dia a dia: membros, funções, configurações e todos os recursos do produto.",
-      "editor": "Usa e modifica os recursos do produto.",
-      "viewer": "Acesso somente leitura ao produto."
+      "platform": {
+        "admin": "Todas as permissões da plataforma.",
+        "viewer": "Lê tudo na plataforma e não altera nada."
+      },
+      "org": {
+        "owner": "Todas as permissões da organização.",
+        "admin": "Administra a organização no dia a dia: membros, papéis, configurações e todos os recursos do produto.",
+        "editor": "Usa e altera recursos do produto.",
+        "viewer": "Acesso somente leitura ao produto."
+      }
     },
     "drawer_create_title": "Criar função",
     "drawer_edit_title": "Editar função",
@@ -1125,7 +1129,7 @@
     },
     "fields": {
       "key": "Chave",
-      "key_hint": "Use letras minúsculas, números e sublinhados. A chave não pode ser alterada após a criação.",
+      "key_hint": "Letras minúsculas, números e sublinhado, em partes separadas por pontos, como org.oncall_lead. Não pode ser alterado após a criação.",
       "name": "Nome",
       "description": "Descrição"
     },

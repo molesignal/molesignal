@@ -1102,12 +1102,16 @@
     "builtin_read_only": "內建 Role 永遠唯讀。",
     "usage_breakdown": "成員 {{memberships}}，服務帳號 {{service_accounts}}，邀請 {{invitations}}，繫結 {{bindings}}",
     "builtin_descriptions": {
-      "platform_admin": "平台的所有權限。",
-      "platform_viewer": "可檢視平台上的所有內容，但無法修改。",
-      "owner": "擁有組織的所有權限。",
-      "admin": "日常管理組織：成員、角色、設定和所有產品資源。",
-      "editor": "使用並修改產品資源。",
-      "viewer": "以唯讀方式存取產品。"
+      "platform": {
+        "admin": "平台的全部權限。",
+        "viewer": "能檢視平台上的一切，不能修改。"
+      },
+      "org": {
+        "owner": "擁有組織的全部權限。",
+        "admin": "日常管理組織：成員、角色、設定和所有產品資源。",
+        "editor": "使用並修改產品資源。",
+        "viewer": "唯讀存取產品。"
+      }
     },
     "drawer_create_title": "建立角色",
     "drawer_edit_title": "編輯角色",
@@ -1121,7 +1125,7 @@
     },
     "fields": {
       "key": "Key",
-      "key_hint": "只允許小寫字母、數字和底線，建立後無法修改。",
+      "key_hint": "只允許小寫字母、數字和底線，可用點號分段，例如 org.oncall_lead。建立後不可修改。",
       "name": "名稱",
       "description": "描述"
     },

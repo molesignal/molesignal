@@ -1102,12 +1102,16 @@
     "builtin_read_only": "Integrierte Rollen sind dauerhaft schreibgeschützt.",
     "usage_breakdown": "Mitglieder: {{memberships}}, Dienstkonten: {{service_accounts}}, Einladungen: {{invitations}}, Bindungen: {{bindings}}",
     "builtin_descriptions": {
-      "platform_admin": "Alle Berechtigungen der Plattform.",
-      "platform_viewer": "Lesezugriff auf die gesamte Plattform, keine Änderungen möglich.",
-      "owner": "Alle Berechtigungen der Organisation.",
-      "admin": "Verwaltet die Organisation im laufenden Betrieb: Mitglieder, Rollen, Einstellungen und alle Produktressourcen.",
-      "editor": "Kann Produktressourcen nutzen und ändern.",
-      "viewer": "Nur Lesezugriff auf das Produkt."
+      "platform": {
+        "admin": "Alle Berechtigungen der Plattform.",
+        "viewer": "Liest alles auf der Plattform und ändert nichts."
+      },
+      "org": {
+        "owner": "Alle Berechtigungen der Organisation.",
+        "admin": "Verwaltet die Organisation im Tagesgeschäft: Mitglieder, Rollen, Einstellungen und sämtliche Produktressourcen.",
+        "editor": "Nutzt und ändert Produktressourcen.",
+        "viewer": "Nur-Lese-Zugriff auf das Produkt."
+      }
     },
     "drawer_create_title": "Rolle erstellen",
     "drawer_edit_title": "Rolle bearbeiten",
@@ -1121,7 +1125,7 @@
     },
     "fields": {
       "key": "Schlüssel",
-      "key_hint": "Nur Kleinbuchstaben, Ziffern und Unterstriche. Nach dem Erstellen nicht mehr änderbar.",
+      "key_hint": "Kleinbuchstaben, Zahlen und Unterstrich, in durch Punkte getrennten Teilen, z. B. org.oncall_lead. Kann nach der Erstellung nicht geändert werden.",
       "name": "Name",
       "description": "Beschreibung"
     },
