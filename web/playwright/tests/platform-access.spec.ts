@@ -9,7 +9,7 @@ const BETA = 'beta-id';
 const PLATFORM_ROLES = [
   {
     id: 'role-platform-admin',
-    key: 'platform_admin',
+    key: 'platform.admin',
     name: 'Platform administrator',
     description: 'All platform permissions.',
     builtin: true,
@@ -48,7 +48,7 @@ const ORGANIZATIONS = [
     disabled: false,
     accessible: true,
     displayRole: 'Super administrator',
-    roles: [{ id: 'super_administrator', key: 'super_administrator', name: 'Super administrator', builtin: true }],
+    roles: [{ id: 'super_administrator', key: 'platform.super_administrator', name: 'Super administrator', builtin: true }],
   },
   {
     id: ACME,

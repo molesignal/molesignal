@@ -1102,12 +1102,16 @@
     "builtin_read_only": "Built-in roles are permanently read-only.",
     "usage_breakdown": "Members {{memberships}}, service accounts {{service_accounts}}, invitations {{invitations}}, bindings {{bindings}}",
     "builtin_descriptions": {
-      "platform_admin": "Every permission of the platform.",
-      "platform_viewer": "Reads everything on the platform and changes nothing.",
-      "owner": "Every permission of the organization.",
-      "admin": "Runs the organization day to day: members, roles, settings, and every product resource.",
-      "editor": "Uses and changes product resources.",
-      "viewer": "Read-only access to the product."
+      "platform": {
+        "admin": "Every permission of the platform.",
+        "viewer": "Reads everything on the platform and changes nothing."
+      },
+      "org": {
+        "owner": "Every permission of the organization.",
+        "admin": "Runs the organization day to day: members, roles, settings, and every product resource.",
+        "editor": "Uses and changes product resources.",
+        "viewer": "Read-only access to the product."
+      }
     },
     "drawer_create_title": "Create role",
     "drawer_edit_title": "Edit role",
@@ -1121,7 +1125,7 @@
     },
     "fields": {
       "key": "Key",
-      "key_hint": "Lowercase letters, numbers, and underscore. Cannot be changed after creation.",
+      "key_hint": "Lowercase letters, numbers, and underscore, in parts joined by dots, such as org.oncall_lead. Cannot be changed after creation.",
       "name": "Name",
       "description": "Description"
     },

@@ -1102,12 +1102,16 @@
     "builtin_read_only": "内置 Role 永久只读。",
     "usage_breakdown": "成员 {{memberships}}，服务账号 {{service_accounts}}，邀请 {{invitations}}，绑定 {{bindings}}",
     "builtin_descriptions": {
-      "platform_admin": "平台的全部权限。",
-      "platform_viewer": "能查看平台上的一切，不能修改。",
-      "owner": "拥有组织的全部权限。",
-      "admin": "日常管理组织：成员、角色、设置和所有产品资源。",
-      "editor": "使用并修改产品资源。",
-      "viewer": "只读访问产品。"
+      "platform": {
+        "admin": "平台的全部权限。",
+        "viewer": "能查看平台上的一切，不能修改。"
+      },
+      "org": {
+        "owner": "拥有组织的全部权限。",
+        "admin": "日常管理组织：成员、角色、设置和所有产品资源。",
+        "editor": "使用并修改产品资源。",
+        "viewer": "只读访问产品。"
+      }
     },
     "drawer_create_title": "创建角色",
     "drawer_edit_title": "编辑角色",
@@ -1121,7 +1125,7 @@
     },
     "fields": {
       "key": "Key",
-      "key_hint": "只允许小写字母、数字和下划线，创建后不可修改。",
+      "key_hint": "只允许小写字母、数字和下划线，可用点号分段，例如 org.oncall_lead。创建后不可修改。",
       "name": "名称",
       "description": "描述"
     },

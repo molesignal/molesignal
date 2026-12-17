@@ -56,7 +56,7 @@ test('sign-in page has no development bypass and uses authenticated sign-in', as
         roles: [
           {
             id: 'role-owner',
-            key: 'owner',
+            key: 'org.owner',
             name: 'Owner',
             builtin: true,
           },
@@ -124,7 +124,7 @@ test('sign-in page has no development bypass and uses authenticated sign-in', as
           roles: [
             {
               id: 'role-owner',
-              key: 'owner',
+              key: 'org.owner',
               name: 'Owner',
               builtin: true,
             },

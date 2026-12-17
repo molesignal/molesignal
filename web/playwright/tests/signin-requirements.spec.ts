@@ -58,7 +58,7 @@ async function switchingAnswers(page: Page, waiting: object) {
         orgId: 'acme-staging',
         orgName: 'acme-staging',
         displayRole: 'Admin',
-        roles: [{ id: 'role-admin', key: 'admin', name: 'Admin', builtin: true }],
+        roles: [{ id: 'role-admin', key: 'org.admin', name: 'Admin', builtin: true }],
         system: false,
       },
     });

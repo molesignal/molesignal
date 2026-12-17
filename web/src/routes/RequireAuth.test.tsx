@@ -11,7 +11,7 @@ const ctx = (userId: string, orgId = 'org-1'): AuthContext => ({
   userId: userId,
   orgId: orgId,
   displayRole: 'Owner',
-  roles: [{ id: 'role-owner', key: 'owner', name: 'Owner', builtin: true }],
+  roles: [{ id: 'role-owner', key: 'org.owner', name: 'Owner', builtin: true }],
 });
 
 let network: FakeNetwork;

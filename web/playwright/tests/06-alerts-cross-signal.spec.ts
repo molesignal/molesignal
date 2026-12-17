@@ -117,7 +117,7 @@ test.describe('SRE pager to trace', () => {
           roles: [
             {
               id: 'role-admin',
-              key: 'admin',
+              key: 'org.admin',
               name: 'Admin',
               builtin: true,
             },

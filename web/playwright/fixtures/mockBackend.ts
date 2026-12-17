@@ -860,7 +860,7 @@ const MOCK_AUTH = {
       roles: [
         {
           id: 'role-owner',
-          key: 'owner',
+          key: 'org.owner',
           name: 'Owner',
           builtin: true,
         },
@@ -974,7 +974,7 @@ export function registerRoutes(app: Express): void {
     roles: [
       {
         id: 'role-owner',
-        key: 'owner',
+        key: 'org.owner',
         name: 'Owner',
         builtin: true,
       },
@@ -3006,14 +3006,14 @@ export function registerRoutes(app: Express): void {
         name: 'acme-prod',
         slug: 'acme-prod',
         displayRole: 'Owner',
-        roles: [{ id: 'role-owner', key: 'owner', name: 'Owner', builtin: true }],
+        roles: [{ id: 'role-owner', key: 'org.owner', name: 'Owner', builtin: true }],
       },
       {
         id: 'acme-staging',
         name: 'acme-staging',
         slug: 'acme-staging',
         displayRole: 'Admin',
-        roles: [{ id: 'role-admin', key: 'admin', name: 'Admin', builtin: true }],
+        roles: [{ id: 'role-admin', key: 'org.admin', name: 'Admin', builtin: true }],
       },
       // Listed for whoever was granted platform permissions, to use them there.
       {
@@ -3021,7 +3021,7 @@ export function registerRoutes(app: Express): void {
         name: '_sys',
         slug: '_sys',
         displayRole: 'Platform administrator',
-        roles: [{ id: 'role-platform-admin', key: 'platform_admin', name: 'Platform administrator', builtin: true }],
+        roles: [{ id: 'role-platform-admin', key: 'platform.admin', name: 'Platform administrator', builtin: true }],
         system: true,
         disabled: false,
         accessible: true,
@@ -3034,7 +3034,7 @@ export function registerRoutes(app: Express): void {
       orgId: req.params.id,
       orgName: req.params.id,
       displayRole: 'Owner',
-      roles: [{ id: 'role-owner', key: 'owner', name: 'Owner', builtin: true }],
+      roles: [{ id: 'role-owner', key: 'org.owner', name: 'Owner', builtin: true }],
       system: false,
     }),
   );
@@ -3046,14 +3046,14 @@ export function registerRoutes(app: Express): void {
           email: 'sre@example.com',
           displayName: 'Dana Reyes',
           displayRole: 'Admin',
-          roles: [{ id: 'role-admin', key: 'admin', name: 'Admin', builtin: true }],
+          roles: [{ id: 'role-admin', key: 'org.admin', name: 'Admin', builtin: true }],
         },
         {
           id: 'u2',
           email: 'kenji@example.com',
           displayName: 'Kenji Watanabe',
           displayRole: 'Editor',
-          roles: [{ id: 'role-editor', key: 'editor', name: 'Editor', builtin: true }],
+          roles: [{ id: 'role-editor', key: 'org.editor', name: 'Editor', builtin: true }],
           mfaEnabled: true,
         },
         {
@@ -3061,7 +3061,7 @@ export function registerRoutes(app: Express): void {
           email: 'amara@example.com',
           displayName: 'Amara Okafor',
           displayRole: 'Editor',
-          roles: [{ id: 'role-editor', key: 'editor', name: 'Editor', builtin: true }],
+          roles: [{ id: 'role-editor', key: 'org.editor', name: 'Editor', builtin: true }],
         },
       ].map((user) => ({
         isRoot: false,
@@ -3128,7 +3128,7 @@ export function registerRoutes(app: Express): void {
   const roles: Array<Record<string, unknown> & { id: string; permissions: readonly string[]; policyIds: string[] }> = [
     {
       id: 'role-owner',
-      key: 'owner',
+      key: 'org.owner',
       name: 'Owner',
       description: 'Full administrative access.',
       builtin: true,
@@ -3262,7 +3262,7 @@ export function registerRoutes(app: Express): void {
       roles: [
         {
           id: 'role-owner',
-          key: 'owner',
+          key: 'org.owner',
           name: 'Owner',
           builtin: true,
         },
@@ -3698,7 +3698,7 @@ export async function mountMockRoutes(
             ? [
                 {
                   id: 'role-platform-admin',
-                  key: 'platform_admin',
+                  key: 'platform.admin',
                   name: opts.role ?? MOCK_AUTH.state.ctx.displayRole,
                   builtin: true,
                 },
@@ -3856,7 +3856,7 @@ export async function mountMockRoutes(
               ? [
                   {
                     id: 'role-platform-admin',
-                    key: 'platform_admin',
+                    key: 'platform.admin',
                     name: role,
                     builtin: true,
                   },

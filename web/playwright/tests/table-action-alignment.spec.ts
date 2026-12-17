@@ -117,7 +117,7 @@ const IAM_USER = {
   disabled: false,
   status: 'active',
   displayRole: 'Owner',
-  roles: [{ id: 'role-owner', key: 'owner', name: 'Owner', builtin: true }],
+  roles: [{ id: 'role-owner', key: 'org.owner', name: 'Owner', builtin: true }],
   teamNames: [],
   loginMethod: 'password',
   lastActiveAt: 1_783_800_000_000_000,

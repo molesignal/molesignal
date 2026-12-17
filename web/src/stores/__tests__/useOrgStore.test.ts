@@ -18,7 +18,7 @@ const { useCurrentOrgSelection, useOrgStore } = await import('@/stores/useOrgSto
 describe('useOrgStore', () => {
   const ownerRole = {
     id: 'role-owner',
-    key: 'owner',
+    key: 'org.owner',
     name: 'Owner',
     builtin: true,
   };

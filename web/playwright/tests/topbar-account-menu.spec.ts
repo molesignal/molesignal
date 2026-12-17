@@ -70,7 +70,7 @@ test.describe('topbar account menu', () => {
             roles: [
               {
                 id: 'role-owner',
-                key: 'owner',
+                key: 'org.owner',
                 name: 'Owner',
                 builtin: true,
               },
@@ -162,7 +162,7 @@ test.describe('topbar account menu', () => {
             roles: [
               {
                 id: 'role-owner',
-                key: 'owner',
+                key: 'org.owner',
                 name: 'Owner',
                 builtin: true,
               },
