@@ -411,7 +411,7 @@ mod tests {
             id: Id::from_string("job-1"),
             org_id: Id::from_string("org-1"),
             user_id: Id::from_string("u-ada"),
-            role_key: "editor".into(),
+            role_key: "org.editor".into(),
             request_json,
             trace_link: None,
             state: SearchJobState::Running,

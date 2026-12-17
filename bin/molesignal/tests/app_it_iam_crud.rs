@@ -196,8 +196,8 @@ impl IamMembershipRepository for InMemMemberships {
     }
     async fn role_id_for_purpose(&self, org_id: &Id, purpose: &str) -> Result<Id> {
         let key = match purpose {
-            "organization_bootstrap" => "owner",
-            "self_service_signup" => "viewer",
+            "organization_bootstrap" => "org.owner",
+            "self_service_signup" => "org.viewer",
             other => return Err(Error::not_found(format!("IAM role purpose {other}"))),
         };
         let role = IamAssignedRole {
@@ -263,7 +263,7 @@ async fn first_user_auto_creates_org_and_owner_membership() {
     assert_eq!(m[0].org_id, org.id);
     let roles = memberships.assigned_roles(&user.id, &org.id).await.unwrap();
     assert_eq!(roles.len(), 1);
-    assert_eq!(roles[0].key, "owner");
+    assert_eq!(roles[0].key, "org.owner");
 }
 
 #[tokio::test]

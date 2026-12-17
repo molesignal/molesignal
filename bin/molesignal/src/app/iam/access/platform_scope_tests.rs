@@ -205,7 +205,7 @@ impl IamRepository for FakeIam {
                 created_by: user_id.clone(),
                 created_at: TimestampMicros(0),
             },
-            role_key: "owner".into(),
+            role_key: "org.owner".into(),
             role_name: "Owner".into(),
             role_builtin: true,
             permissions: vec!["dashboards.read".into(), "sys.telemetry.read".into()],
@@ -349,7 +349,7 @@ async fn root_holds_what_counts_in_an_organization_and_no_more() {
         ORGANIZATION_KEYS.map(String::from).to_vec()
     );
     assert_eq!(snapshot.display_role, "Super administrator");
-    assert_eq!(snapshot.roles[0].key, "super_administrator");
+    assert_eq!(snapshot.roles[0].key, "platform.super_administrator");
 }
 
 #[tokio::test]

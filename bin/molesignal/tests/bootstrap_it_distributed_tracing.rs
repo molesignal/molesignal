@@ -268,7 +268,7 @@ async fn http_sql_object_store_business_spans_and_logs_are_queryable_in_system_s
     );
     assert_eq!(
         selection["roles"][0]["key"].as_str(),
-        Some("super_administrator")
+        Some("platform.super_administrator")
     );
     assert!(
         selection.get("role").is_none(),

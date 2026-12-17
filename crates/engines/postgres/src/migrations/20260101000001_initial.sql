@@ -227,8 +227,9 @@ CREATE TABLE IF NOT EXISTS iam_roles (
     permissions         TEXT[]       NOT NULL DEFAULT ARRAY[]::TEXT[],
     -- Policies of its own organization or built-in ones.
     policy_ids          TEXT[]       NOT NULL DEFAULT ARRAY[]::TEXT[],
+    -- Dot-separated lowercase segments: `platform.admin`, `org.viewer`, `oncall_lead`.
     CONSTRAINT chk_iam_roles_role_key
-        CHECK (role_key ~ '^[a-z][a-z0-9_]{1,63}$'),
+        CHECK (char_length(role_key) >= 2 AND role_key ~ '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$'),
     CONSTRAINT chk_iam_roles_role_type
         CHECK (role_type IN ('platform', 'organization', 'resource')),
     CONSTRAINT chk_iam_roles_scope
@@ -4855,7 +4856,7 @@ SELECT
     clock_timestamp()
 FROM (
     VALUES
-        ('platform_admin', 'Platform administrator', 'All platform permissions.', 'platform', 'platform', 5, NULL,
+        ('platform.admin', 'Platform administrator', 'All platform permissions.', 'platform', 'platform', 5, NULL,
          ARRAY[
              'sys.administrators.manage', 'sys.administrators.read', 'sys.clusters.manage',
              'sys.clusters.read', 'sys.dashboards.read', 'sys.nodes.drain', 'sys.nodes.read',
@@ -4869,7 +4870,7 @@ FROM (
              'sys.settings.topology.read', 'sys.signing_keys.read', 'sys.signing_keys.rotate',
              'sys.telemetry.manage', 'sys.telemetry.read', 'sys.trace_debug.manage'
          ]::TEXT[]),
-        ('platform_viewer', 'Platform viewer', 'Reads everything on the platform and changes nothing.', 'platform', 'platform', 6, NULL,
+        ('platform.viewer', 'Platform viewer', 'Reads everything on the platform and changes nothing.', 'platform', 'platform', 6, NULL,
          ARRAY[
              'sys.administrators.read', 'sys.clusters.read', 'sys.dashboards.read',
              'sys.nodes.read', 'sys.organizations.read', 'sys.query.admission.read',
@@ -4877,7 +4878,7 @@ FROM (
              'sys.settings.retention.read', 'sys.settings.signin.read',
              'sys.settings.topology.read', 'sys.signing_keys.read', 'sys.telemetry.read'
          ]::TEXT[]),
-        ('owner', 'Owner', 'Full administrative access.', 'organization', 'organization', 10, 'organization_bootstrap',
+        ('org.owner', 'Owner', 'Full administrative access.', 'organization', 'organization', 10, 'organization_bootstrap',
          ARRAY[
              'agent.approvals.read', 'agent.approvals.request', 'agent.approve',
              'agent.automations.manage', 'agent.automations.read', 'agent.automations.run',
@@ -4963,7 +4964,7 @@ FROM (
              'synthetics.secrets.manage', 'synthetics.secrets.read', 'tables.create',
              'tables.delete', 'tables.edit', 'tables.read', 'traces.read', 'traces.write'
          ]::TEXT[]),
-        ('admin', 'Admin', 'Administrative access for day-to-day operations.', 'organization', 'organization', 20, NULL,
+        ('org.admin', 'Admin', 'Administrative access for day-to-day operations.', 'organization', 'organization', 20, NULL,
          ARRAY[
              'agent.approvals.read', 'agent.approvals.request', 'agent.approve',
              'agent.automations.manage', 'agent.automations.read', 'agent.automations.run',
@@ -5049,7 +5050,7 @@ FROM (
              'synthetics.secrets.manage', 'synthetics.secrets.read', 'tables.create',
              'tables.delete', 'tables.edit', 'tables.read', 'traces.read', 'traces.write'
          ]::TEXT[]),
-        ('editor', 'Editor', 'Can operate and change product resources.', 'organization', 'organization', 30, NULL,
+        ('org.editor', 'Editor', 'Can operate and change product resources.', 'organization', 'organization', 30, NULL,
          ARRAY[
              'agent.approvals.read', 'agent.approvals.request', 'agent.automations.manage',
              'agent.automations.read', 'agent.automations.run', 'agent.automations.tokens',
@@ -5103,7 +5104,7 @@ FROM (
              'streams.query', 'streams.read', 'tables.create', 'tables.delete', 'tables.edit',
              'tables.read', 'traces.read', 'traces.write'
          ]::TEXT[]),
-        ('viewer', 'Viewer', 'Read-only product access.', 'organization', 'organization', 40, 'self_service_signup',
+        ('org.viewer', 'Viewer', 'Read-only product access.', 'organization', 'organization', 40, 'self_service_signup',
          ARRAY[
              'agent.approvals.read', 'agent.approvals.request', 'agent.automations.read',
              'agent.investigations.manage', 'agent.investigations.read', 'agent.knowledge.manage',

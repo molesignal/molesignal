@@ -285,7 +285,10 @@ async fn system_capabilities_resolve_role_name_and_permissions_from_database() {
         .expect("system capabilities JSON");
 
     assert_eq!(capabilities["displayRole"], "Super administrator");
-    assert_eq!(capabilities["roles"][0]["key"], "super_administrator");
+    assert_eq!(
+        capabilities["roles"][0]["key"],
+        "platform.super_administrator"
+    );
     assert!(
         capabilities["permissions"]
             .as_array()
@@ -422,7 +425,7 @@ async fn system_capabilities_resolve_role_name_and_permissions_from_database() {
         .find(|organization| organization["system"] == true)
         .expect("system organization");
     assert_eq!(system["displayRole"], "Super administrator");
-    assert_eq!(system["roles"][0]["key"], "super_administrator");
+    assert_eq!(system["roles"][0]["key"], "platform.super_administrator");
 
     let system_organizations: Value = server
         .client
@@ -443,7 +446,10 @@ async fn system_capabilities_resolve_role_name_and_permissions_from_database() {
         .find(|organization| organization["id"] == server.root_org_id.as_str())
         .expect("root tenant in system organization list");
     assert_eq!(root_organization["displayRole"], "Super administrator");
-    assert_eq!(root_organization["roles"][0]["key"], "super_administrator");
+    assert_eq!(
+        root_organization["roles"][0]["key"],
+        "platform.super_administrator"
+    );
 
     let created_organization: Value = server
         .client
@@ -603,7 +609,7 @@ async fn organization_owner_holds_the_organization_catalog_and_stays_out_of_the_
         .as_array()
         .expect("roles array")
         .iter()
-        .find(|role| role["key"] == "owner")
+        .find(|role| role["key"] == "org.owner")
         .expect("owner role");
     assert_eq!(keys(&owner_role["permissions"]), organization_keys);
 
@@ -797,7 +803,7 @@ async fn nobody_hands_out_or_acts_on_more_than_they_hold() {
                     .as_array()
                     .expect("roles array")
                     .iter()
-                    .find(|role| role["key"] == "admin")
+                    .find(|role| role["key"] == "org.admin")
                     .expect("admin role");
                 Id::from_string(admin["id"].as_str().expect("admin role id"))
             }

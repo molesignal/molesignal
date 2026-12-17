@@ -2,6 +2,10 @@
 // Copyright (c) 2026 MoleSignal Authors
 
 //! 忘记密码：邮件里的一次性链接，凭它设置新密码。登录锁定不挡这条路，重置成功立即解开账号。
+//!
+//! `POST /auth/reset-password` also takes an email instead of a token, answered only from the
+//! server itself (see [`ThisMachine`]): root and platform administrators set a new password there
+//! when no email can reach them.
 
 use std::net::IpAddr;
 
@@ -16,16 +20,20 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    api::{AppState, http::signin_limit::SigninSource},
-    app::iam::hash_password_off_thread,
+    api::{
+        AppState,
+        http::{signin_limit::SigninSource, this_machine::ThisMachine},
+    },
+    app::iam::{
+        hash_password_off_thread,
+        password::{reset_administrator_password, validate_new_password},
+    },
 };
 
 const PASSWORD_RESET_TTL_MICROS: i64 = 30 * 60 * 1_000_000;
 /// 重置邮件的主题与正文在 `i18n_language` 表里的键前缀。
 const RESET_EMAIL_KEY: &str = "auth.email.password_reset";
 const PASSWORD_RESET_COOLDOWN_MICROS: i64 = 60 * 1_000_000;
-const MIN_PASSWORD_CHARS: usize = 8;
-const MAX_PASSWORD_CHARS: usize = 256;
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
@@ -175,9 +183,13 @@ async fn send_reset_email(
     }
 }
 
+/// Either `token`, from the reset email, or `email`, from the server itself.
 #[derive(Deserialize)]
 pub struct ResetPasswordReq {
-    pub token: String,
+    #[serde(default)]
+    pub token: Option<String>,
+    #[serde(default)]
+    pub email: Option<String>,
     pub password: String,
 }
 
@@ -189,11 +201,27 @@ pub struct ResetPasswordResp {
 async fn reset_password(
     State(state): State<AppState>,
     SigninSource(source): SigninSource,
+    ThisMachine(this_machine): ThisMachine,
     Json(req): Json<ResetPasswordReq>,
 ) -> Result<Json<ResetPasswordResp>> {
-    validate_new_password(&req.password)?;
+    match (req.token.as_deref(), req.email.as_deref()) {
+        (Some(token), None) => reset_with_token(&state, source, token, &req.password).await,
+        (None, Some(email)) => {
+            reset_on_this_machine(&state, this_machine, email, &req.password).await
+        }
+        _ => Err(Error::invalid("give either token or email")),
+    }
+}
 
-    let token = req.token.trim();
+async fn reset_with_token(
+    state: &AppState,
+    source: Option<IpAddr>,
+    token: &str,
+    password: &str,
+) -> Result<Json<ResetPasswordResp>> {
+    validate_new_password(password)?;
+
+    let token = token.trim();
 
     if !(32..=128).contains(&token.len()) {
         return Err(Error::invalid("reset link is invalid or has expired"));
@@ -210,7 +238,7 @@ async fn reset_password(
         return Err(Error::invalid("reset link is invalid or has expired"));
     }
 
-    let password_hash = hash_password_off_thread(&req.password).await?;
+    let password_hash = hash_password_off_thread(password).await?;
 
     let email = state
         .iam
@@ -227,22 +255,30 @@ async fn reset_password(
     Ok(Json(ResetPasswordResp { reset: true }))
 }
 
-pub(super) fn validate_new_password(password: &str) -> Result<()> {
-    let count = password.chars().count();
-
-    if count < MIN_PASSWORD_CHARS {
-        return Err(Error::invalid(format!(
-            "password must contain at least {MIN_PASSWORD_CHARS} characters"
-        )));
+/// Root or a platform administrator, from the server itself: no token, no old password.
+async fn reset_on_this_machine(
+    state: &AppState,
+    this_machine: bool,
+    email: &str,
+    password: &str,
+) -> Result<Json<ResetPasswordResp>> {
+    if !this_machine {
+        return Err(Error::forbidden(
+            "a password is reset by email only from the server itself: \
+             connect to localhost directly, not through a proxy",
+        ));
     }
 
-    if count > MAX_PASSWORD_CHARS {
-        return Err(Error::invalid(format!(
-            "password must contain at most {MAX_PASSWORD_CHARS} characters"
-        )));
+    let email =
+        reset_administrator_password(state.iam.password_resets.as_ref(), email, password).await?;
+
+    tracing::warn!(email = %email, "password-reset: administrator password set from this machine");
+
+    if let Err(error) = state.iam.signin_limiter.forgive(&email, None).await {
+        tracing::warn!(error = %error, "password-reset: sign-in failures could not be cleared");
     }
 
-    Ok(())
+    Ok(Json(ResetPasswordResp { reset: true }))
 }
 
 /// 一次性链接里的令牌：注册和重置密码共用。
@@ -296,13 +332,6 @@ mod password_reset_tests {
         let digest = link_token_digest(&first);
         assert_eq!(digest.len(), 64);
         assert!(!digest.contains(&first));
-    }
-
-    #[test]
-    fn reset_password_length_is_bounded() {
-        assert!(validate_new_password("1234567").is_err());
-        assert!(validate_new_password("12345678").is_ok());
-        assert!(validate_new_password(&"x".repeat(MAX_PASSWORD_CHARS + 1)).is_err());
     }
 
     #[test]

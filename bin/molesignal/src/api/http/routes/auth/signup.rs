@@ -36,9 +36,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     SessionView,
-    password_reset::{
-        generate_link_token, link_language, link_token_digest, validate_new_password,
-    },
+    password_reset::{generate_link_token, link_language, link_token_digest},
     signin_target,
 };
 use crate::{
@@ -49,7 +47,7 @@ use crate::{
             signin_limit::SigninSource,
         },
     },
-    app::iam::{SignInMethod, hash_password_off_thread},
+    app::iam::{SignInMethod, hash_password_off_thread, password::validate_new_password},
 };
 
 /// 注册链接的有效期。

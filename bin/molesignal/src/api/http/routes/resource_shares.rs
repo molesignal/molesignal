@@ -822,7 +822,7 @@ async fn public_query(
                 federation_clusters: Vec::new(),
             },
             Id::from_string(format!("share:{}", share.id.0)),
-            "viewer",
+            "org.viewer",
         )
         .await?;
 

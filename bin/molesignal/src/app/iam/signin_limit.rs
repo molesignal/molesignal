@@ -221,12 +221,7 @@ impl SigninLimiter {
 
     /// 本人重置了密码：解开这个账号，`source` 不再受账号限速。
     pub async fn forgive(&self, email: &str, source: Option<IpAddr>) -> Result<()> {
-        let keys = AttemptKeys {
-            account: account_key(&SigninAccount::Email(email)),
-            source: source.map(source_key),
-        };
-
-        self.attempts.forgive(&keys, TimestampMicros::now()).await
+        forgive(self.attempts.as_ref(), email, source).await
     }
 
     async fn record_lockout(&self, lockout: &Lockout) {
@@ -335,6 +330,21 @@ impl SigninAttempt<'_> {
             tracing::warn!(%error, "sign-in attempt could not be settled");
         }
     }
+}
+
+/// The password of `email` was reset: the account is unlocked, and `source`, when known, is no
+/// longer held to the account's limit. Also for the offline command, which has no limiter.
+pub async fn forgive(
+    attempts: &dyn SigninAttemptRepository,
+    email: &str,
+    source: Option<IpAddr>,
+) -> Result<()> {
+    let keys = AttemptKeys {
+        account: account_key(&SigninAccount::Email(email)),
+        source: source.map(source_key),
+    };
+
+    attempts.forgive(&keys, TimestampMicros::now()).await
 }
 
 fn digest(parts: &[&str]) -> String {

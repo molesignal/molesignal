@@ -303,20 +303,27 @@ fn normalize_key(input: &str) -> Result<String> {
         return Err(Error::invalid("role key must be 2..64 characters"));
     }
 
-    let mut chars = key.chars();
+    // Parts joined by dots, as the built-in `platform.admin` and `org.viewer`.
+    for part in key.split('.') {
+        let mut chars = part.chars();
 
-    let Some(first) = chars.next() else {
-        return Err(Error::invalid("role key must not be empty"));
-    };
+        let Some(first) = chars.next() else {
+            return Err(Error::invalid(
+                "role key parts must not be empty: no leading, trailing or double dots",
+            ));
+        };
 
-    if !first.is_ascii_lowercase() {
-        return Err(Error::invalid("role key must start with a letter"));
-    }
+        if !first.is_ascii_lowercase() {
+            return Err(Error::invalid(
+                "each part of a role key must start with a letter",
+            ));
+        }
 
-    if !chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
-        return Err(Error::invalid(
-            "role key can only contain lowercase letters, numbers, and underscore",
-        ));
+        if !chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
+            return Err(Error::invalid(
+                "role key can only contain lowercase letters, numbers, underscore and dots",
+            ));
+        }
     }
 
     Ok(key)
@@ -345,4 +352,23 @@ fn normalize_permissions(input: Vec<String>) -> Vec<String> {
     permissions.sort();
     permissions.dedup();
     permissions
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_key;
+
+    #[test]
+    fn role_keys_are_dot_separated_parts() {
+        assert_eq!(
+            normalize_key(" Org.Oncall_Lead ").unwrap(),
+            "org.oncall_lead"
+        );
+        assert_eq!(normalize_key("platform.admin").unwrap(), "platform.admin");
+        assert_eq!(normalize_key("auditor").unwrap(), "auditor");
+
+        for invalid in ["a", ".org", "org.", "org..admin", "org.1admin", "org-admin"] {
+            assert!(normalize_key(invalid).is_err(), "{invalid}");
+        }
+    }
 }

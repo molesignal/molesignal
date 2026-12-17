@@ -4,6 +4,7 @@
 //! Server bootstrap lib 入口；`molesignal` 二进制和集成测试共用这里的
 //! [`build_state`] 与 role 启动函数。
 
+mod account_recovery;
 mod agent;
 mod alert_sources;
 mod alerting;
@@ -41,4 +42,5 @@ pub mod tls;
 // `allocator::ensure_malloc_conf_linked()` 强制链入。
 pub mod allocator;
 
-pub use composition::{activate_self_telemetry, build_state, reset_mfa, rewrap_kek};
+pub use account_recovery::{read_new_password, reset_mfa, reset_password};
+pub use composition::{activate_self_telemetry, build_state, rewrap_kek};

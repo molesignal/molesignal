@@ -5,7 +5,10 @@ use std::path::PathBuf;
 
 use anyhow::Context as _;
 use clap::{Parser, Subcommand};
-use molesignal::bootstrap::{activate_self_telemetry, build_state, reset_mfa, rewrap_kek, roles};
+use molesignal::bootstrap::{
+    activate_self_telemetry, build_state, read_new_password, reset_mfa, reset_password, rewrap_kek,
+    roles,
+};
 
 const LOG_FILE_NAME_PREFIX: &str = "molesignal";
 
@@ -33,6 +36,15 @@ enum Command {
     /// 给 root 丢了验证器、或者所有管理员都进不来时用；之后用密码登录、重新开启。
     ResetMfa {
         /// 账号邮箱。
+        #[arg(long)]
+        email: String,
+    },
+    /// Sets a new password offline for root or an account holding the built-in `platform.admin`
+    /// role across the platform; every other account resets its password by email. The password
+    /// is read from standard input: asked twice without echo on a terminal, else the first line.
+    /// Every sign-in of the account ends and the account is unlocked.
+    ResetPassword {
+        /// The account's email.
         #[arg(long)]
         email: String,
     },
@@ -132,6 +144,13 @@ async fn main() -> anyhow::Result<()> {
     }
 
     // 离线子命令：重置一个账号的多因素认证。跑完即退出，不起服务。
+    if let Some(Command::ResetPassword { email }) = &cli.command {
+        let password = read_new_password()?;
+        let email = reset_password(settings, email, &password).await?;
+        println!("password set for {email}; every sign-in of the account has ended");
+        return Ok(());
+    }
+
     if let Some(Command::ResetMfa { email }) = &cli.command {
         if reset_mfa(settings, email).await? {
             println!(

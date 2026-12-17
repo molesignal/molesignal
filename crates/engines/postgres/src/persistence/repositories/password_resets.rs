@@ -36,6 +36,29 @@ pub trait PasswordResetRepository: Send + Sync {
         password_hash: &str,
         now: TimestampMicros,
     ) -> Result<Option<String>>;
+
+    /// Sets a platform administrator's password without the old one or an email: for the offline
+    /// command and the endpoint that answers only this machine. The account is root, or holds the
+    /// built-in role `platform_admin_role_key` through a binding in force across the whole platform.
+    /// Sign-ins begun with the old password and unused reset links end with it.
+    async fn reset_administrator_password(
+        &self,
+        email: &str,
+        platform_admin_role_key: &str,
+        password_hash: &str,
+        now: TimestampMicros,
+    ) -> Result<AdministratorPasswordReset>;
+}
+
+/// What [`PasswordResetRepository::reset_administrator_password`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AdministratorPasswordReset {
+    /// The password was set; the email as the account has it.
+    Reset { email: String },
+    /// No active account has the email.
+    NoAccount,
+    /// The account is neither root nor a platform administrator.
+    NotAdministrator,
 }
 
 pub struct PgPasswordResetRepository {
@@ -223,5 +246,100 @@ impl PasswordResetRepository for PgPasswordResetRepository {
 
         tx.commit().await.map_err(sqlx_err)?;
         Ok(Some(email))
+    }
+
+    #[tracing::instrument(
+        name = "db.transaction",
+        skip_all,
+        fields(db.system.name = "postgresql", db.operation.name = "TRANSACTION", db.collection.name = "users")
+    )]
+    async fn reset_administrator_password(
+        &self,
+        email: &str,
+        platform_admin_role_key: &str,
+        password_hash: &str,
+        now: TimestampMicros,
+    ) -> Result<AdministratorPasswordReset> {
+        let mut tx = sqlx::begin(&self.pool).await.map_err(sqlx_err)?;
+
+        // Root, or a binding of the built-in role in the platform organization that is in force
+        // across the whole platform: narrowed to one organization or bound by conditions, it
+        // makes no platform administrator.
+        let row = sqlx::query(
+            "SELECT u.id, u.email,
+                    EXISTS (
+                        SELECT 1 FROM iam_platform_administrators pa
+                         WHERE pa.user_id = u.id AND pa.active
+                    )
+                    OR EXISTS (
+                        SELECT 1
+                          FROM iam_role_bindings binding
+                          JOIN organizations organization
+                            ON organization.id = binding.organization_id
+                           AND organization.system
+                          JOIN iam_roles role
+                            ON role.id = binding.role_id
+                           AND role.org_id = binding.organization_id
+                         WHERE role.builtin
+                           AND role.role_key = $2
+                           AND binding.principal_type = 'user'
+                           AND binding.principal_id = u.id
+                           AND binding.resource_type IS NULL
+                           AND binding.conditions IN ('{}'::JSONB, 'null'::JSONB)
+                           AND (binding.starts_at IS NULL OR binding.starts_at <= $3)
+                           AND (binding.expires_at IS NULL OR binding.expires_at > $3)
+                    ) AS administrator
+               FROM users u
+              WHERE lower(u.email) = lower($1)
+                AND NOT u.disabled
+                AND u.status = 'active'
+              FOR UPDATE OF u",
+        )
+        .bind(email.trim())
+        .bind(platform_admin_role_key)
+        .bind(now)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(sqlx_err)?;
+
+        let Some(row) = row else {
+            tx.rollback().await.map_err(sqlx_err)?;
+            return Ok(AdministratorPasswordReset::NoAccount);
+        };
+
+        if !row.try_get::<bool, _>("administrator").map_err(sqlx_err)? {
+            tx.rollback().await.map_err(sqlx_err)?;
+            return Ok(AdministratorPasswordReset::NotAdministrator);
+        }
+
+        let user_id: String = row.try_get("id").map_err(sqlx_err)?;
+        let email: String = row.try_get("email").map_err(sqlx_err)?;
+
+        sqlx::query(
+            "UPDATE users
+             SET password_hash = $2,
+                 sessions_valid_after = GREATEST(sessions_valid_after, $3)
+             WHERE id = $1",
+        )
+        .bind(&user_id)
+        .bind(password_hash)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(sqlx_err)?;
+
+        sqlx::query(
+            "UPDATE one_time_tokens
+             SET used_at = $2
+             WHERE kind = 'password_reset' AND user_id = $1 AND used_at IS NULL",
+        )
+        .bind(&user_id)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(sqlx_err)?;
+
+        tx.commit().await.map_err(sqlx_err)?;
+        Ok(AdministratorPasswordReset::Reset { email })
     }
 }

@@ -50,7 +50,7 @@ mod tests {
             display_role: "Editor".into(),
             roles: vec![IamAssignedRole {
                 id: Id::from_string("role-editor"),
-                key: "editor".into(),
+                key: "org.editor".into(),
                 name: "Editor".into(),
                 builtin: true,
             }],

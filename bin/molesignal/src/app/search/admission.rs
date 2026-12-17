@@ -404,13 +404,13 @@ mod tests {
     #[test]
     fn resolve_group_maps_role_then_falls_back_to_default() {
         let mut role_map = HashMap::new();
-        role_map.insert("viewer".to_string(), "readonly".to_string());
+        role_map.insert("org.viewer".to_string(), "readonly".to_string());
         let c = AdmissionController::new(AdmissionConfig {
             role_map,
             ..Default::default()
         });
-        assert_eq!(c.resolve_group("viewer"), "readonly");
-        assert_eq!(c.resolve_group("admin"), "default");
+        assert_eq!(c.resolve_group("org.viewer"), "readonly");
+        assert_eq!(c.resolve_group("org.admin"), "default");
     }
 
     #[tokio::test]

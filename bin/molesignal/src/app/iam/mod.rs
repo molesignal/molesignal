@@ -32,6 +32,7 @@ mod jwt_secrets;
 pub mod member;
 pub mod mfa;
 mod navigation;
+pub mod password;
 mod scoped_token;
 mod session;
 pub mod signin_limit;

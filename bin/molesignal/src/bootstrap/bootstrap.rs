@@ -85,16 +85,6 @@ pub async fn rewrap_kek(settings: &Settings, old_key_b64: &str) -> Result<Vec<(S
     postgres::cipher::kek_rewrap::rewrap_all(&meta.pool, &old, &new).await
 }
 
-/// 多因素认证离线重置：关掉 `email` 这个账号的多因素认证，它所有设备上的登录作废。返回原来是否
-/// 开着；没有这个账号时报错。给 root 丢了验证器、或者所有管理员都进不来时在服务器上用。
-pub async fn reset_mfa(settings: &Settings, email: &str) -> Result<bool> {
-    let meta = MetaStore::connect(&settings.meta_database).await?;
-
-    crate::infra::mfa::reset_by_email(&meta.pool, email)
-        .await?
-        .ok_or_else(|| Error::not_found(format!("no account has the email {email}")))
-}
-
 pub async fn build_state(settings: &Settings) -> Result<AppState> {
     super::tls::install_crypto_provider()?;
     let core = Core::build(settings).await?;

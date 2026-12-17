@@ -30,12 +30,16 @@ pub const SYSTEM_ORG_SLUG: &str = "_sys";
 /// per permission.
 pub const ORGANIZATION_BOOTSTRAP_ROLE_PURPOSE: &str = "organization_bootstrap";
 
+/// Key of the built-in platform role that holds every platform permission. Held across the whole
+/// platform, it also lets the account's password be reset offline or from the server itself.
+pub const PLATFORM_ADMIN_ROLE_KEY: &str = "platform.admin";
+
 /// How root reads wherever an account's roles are shown. Root holds what counts in the session it
 /// is in without any role, so this names no row of `iam_roles`.
 pub fn super_administrator() -> IamAssignedRole {
     IamAssignedRole {
         id: Id::from_string("super_administrator"),
-        key: "super_administrator".into(),
+        key: "platform.super_administrator".into(),
         name: "Super administrator".into(),
         builtin: true,
     }

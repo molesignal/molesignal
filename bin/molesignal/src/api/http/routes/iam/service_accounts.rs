@@ -365,7 +365,7 @@ mod tests {
                 name: "collector".into(),
                 description: String::new(),
                 role_id: "role-id".into(),
-                role_key: "editor".into(),
+                role_key: "org.editor".into(),
                 role_name: "Editor".into(),
                 disabled: false,
                 created_by: "user-id".into(),
