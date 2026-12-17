@@ -87,7 +87,7 @@ jobs:
           go-version: '1.24.x'
           cache: false
       - run: pnpm -C web install --frozen-lockfile
-      - run: go install github.com/molesignal/i18n-cli/cmd/i18n-cli@v0.3.0
+      - run: go install github.com/molesignal/i18n-cli/cmd/i18n-cli@v0.3.1
 
       - name: Translate the web interface
         working-directory: web
