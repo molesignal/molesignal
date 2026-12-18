@@ -87,10 +87,12 @@ impl PromQLEngine {
                     .as_ref()
                     .map(|columns| columns.iter().map(String::as_str).collect::<Vec<_>>());
 
+                let equals = [(METRIC_NAME_FIELD, metric.as_str())];
+
                 for query_file in storage.files {
                     let mut options = ReadOptions::new()
                         .with_time_range(req.time_range.start.0, req.time_range.end.0)
-                        .with_equals(METRIC_NAME_FIELD, &metric)
+                        .with_equals(&equals)
                         .with_known_size(query_file.size_bytes);
 
                     if let Some(columns) = projection_refs.as_deref() {

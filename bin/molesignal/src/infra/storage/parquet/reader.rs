@@ -139,8 +139,8 @@ pub struct ReadOptions<'a> {
     time_range: Option<(i64, i64)>,
     /// 只解码这些列。
     columns: Option<&'a [&'a str]>,
-    /// 只读可能含这个值的 row group 与页：`(列, 值)`。读到的行里仍可能有别的值，调用方自己过滤。
-    equals: Option<(&'a str, &'a str)>,
+    /// 只读可能同时满足每一项 `(列, 值)` 的 row group 与页。读到的行里仍可能有别的值，调用方自己过滤。
+    equals: &'a [(&'a str, &'a str)],
     /// 已知的对象字节数，用于省掉一次 `head()` 往返。
     ///
     /// **必须与对象实际大小一致**：parquet 的 footer 靠文件尾定位，size 不对会直接读失败。
@@ -164,10 +164,10 @@ impl<'a> ReadOptions<'a> {
         self
     }
 
-    /// 按 row group 统计与页索引跳过不可能含 `value` 的部分；文件按 `column` 排过序时，读到的
-    /// 基本只有这个值的行。时间窗同样按页裁剪。
-    pub fn with_equals(mut self, column: &'a str, value: &'a str) -> Self {
-        self.equals = Some((column, value));
+    /// 按 row group 统计与页索引跳过不可能同时含这些 `(列, 值)` 的部分；文件按这些列排过序时，
+    /// 读到的基本只有这些值的行。时间窗同样按页裁剪。
+    pub fn with_equals(mut self, equals: &'a [(&'a str, &'a str)]) -> Self {
+        self.equals = equals;
         self
     }
 
@@ -298,7 +298,7 @@ impl ParquetReader {
         let mut reader = ObjectFileReader::new(store.clone(), location, size);
 
         // 页索引说明哪些页可能含要找的值；它通常和 footer 在同一次读里。
-        let options = if opts.equals.is_some() {
+        let options = if !opts.equals.is_empty() {
             ArrowReaderOptions::new().with_page_index_policy(PageIndexPolicy::Optional)
         } else {
             ArrowReaderOptions::new()
@@ -319,11 +319,12 @@ impl ParquetReader {
             tests.push((column, RowTest::Within(start_us, end_us)));
         }
 
-        if flat
-            && let Some((name, value)) = opts.equals
-            && let Ok(column) = builder.schema().index_of(name)
-        {
-            tests.push((column, RowTest::Equals(value.as_bytes())));
+        if flat {
+            for (name, value) in opts.equals {
+                if let Ok(column) = builder.schema().index_of(name) {
+                    tests.push((column, RowTest::Equals(value.as_bytes())));
+                }
+            }
         }
 
         if !tests.is_empty() {
@@ -581,7 +582,13 @@ mod tests {
                 false,
             ),
             Field::new("metric_name", DataType::Utf8, false),
+            Field::new("service", DataType::Utf8, false),
         ]));
+
+        // Each name holds 150 rows of service x, then 150 of y.
+        let services = (0..900)
+            .map(|row| if row % 300 < 150 { "x" } else { "y" })
+            .collect::<Vec<_>>();
 
         let names = ["c", "b", "a"]
             .iter()
@@ -595,6 +602,7 @@ mod tests {
             vec![
                 Arc::new(TimestampMicrosecondArray::from(times).with_timezone("UTC")),
                 Arc::new(StringArray::from(names)),
+                Arc::new(StringArray::from(services)),
             ],
         )
         .unwrap();
@@ -643,21 +651,28 @@ mod tests {
             }
         };
 
-        let b = read(ReadOptions::new().with_equals("metric_name", "b")).await;
+        let b = read(ReadOptions::new().with_equals(&[("metric_name", "b")])).await;
         assert_eq!(b.len(), 300);
         assert!(b.iter().all(|name| name == "b"));
 
-        let missing = read(ReadOptions::new().with_equals("metric_name", "bb")).await;
+        let missing = read(ReadOptions::new().with_equals(&[("metric_name", "bb")])).await;
         assert!(missing.is_empty());
 
         let early = read(
             ReadOptions::new()
-                .with_equals("metric_name", "b")
+                .with_equals(&[("metric_name", "b")])
                 .with_time_range(0, 1_000),
         )
         .await;
 
         assert_eq!(early.len(), 100);
+
+        // Only the pages that may hold both values: rows 300..500 of name b hold service x.
+        let both =
+            read(ReadOptions::new().with_equals(&[("metric_name", "b"), ("service", "x")])).await;
+
+        assert_eq!(both.len(), 200);
+        assert!(both.iter().all(|name| name == "b"));
     }
 
     /// 每个 row group 切成几个窗口读：每行正好读到一次，行序与文件里一致。

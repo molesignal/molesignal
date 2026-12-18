@@ -14,7 +14,7 @@ use arrow::{
     datatypes::Schema as ArrowSchema,
 };
 use bytes::Bytes;
-use domain::stream::{FieldDef, FieldType, StreamDefinition, StreamIndexType};
+use domain::stream::{FieldDef, FieldType, StreamDefinition, StreamIndexType, StreamType};
 use kernel::{Error, Result};
 use object_store::ObjectStore;
 use parquet::{
@@ -177,7 +177,9 @@ pub(crate) async fn upload_tantivy_archive(
 /// The columns of `ngram` fields get block filters, one for every [`BLOCK_ROWS`] rows (see
 /// [`filters`](crate::infra::storage::filters)). A file with such a column has pages of
 /// [`BLOCK_ROWS`] rows in every column, so a scan skips each block the filters rule out without
-/// decompressing it, as long as the file is written a whole block at a time.
+/// decompressing it, as long as the file is written a whole block at a time. A metrics stream's
+/// files have such pages too: their rows run series by series, and a selector's label matchers
+/// skip the pages of the other series by their statistics (see [`block_pages`]).
 pub(super) fn writer_properties(
     stream: &StreamDefinition,
     schema: &ArrowSchema,
@@ -199,7 +201,7 @@ pub(super) fn writer_properties(
 
     let ngram = ngram_columns(stream, schema);
 
-    if !ngram.is_empty() {
+    if block_pages(stream, schema) {
         properties = properties
             .set_write_batch_size(BLOCK_ROWS)
             .set_data_page_row_count_limit(BLOCK_ROWS);
@@ -227,13 +229,21 @@ fn parquet_bloom(field: &FieldDef) -> bool {
 }
 
 /// Most rows a page of a file of `stream` holds, as [`writer_properties`] sets them: [`BLOCK_ROWS`]
-/// when it has `ngram` columns, the Parquet default otherwise. A page may hold fewer, where its
+/// where [`block_pages`] holds, the Parquet default otherwise. A page may hold fewer, where its
 /// bytes run out first.
 pub(crate) fn page_rows(stream: &StreamDefinition, schema: &ArrowSchema) -> usize {
-    match ngram_columns(stream, schema).is_empty() {
-        true => DEFAULT_DATA_PAGE_ROW_COUNT_LIMIT,
-        false => BLOCK_ROWS,
+    match block_pages(stream, schema) {
+        true => BLOCK_ROWS,
+        false => DEFAULT_DATA_PAGE_ROW_COUNT_LIMIT,
     }
+}
+
+/// Whether the files of `stream` have pages of [`BLOCK_ROWS`] rows: where it has `ngram` columns,
+/// and for metrics. A file of a few thousand series holds tens of samples of each before
+/// compaction and hundreds an hour after, so a page of the default 20,000 rows mixes hundreds of
+/// series and a selector of ten would read most pages.
+fn block_pages(stream: &StreamDefinition, schema: &ArrowSchema) -> bool {
+    stream.stream_type == StreamType::METRICS || !ngram_columns(stream, schema).is_empty()
 }
 
 /// The columns of `schema` that hold `ngram` fields of `stream`: they get block filters.
@@ -368,9 +378,10 @@ mod tests {
         }
     }
 
-    /// A stream with an `ngram` field writes a page for every block; any other the Parquet default.
+    /// A stream with an `ngram` field, or of metrics, writes a page for every block; any other the
+    /// Parquet default.
     #[test]
-    fn a_page_holds_a_block_of_rows_where_the_stream_has_an_ngram_field() {
+    fn a_page_holds_a_block_of_rows_for_ngram_fields_and_metrics() {
         let mut stream = sample_stream();
         let schema = to_arrow(&stream.schema);
 
@@ -382,6 +393,11 @@ mod tests {
         stream.schema.fields[0].index_type = StreamIndexType::Ngram;
 
         assert_eq!(page_rows(&stream, &schema), BLOCK_ROWS);
+
+        let mut metrics = sample_stream();
+        metrics.stream_type = StreamType::METRICS;
+
+        assert_eq!(page_rows(&metrics, &schema), BLOCK_ROWS);
     }
 
     /// The pages of every column of a stream with an `ngram` field start on blocks, the `ngram`

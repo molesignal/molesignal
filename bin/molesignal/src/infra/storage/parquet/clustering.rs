@@ -135,7 +135,7 @@ pub(crate) fn clustered_ordering(
 
 /// The columns after the slice: the clustering fields, then the usual storage order.
 fn key_names<'a>(
-    schema: &Schema,
+    schema: &'a Schema,
     dataset_type: Option<&DatasetTypeId>,
     clustering: &'a Clustering,
 ) -> Vec<&'a str> {

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! 读一个选择器的样本：持有其指标的流里，时间窗内的样本文件同时读几个，只读该指标所在的页；
-//! 再在内存里按指标名与 matchers 过滤、按 label 分组成 series。
+//! 读一个选择器的样本：持有其指标的流里，时间窗内的样本文件同时读几个，只读该指标及其等值
+//! label 所在的页；再在内存里按指标名与 matchers 过滤、按 label 分组成 series。
 
-use domain::metrics::METRIC_NAME_FIELD;
+use domain::metrics::{METRIC_NAME_FIELD, is_metric_label_name};
 use futures::{StreamExt, TryStreamExt, stream};
 use kernel::time::TimestampMicros;
 use tokio_util::task::AbortOnDropHandle;
@@ -77,7 +77,7 @@ impl PromQLEngine {
                 .await?;
 
             let projection = source.sample_columns.clone().map(Arc::<[String]>::from);
-            let name = filter.name().map(Arc::<str>::from);
+            let equals = Arc::<[(String, String)]>::from(page_equals(&filter, &vs.matchers));
 
             // 流里放拥有所有权的 key：future 借用 `storage.files` 的元素会让 `Send` 推断失败。
             let files = storage
@@ -97,7 +97,7 @@ impl PromQLEngine {
                     size_bytes,
                     (start_us, at_us),
                     projection.clone(),
-                    name.clone(),
+                    equals.clone(),
                 );
 
                 let task = AbortOnDropHandle::new(tokio::spawn(read.in_current_span()));
@@ -136,7 +136,30 @@ impl PromQLEngine {
     }
 }
 
-/// Reads one sample file: only the row groups and pages that may hold the window and the metric.
+/// The columns and values a sample row must equal to be selected: the metric, and every label a
+/// selector matches with `=` to a non-empty value. A file keeps each series' rows together (see
+/// `storage_sort_column_names`), so these skip the pages of the other series. An empty value also
+/// matches a missing label, and an `or` group need not hold, so neither is a page test.
+fn page_equals(filter: &MetricFilter, matchers: &Matchers) -> Vec<(String, String)> {
+    let name = filter
+        .name()
+        .map(|name| (METRIC_NAME_FIELD.to_string(), name.to_string()));
+
+    let labels = matchers
+        .matchers
+        .iter()
+        .filter(|matcher| {
+            matches!(matcher.op, MatchOp::Equal)
+                && !matcher.value.is_empty()
+                && is_metric_label_name(&matcher.name)
+        })
+        .map(|matcher| (matcher.name.clone(), matcher.value.clone()));
+
+    name.into_iter().chain(labels).collect()
+}
+
+/// Reads one sample file: only the row groups and pages that may hold the window and the rows
+/// `equals` asks for.
 async fn read_file(
     reader: Arc<ParquetReader>,
     store: Arc<dyn ObjectStore>,
@@ -144,17 +167,19 @@ async fn read_file(
     size_bytes: u64,
     (start_us, at_us): (i64, i64),
     projection: Option<Arc<[String]>>,
-    name: Option<Arc<str>>,
+    equals: Arc<[(String, String)]>,
 ) -> Result<Vec<RecordBatch>> {
     // 时间窗口下推：边界文件只解码与窗口相交的 row group 与页（裁剪的窗口左闭右开，样本窗口含
     // 右端）；QueryFile 里的权威 size 避免每文件再做一次 HEAD。
+    let equals = equals
+        .iter()
+        .map(|(column, value)| (column.as_str(), value.as_str()))
+        .collect::<Vec<_>>();
+
     let mut options = ReadOptions::new()
         .with_time_range(start_us, at_us.saturating_add(1))
-        .with_known_size(size_bytes);
-
-    if let Some(name) = name.as_deref() {
-        options = options.with_equals(METRIC_NAME_FIELD, name);
-    }
+        .with_known_size(size_bytes)
+        .with_equals(&equals);
 
     let columns = projection
         .as_deref()
