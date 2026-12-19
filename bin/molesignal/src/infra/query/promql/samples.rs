@@ -67,8 +67,8 @@ impl PromQLEngine {
         let store = scoped_to_org(self.object_store.clone(), &req.org_id);
         let reader = Arc::new(ParquetReader::new(store.clone()));
         let lease = budget::current();
-        let mut builder =
-            SeriesBuilder::new(&vs.matchers, &filter, start_us, at_us, MAX_MATRIX_SAMPLES);
+        let max_samples = selector_sample_cap(lease.as_deref());
+        let mut builder = SeriesBuilder::new(&vs.matchers, &filter, start_us, at_us, max_samples);
         let mut rows = 0_u64;
 
         for source in &sources {
@@ -133,6 +133,16 @@ impl PromQLEngine {
         }
 
         Ok(builder.finish())
+    }
+}
+
+/// The most samples one selector may materialize. A query holding a lease is bounded by the memory
+/// budget it charges, which follows the node's memory and can be configured; a fixed count as well
+/// refused queries the budget had room for, such as a day of every bucket of a histogram.
+fn selector_sample_cap(lease: Option<&budget::Lease>) -> usize {
+    match lease {
+        Some(_) => usize::MAX,
+        None => MAX_MATRIX_SAMPLES,
     }
 }
 
@@ -209,4 +219,17 @@ async fn fold(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_selector_is_bounded_by_the_budget_when_the_query_has_one() {
+        let lease = SampleBudget::new(1024 * 1024).lease();
+
+        assert_eq!(selector_sample_cap(Some(lease.as_ref())), usize::MAX);
+        assert_eq!(selector_sample_cap(None), MAX_MATRIX_SAMPLES);
+    }
 }

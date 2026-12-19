@@ -26,7 +26,8 @@
 //! Range query：请求带 `step` 时在 `[req.time_range.start, req.time_range.end]` 按 step
 //! 步进，每个步点对其前置窗口求值，结果合成 `matrix`（输出 `(ts_us, value)` 序列每个
 //! label 集）。每条 series 至多 [`MAX_RANGE_STEPS`] 步，与原始采样密度无关；`limit` 是
-//! 整个结果的行数上限；单 selector 物化样本数受 [`MAX_MATRIX_SAMPLES`] 约束。
+//! 整个结果的行数上限；单 selector 物化的样本受查询的内存预算约束（引擎没有预算时受
+//! [`MAX_MATRIX_SAMPLES`] 约束）。
 //!
 //! 列布局约定：metrics stream schema 必须含数值 `value`；其余字段通常视为 labels，
 //! `metric_temporality` / `metric_monotonic` / `metric_start_time_unix_nano` 作为查询语义
@@ -129,9 +130,10 @@ use types::{RangePoint, RangeVector};
 /// 回看的窗口。
 const STALENESS_LOOKBACK_US: i64 = 5 * 60 * 1_000_000;
 
-/// The most samples one selector materializes in a scan, Prometheus' default `query.max-samples`
-/// (about 800 MB of `(ts, value)` pairs). Past it the query fails and asks for a narrower window
-/// or more matchers, instead of growing memory and time without bound.
+/// The most samples one selector materializes in a scan when the engine has no memory budget,
+/// Prometheus' default `query.max-samples` (about 800 MB of `(ts, value)` pairs). Past it the query
+/// fails and asks for a narrower window or more matchers, instead of growing memory and time
+/// without bound. With a budget, the budget alone bounds what a query holds (see `budget`).
 const MAX_MATRIX_SAMPLES: usize = 50_000_000;
 
 fn collect_derived_label_dependencies(
