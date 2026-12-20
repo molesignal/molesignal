@@ -12,6 +12,8 @@ use domain::metrics::{
 
 use super::*;
 
+mod merge;
+
 /// 把 record batches 按 (指标名 + matchers 过滤) + (labels 分组) 转 Vec<Series>。
 ///
 /// 热路径：每行只做「时间裁剪 → 指标名与 matcher 直读列值 → series key 查表」三件事，
@@ -61,6 +63,16 @@ pub(super) trait SeriesSink: Default {
 
     /// Called once the scan has read everything.
     fn finish(&mut self) {}
+
+    /// Whether a file can be folded on its own and then joined to what came before it
+    /// ([`then`](Self::then)), so that files are folded in parallel.
+    const MERGES: bool = false;
+
+    /// Joins `later`, what files whose samples all come after this one's gave the series, each
+    /// sealed. False when the series can no longer be folded.
+    fn then(&mut self, _later: Self) -> bool {
+        false
+    }
 }
 
 impl SeriesSink for Series {

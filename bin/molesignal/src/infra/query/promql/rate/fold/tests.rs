@@ -180,6 +180,66 @@ fn a_fold_gives_what_the_held_samples_give() {
     }
 }
 
+/// Files that follow each other, each folded on its own as a parallel scan does, then joined in
+/// order, give what the held samples give.
+#[test]
+fn files_folded_on_their_own_and_joined_give_what_the_held_samples_give() {
+    for seed in 0..400 {
+        let samples = samples(seed, 1 + (seed as usize % 150));
+        let last_ts = samples.last().unwrap().0.0;
+        let files = files(&samples, seed ^ 0x5eed, false);
+        let mut joined = RateFold::default();
+
+        for file in &files {
+            let mut own = RateFold::default();
+
+            for (sample, metadata) in file {
+                own.push(*sample, *metadata, i64::MAX);
+            }
+
+            own.seal(i64::MAX)
+                .expect("a file of one stretch of time folds");
+            assert!(
+                joined.then(own),
+                "seed {seed}: files that follow each other join"
+            );
+        }
+
+        for func in FUNCS {
+            for range_secs in [30, 600, 86_400] {
+                let window = RangeWindow::new(last_ts + 3_000_000, Duration::from_secs(range_secs));
+
+                assert_same(
+                    joined.value(func, window),
+                    held(&files.concat(), func, window),
+                    &format!("seed {seed} {func} {range_secs}s"),
+                );
+            }
+        }
+    }
+}
+
+/// A file joined after one it overlaps is not folded: the scan reads the window whole instead.
+#[test]
+fn a_file_joined_before_what_was_folded_is_not_folded() {
+    let metadata = MetricSampleMetadata::default();
+    let mut earlier = RateFold::default();
+    let mut later = RateFold::default();
+
+    for ts in [10, 20, 30] {
+        earlier.push((ts, ts as f64), metadata, i64::MAX);
+    }
+
+    for ts in [25, 40] {
+        later.push((ts, ts as f64), metadata, i64::MAX);
+    }
+
+    earlier.seal(i64::MAX).unwrap();
+    later.seal(i64::MAX).unwrap();
+
+    assert!(!earlier.then(later));
+}
+
 #[test]
 fn files_after_their_bound_hold_only_their_own_samples() {
     let metadata = MetricSampleMetadata::default();

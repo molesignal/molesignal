@@ -120,7 +120,8 @@ where
 }
 
 /// 把 `work` 交给执行线程，带着调用方的 span 与 trace 上下文；句柄被丢弃时 `work` 被取消。
-fn spawn<T>(work: impl Future<Output = T> + Send + 'static) -> AbortOnDropHandle<T>
+/// PromQL 读样本文件、解码与折叠也在这里做，与 SQL 计划的执行共用这组线程。
+pub(crate) fn spawn<T>(work: impl Future<Output = T> + Send + 'static) -> AbortOnDropHandle<T>
 where
     T: Send + 'static,
 {
