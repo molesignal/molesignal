@@ -1066,12 +1066,12 @@ fn trigonometric_and_unit_math_functions_map_samples() {
         points: vec![
             RangePoint {
                 ts_us: 1,
-                labels: ls(&[("instance", "a")]),
+                labels: ls(&[("instance", "a")]).into(),
                 value: 4.0,
             },
             RangePoint {
                 ts_us: 2,
-                labels: ls(&[("instance", "a")]),
+                labels: ls(&[("instance", "a")]).into(),
                 value: 9.0,
             },
         ],
@@ -1156,22 +1156,22 @@ fn bottomk_range_selects_per_timestamp() {
         points: vec![
             RangePoint {
                 ts_us: 10,
-                labels: ls(&[("host", "a")]),
+                labels: ls(&[("host", "a")]).into(),
                 value: 3.0,
             },
             RangePoint {
                 ts_us: 10,
-                labels: ls(&[("host", "b")]),
+                labels: ls(&[("host", "b")]).into(),
                 value: 1.0,
             },
             RangePoint {
                 ts_us: 20,
-                labels: ls(&[("host", "a")]),
+                labels: ls(&[("host", "a")]).into(),
                 value: 2.0,
             },
             RangePoint {
                 ts_us: 20,
-                labels: ls(&[("host", "b")]),
+                labels: ls(&[("host", "b")]).into(),
                 value: 4.0,
             },
         ],
@@ -1179,10 +1179,10 @@ fn bottomk_range_selects_per_timestamp() {
     let out = apply_topk_bottomk_range("bottomk", 1.0, input, None).unwrap();
     assert_eq!(out.points.len(), 2);
     assert_eq!(out.points[0].ts_us, 10);
-    assert_eq!(out.points[0].labels, ls(&[("host", "b")]));
+    assert_eq!(*out.points[0].labels, ls(&[("host", "b")]));
     assert_eq!(out.points[0].value, 1.0);
     assert_eq!(out.points[1].ts_us, 20);
-    assert_eq!(out.points[1].labels, ls(&[("host", "a")]));
+    assert_eq!(*out.points[1].labels, ls(&[("host", "a")]));
     assert_eq!(out.points[1].value, 2.0);
 }
 
@@ -1240,7 +1240,7 @@ fn label_join_updates_range_labels() {
     let input = RangeVector {
         points: vec![RangePoint {
             ts_us: 10,
-            labels: ls(&[("service", "api"), ("host", "h1")]),
+            labels: ls(&[("service", "api"), ("host", "h1")]).into(),
             value: 42.0,
         }],
     };
@@ -1350,12 +1350,12 @@ fn binary_range_scalar_arithmetic_updates_each_point() {
         points: vec![
             RangePoint {
                 ts_us: 10,
-                labels: ls(&[("host", "a")]),
+                labels: ls(&[("host", "a")]).into(),
                 value: 0.42,
             },
             RangePoint {
                 ts_us: 20,
-                labels: ls(&[("host", "a")]),
+                labels: ls(&[("host", "a")]).into(),
                 value: 0.81,
             },
         ],
@@ -1416,12 +1416,12 @@ fn range_result_keeps_the_full_window_for_every_series() {
     let mut points = Vec::new();
     for ts_us in [0, 60_000_000, 120_000_000] {
         points.push(RangePoint {
-            labels: ls(&[("service", "checkout")]),
+            labels: ls(&[("service", "checkout")]).into(),
             ts_us,
             value: 10.0,
         });
         points.push(RangePoint {
-            labels: ls(&[("service", "gateway")]),
+            labels: ls(&[("service", "gateway")]).into(),
             ts_us,
             value: 20.0,
         });
@@ -1444,12 +1444,12 @@ fn range_result_applies_global_limit_without_losing_series_time_coverage() {
     let mut points = Vec::new();
     for ts_us in 0..99 {
         points.push(RangePoint {
-            labels: ls(&[("service", "checkout")]),
+            labels: ls(&[("service", "checkout")]).into(),
             ts_us,
             value: 10.0,
         });
         points.push(RangePoint {
-            labels: ls(&[("service", "gateway")]),
+            labels: ls(&[("service", "gateway")]).into(),
             ts_us,
             value: 20.0,
         });
@@ -1861,7 +1861,7 @@ fn timestamp_returns_seconds_for_instant_and_range() {
     let rv = RangeVector {
         points: vec![RangePoint {
             ts_us: 7_000_000,
-            labels: ls(&[("a", "b")]),
+            labels: ls(&[("a", "b")]).into(),
             value: 42.0,
         }],
     };
@@ -1925,7 +1925,7 @@ fn binary_range_or_unions_points_per_timestamp() {
     let lhs = RangeVector {
         points: vec![RangePoint {
             ts_us: 10,
-            labels: ls(&[("h", "a")]),
+            labels: ls(&[("h", "a")]).into(),
             value: 1.0,
         }],
     };
@@ -1933,12 +1933,12 @@ fn binary_range_or_unions_points_per_timestamp() {
         points: vec![
             RangePoint {
                 ts_us: 10,
-                labels: ls(&[("h", "b")]),
+                labels: ls(&[("h", "b")]).into(),
                 value: 2.0,
             },
             RangePoint {
                 ts_us: 20,
-                labels: ls(&[("h", "a")]),
+                labels: ls(&[("h", "a")]).into(),
                 value: 3.0,
             },
         ],

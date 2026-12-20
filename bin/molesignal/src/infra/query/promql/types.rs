@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 /// `LabelSet`：稳定排序的 label 集合，作为 series 分组键 + hash 友好。
 pub type LabelSet = BTreeMap<String, String>;
@@ -108,11 +108,13 @@ pub struct InstantVector {
     pub items: Vec<(LabelSet, f64)>,
 }
 
-/// range 求值结果：每条返回一个时间点、label 集和 value。
+/// range 求值结果：每条返回一个时间点、label 集和 value。A series' points share one label
+/// set: a day at a one-minute step is 1440 points per series, and a label set copied into each
+/// of them was most of what a range query over many series spent its time and memory on.
 #[derive(Debug, Clone)]
 pub(super) struct RangePoint {
     pub(super) ts_us: i64,
-    pub(super) labels: LabelSet,
+    pub(super) labels: Arc<LabelSet>,
     pub(super) value: f64,
 }
 
@@ -121,9 +123,91 @@ pub(super) struct RangeVector {
     pub(super) points: Vec<RangePoint>,
 }
 
+impl RangeVector {
+    /// Applies `relabel` to every point's labels, once per label set the points share: the points
+    /// of a series share one, so a series is relabelled once instead of once per point.
+    pub(super) fn relabel(&mut self, mut relabel: impl FnMut(&mut LabelSet)) {
+        let mut last: Option<(*const LabelSet, Arc<LabelSet>)> = None;
+
+        for point in &mut self.points {
+            let at = Arc::as_ptr(&point.labels);
+
+            if let Some((seen, done)) = &last
+                && std::ptr::eq(*seen, at)
+            {
+                point.labels = done.clone();
+                continue;
+            }
+
+            let mut labels = point.labels.as_ref().clone();
+            relabel(&mut labels);
+
+            let done = Arc::new(labels);
+            last = Some((at, done.clone()));
+            point.labels = done;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Relabelling changes every point, once per shared label set: a series' points still share
+    /// one, and series stay apart.
+    #[test]
+    fn relabelling_keeps_a_series_points_on_one_label_set() {
+        let series = |host: &str| {
+            Arc::new(LabelSet::from([
+                ("__name__".to_string(), "m".to_string()),
+                ("host".to_string(), host.to_string()),
+            ]))
+        };
+
+        let (a, b) = (series("a"), series("b"));
+
+        let mut vector = RangeVector {
+            points: [(1, &a), (2, &a), (1, &b), (2, &b), (3, &a)]
+                .into_iter()
+                .map(|(ts_us, labels)| RangePoint {
+                    ts_us,
+                    labels: labels.clone(),
+                    value: ts_us as f64,
+                })
+                .collect(),
+        };
+
+        let mut calls = 0;
+
+        vector.relabel(|labels| {
+            calls += 1;
+            labels.remove("__name__");
+        });
+
+        let hosts = vector
+            .points
+            .iter()
+            .map(|point| point.labels.get("host").unwrap().as_str())
+            .collect::<Vec<_>>();
+
+        assert_eq!(hosts, ["a", "a", "b", "b", "a"]);
+        assert!(
+            vector
+                .points
+                .iter()
+                .all(|point| !point.labels.contains_key("__name__"))
+        );
+        assert!(Arc::ptr_eq(
+            &vector.points[0].labels,
+            &vector.points[1].labels
+        ));
+        assert!(Arc::ptr_eq(
+            &vector.points[2].labels,
+            &vector.points[3].labels
+        ));
+        // A run is relabelled once; `a` comes back after `b`, so three runs.
+        assert_eq!(calls, 3);
+    }
 
     #[test]
     fn metric_sample_metadata_is_compact_and_round_trips_delta_fields() {

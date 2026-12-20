@@ -426,7 +426,7 @@ pub(super) fn apply_binary_range(
         lhs_by_ts
             .entry(point.ts_us)
             .or_default()
-            .push((point.labels, point.value));
+            .push((Arc::unwrap_or_clone(point.labels), point.value));
     }
 
     let mut rhs_by_ts: HashMap<i64, Vec<(LabelSet, f64)>> = HashMap::new();
@@ -435,7 +435,7 @@ pub(super) fn apply_binary_range(
         rhs_by_ts
             .entry(point.ts_us)
             .or_default()
-            .push((point.labels, point.value));
+            .push((Arc::unwrap_or_clone(point.labels), point.value));
     }
 
     // `or` 可能引入只存在于 rhs 的时间戳，故取并集。
@@ -458,7 +458,7 @@ pub(super) fn apply_binary_range(
         for (labels, value) in match_vectors(binary, lhs_items, rhs_items)? {
             points.push(RangePoint {
                 ts_us: ts,
-                labels,
+                labels: Arc::new(labels),
                 value,
             });
         }

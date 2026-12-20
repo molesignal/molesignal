@@ -463,17 +463,7 @@ impl PromQLEngine {
             _ => None,
         };
 
-        let mut grouped: HashMap<(i64, LabelSet), Vec<f64>> = HashMap::new();
-
-        for point in inner.points {
-            let key = project_labels(&point.labels, modifier.as_ref());
-
-            grouped
-                .entry((point.ts_us, key))
-                .or_default()
-                .push(point.value);
-        }
-
+        let grouped = group_range_points(&inner.points, modifier.as_ref());
         let mut points = Vec::with_capacity(grouped.len());
 
         for ((ts_us, labels), values) in grouped {
@@ -482,7 +472,7 @@ impl PromQLEngine {
             {
                 points.push(RangePoint {
                     ts_us,
-                    labels,
+                    labels: Arc::new(labels),
                     value,
                 });
             }

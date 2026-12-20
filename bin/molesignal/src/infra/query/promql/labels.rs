@@ -20,9 +20,7 @@ pub(super) fn apply_label_replace_range(
     mut input: RangeVector,
     args: &LabelReplaceArgs,
 ) -> RangeVector {
-    for point in &mut input.points {
-        apply_label_replace_to_labels(&mut point.labels, args);
-    }
+    input.relabel(|labels| apply_label_replace_to_labels(labels, args));
 
     input
 }
@@ -41,9 +39,7 @@ pub(super) fn apply_label_join(input: InstantVector, args: &LabelJoinArgs) -> In
 }
 
 pub(super) fn apply_label_join_range(mut input: RangeVector, args: &LabelJoinArgs) -> RangeVector {
-    for point in &mut input.points {
-        apply_label_join_to_labels(&mut point.labels, args);
-    }
+    input.relabel(|labels| apply_label_join_to_labels(labels, args));
 
     input
 }

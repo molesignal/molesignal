@@ -54,6 +54,8 @@ pub(super) fn apply_rate_like_range(
     let mut points = Vec::new();
 
     for s in series {
+        let labels = Arc::new(s.labels.clone());
+
         each_step_window_indices(&s.samples, steps, range_us, |t, end, lo, hi| {
             let samples = &s.samples[lo..hi];
             let metadata = s.metadata_slice(lo, hi);
@@ -66,7 +68,7 @@ pub(super) fn apply_rate_like_range(
 
             points.push(RangePoint {
                 ts_us: t,
-                labels: s.labels.clone(),
+                labels: labels.clone(),
                 value,
             });
         });

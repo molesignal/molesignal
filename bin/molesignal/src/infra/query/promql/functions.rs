@@ -130,6 +130,8 @@ pub(super) fn apply_over_time_range(
     let mut points = Vec::new();
 
     for s in series {
+        let labels = Arc::new(s.labels.clone());
+
         each_step_window(&s.samples, steps, range_us, |t, _, win| {
             let Some(value) = apply_over_time_value(func, quantile, win) else {
                 return;
@@ -137,7 +139,7 @@ pub(super) fn apply_over_time_range(
 
             points.push(RangePoint {
                 ts_us: t,
-                labels: s.labels.clone(),
+                labels: labels.clone(),
                 value,
             });
         });
@@ -234,6 +236,8 @@ pub(super) fn samples_to_range_vector(series: Vec<Series>, steps: Steps) -> Rang
     let mut points = Vec::new();
 
     for s in series {
+        let labels = Arc::new(s.labels.clone());
+
         each_step_window(&s.samples, steps, STALENESS_LOOKBACK_US, |t, _, win| {
             let Some(&(_, value)) = win.last() else {
                 return;
@@ -241,7 +245,7 @@ pub(super) fn samples_to_range_vector(series: Vec<Series>, steps: Steps) -> Rang
 
             points.push(RangePoint {
                 ts_us: t,
-                labels: s.labels.clone(),
+                labels: labels.clone(),
                 value,
             });
         });

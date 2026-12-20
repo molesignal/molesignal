@@ -58,7 +58,7 @@ fn limit_range_points(points: Vec<RangePoint>, limit: Option<usize>) -> Vec<Rang
         return points;
     }
 
-    let mut grouped: BTreeMap<LabelSet, Vec<RangePoint>> = BTreeMap::new();
+    let mut grouped: BTreeMap<Arc<LabelSet>, Vec<RangePoint>> = BTreeMap::new();
 
     for point in points {
         grouped.entry(point.labels.clone()).or_default().push(point);
