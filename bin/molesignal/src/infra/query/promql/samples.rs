@@ -87,7 +87,9 @@ impl PromQLEngine {
 
         // 样本文件只能从请求组织自己的对象前缀读取。
         let store = scoped_to_org(self.object_store.clone(), &req.org_id);
-        let reader = Arc::new(ParquetReader::new(store.clone()));
+        let reader = Arc::new(
+            ParquetReader::new(store.clone()).with_metadata_cache(self.metadata_cache.clone()),
+        );
         let lease = budget::current();
         let max_samples = selector_sample_cap(lease.as_deref());
         let mut builder =
