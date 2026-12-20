@@ -3,15 +3,26 @@
 
 //! Which row groups and rows of a file to read. Row-group statistics rule out whole row groups;
 //! when the page index is loaded, the pages whose statistics rule a value out are skipped too.
+//! Where statistics cannot tell, a row filter can: the reader decodes the filtered column first
+//! and the other columns only for the rows it keeps.
 
 use std::ops::Range;
 
+use arrow::{
+    array::{AsArray, BooleanArray, RecordBatch},
+    datatypes::TimestampMicrosecondType,
+    error::ArrowError,
+};
 use parquet::{
-    arrow::arrow_reader::{RowSelection, RowSelector},
+    arrow::{
+        ProjectionMask,
+        arrow_reader::{ArrowPredicateFn, RowFilter, RowSelection, RowSelector},
+    },
     file::{
         metadata::ParquetMetaData, page_index::column_index::ColumnIndexMetaData,
         statistics::Statistics,
     },
+    schema::types::SchemaDescriptor,
 };
 
 /// What the rows read must be able to hold in one leaf column.
@@ -21,6 +32,37 @@ pub(super) enum RowTest<'a> {
     Equals(&'a [u8]),
     /// A time in `[start, end)`, in microseconds.
     Within(i64, i64),
+}
+
+/// Keeps the rows whose `column`, a microsecond timestamp, falls in `[start_us, end_us)`. A file
+/// that keeps each series' rows together mixes the whole time span of a few series in every page,
+/// so page statistics rule nothing out of a short window; the filter decodes the time column of
+/// every row but the other columns only of the rows in the window.
+pub(super) fn rows_within(
+    schema: &SchemaDescriptor,
+    column: usize,
+    start_us: i64,
+    end_us: i64,
+) -> RowFilter {
+    let mask = ProjectionMask::leaves(schema, [column]);
+
+    let within = ArrowPredicateFn::new(mask, move |batch: RecordBatch| {
+        let kept = match batch
+            .column(0)
+            .as_primitive_opt::<TimestampMicrosecondType>()
+        {
+            Some(times) => times
+                .iter()
+                .map(|time| Some(time.is_some_and(|time| time >= start_us && time < end_us)))
+                .collect(),
+            // Not a microsecond timestamp: nothing to judge by, so every row is kept.
+            None => BooleanArray::from(vec![true; batch.num_rows()]),
+        };
+
+        Ok::<_, ArrowError>(kept)
+    });
+
+    RowFilter::new(vec![Box::new(within)])
 }
 
 /// The row groups that may hold rows passing every test, and the rows to read within them when

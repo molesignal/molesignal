@@ -151,6 +151,9 @@ pub struct ReadOptions<'a> {
     size_bytes: Option<u64>,
     /// Text columns to read as dictionaries of their stored bytes (`Dictionary(Int32, Binary)`).
     dictionary: &'a [&'a str],
+    /// Drops the rows outside `time_range` while reading, not only the row groups and pages, when
+    /// the row groups and pages kept hold at least this many rows.
+    time_rows: Option<usize>,
 }
 
 impl<'a> ReadOptions<'a> {
@@ -182,6 +185,15 @@ impl<'a> ReadOptions<'a> {
     /// Columns that are not text are read as they are.
     pub fn with_dictionary(mut self, columns: &'a [&'a str]) -> Self {
         self.dictionary = columns;
+        self
+    }
+
+    /// Reads only the rows inside the time range when the row groups and pages kept hold at least
+    /// `min_rows`: the `_timestamp` column is decoded for every row kept, the other columns only
+    /// for the rows in the window. Worth it when the window cuts many rows away; a few rows, or
+    /// rows that all fall inside, only pay for the filter.
+    pub fn with_time_rows(mut self, min_rows: usize) -> Self {
+        self.time_rows = Some(min_rows);
         self
     }
 
@@ -361,8 +373,21 @@ impl ParquetReader {
             }
         }
 
+        let mut kept_rows =
+            usize::try_from(builder.metadata().file_metadata().num_rows()).unwrap_or(usize::MAX);
+
         if !tests.is_empty() {
             let (row_groups, selection) = pages::select(builder.metadata(), &tests);
+
+            kept_rows = match &selection {
+                Some(selection) => selection.row_count(),
+                None => row_groups
+                    .iter()
+                    .map(|&group| builder.metadata().row_group(group).num_rows())
+                    .sum::<i64>()
+                    .try_into()
+                    .unwrap_or(usize::MAX),
+            };
 
             if row_groups.is_empty() {
                 return Ok(futures::stream::empty().boxed());
@@ -375,6 +400,15 @@ impl ParquetReader {
             if let Some(selection) = selection {
                 builder = builder.with_row_selection(selection);
             }
+        }
+
+        if flat
+            && opts.time_rows.is_some_and(|min_rows| kept_rows >= min_rows)
+            && let Some((start_us, end_us)) = opts.time_range
+            && let Ok(column) = builder.schema().index_of("_timestamp")
+        {
+            let filter = pages::rows_within(builder.parquet_schema(), column, start_us, end_us);
+            builder = builder.with_row_filter(filter);
         }
 
         if let Some(column_names) = opts.columns {
@@ -624,6 +658,44 @@ mod tests {
         assert_eq!(extra.get("page_index").map(String::as_str), Some("true"));
         assert_eq!(read().await, first);
         assert!(first > 0);
+    }
+
+    /// Rows outside the window are dropped while reading when asked: page statistics keep the
+    /// file's one page, the row filter keeps only the row inside.
+    #[tokio::test]
+    async fn time_rows_drop_the_rows_outside_the_window() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store: Arc<dyn ObjectStore> =
+            Arc::new(LocalFileSystem::new_with_prefix(tmp.path()).unwrap());
+        let object_key = "tests/reader-time-rows";
+        write_sample(store.as_ref(), object_key).await;
+
+        let reader = ParquetReader::new(store.clone());
+
+        let rows = |options: ReadOptions<'static>| {
+            let (reader, store) = (&reader, store.clone());
+
+            async move {
+                reader
+                    .stream_from_store(store, object_key, options)
+                    .await
+                    .unwrap()
+                    .try_collect::<Vec<_>>()
+                    .await
+                    .unwrap()
+                    .iter()
+                    .map(RecordBatch::num_rows)
+                    .sum::<usize>()
+            }
+        };
+
+        // sample() holds 10_000 and 20_000.
+        let window = ReadOptions::new().with_time_range(15_000, 30_000);
+
+        assert_eq!(rows(window).await, 2);
+        assert_eq!(rows(window.with_time_rows(0)).await, 1);
+        // Two rows kept are under the floor asked for: the filter is not worth it.
+        assert_eq!(rows(window.with_time_rows(3)).await, 2);
     }
 
     /// A text column asked for as a dictionary reads as one, keys over its stored bytes.

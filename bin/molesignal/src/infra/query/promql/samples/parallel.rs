@@ -26,7 +26,7 @@ impl FileRead {
     /// when a series can no longer be folded.
     pub(super) async fn folded_files<S: SeriesSink + Send + 'static>(
         &self,
-        files: Vec<(String, u64, i64)>,
+        files: Vec<SampleFile>,
         matchers: Arc<Matchers>,
         filter: Arc<MetricFilter>,
         builder: &mut SeriesBuilder<'_, S>,
@@ -34,8 +34,8 @@ impl FileRead {
     ) -> Result<bool> {
         let (start_us, end_us) = self.window;
 
-        let folds = files.into_iter().map(|(object_key, size_bytes, _)| {
-            let open = self.read(object_key, size_bytes);
+        let folds = files.into_iter().map(|file| {
+            let open = self.read(file);
             let (matchers, filter) = (matchers.clone(), filter.clone());
 
             let fold = async move {
