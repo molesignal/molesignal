@@ -47,6 +47,103 @@ fn call_expr(query: &str) -> Call {
     }
 }
 
+/// Labels read as dictionaries of bytes, as data files give them, group and match exactly as
+/// labels read as text do, a dictionary that holds a value twice, absent labels and matchers
+/// included.
+#[test]
+fn dictionary_labels_give_the_series_text_labels_give() {
+    use arrow::{
+        array::{ArrayRef, BinaryArray, DictionaryArray, Int32Array},
+        datatypes::{Field, Int32Type, Schema, TimeUnit},
+    };
+
+    // Rows of a series sit together; "b" sits in the dictionary twice (keys 1 and 3).
+    let hosts = [
+        Some("a"),
+        Some("a"),
+        Some("b"),
+        Some("b"),
+        None,
+        Some("b"),
+        Some("c"),
+    ];
+    let keys = [Some(0), Some(0), Some(1), Some(3), None, Some(1), Some(2)];
+    let routes = ["/x", "/x", "/x", "/x", "/y", "/x", "/x"];
+    let rows = hosts.len();
+
+    let batch = |dictionary: bool| {
+        let host_type = if dictionary {
+            DataType::Dictionary(Box::new(DataType::Int32), Box::new(DataType::Binary))
+        } else {
+            DataType::Utf8
+        };
+
+        let schema = Arc::new(Schema::new(vec![
+            Field::new(
+                "_timestamp",
+                DataType::Timestamp(TimeUnit::Microsecond, None),
+                false,
+            ),
+            Field::new("value", DataType::Float64, false),
+            Field::new("host", host_type, true),
+            Field::new("route", DataType::Utf8, true),
+        ]));
+
+        let host: ArrayRef = if dictionary {
+            // As a data file gives it: a dictionary of the stored bytes.
+            let values = BinaryArray::from(vec![b"a".as_slice(), b"b", b"c", b"b"]);
+
+            Arc::new(
+                DictionaryArray::<Int32Type>::try_new(
+                    Int32Array::from(keys.to_vec()),
+                    Arc::new(values),
+                )
+                .unwrap(),
+            )
+        } else {
+            Arc::new(StringArray::from(hosts.to_vec()))
+        };
+
+        let ts = (0..rows)
+            .map(|row| 1_000_000 * (row as i64 + 1))
+            .collect::<Vec<_>>();
+
+        let columns: Vec<ArrayRef> = vec![
+            Arc::new(TimestampMicrosecondArray::from(ts)),
+            Arc::new(Float64Array::from(
+                (0..rows).map(|row| row as f64).collect::<Vec<_>>(),
+            )),
+            host,
+            Arc::new(StringArray::from(routes.to_vec())),
+        ];
+
+        named(RecordBatch::try_new(schema, columns).unwrap(), "m")
+    };
+
+    for query in ["m", "m{host=\"b\"}", "m{host=~\"a|c\"}", "m{host=\"\"}"] {
+        let Expr::VectorSelector(selector) = parser::parse(query).unwrap() else {
+            panic!("{query} is a selector");
+        };
+
+        let read = |dictionary| {
+            batches_to_series(
+                &[batch(dictionary)],
+                &selector.matchers,
+                &metric("m"),
+                0,
+                i64::MAX,
+                usize::MAX,
+            )
+            .unwrap()
+            .into_iter()
+            .map(|series| (series.labels, series.samples))
+            .collect::<Vec<_>>()
+        };
+
+        assert_eq!(read(true), read(false), "{query}");
+    }
+}
+
 #[test]
 fn batches_to_series_accepts_int64_value_column() {
     use std::sync::Arc;

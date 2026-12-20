@@ -344,6 +344,16 @@ impl FileRead {
                 options = options.with_columns(columns);
             }
 
+            // A label repeats row after row: read as a dictionary, each distinct value is decoded
+            // once per column chunk and rows compare by key.
+            let labels = columns
+                .iter()
+                .flatten()
+                .copied()
+                .filter(|name| is_metric_label_name(name))
+                .collect::<Vec<_>>();
+
+            options = options.with_dictionary(&labels);
             reader.stream_from_store(store, &object_key, options).await
         }
     }

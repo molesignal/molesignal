@@ -149,6 +149,8 @@ pub struct ReadOptions<'a> {
     /// 唯一可信来源是 Catalog `Artifact.object.size_bytes`（过渡查询投影里的
     /// `QueryFile.size_bytes` 来自同一字段）。别的来源一律别传，让它 head。
     size_bytes: Option<u64>,
+    /// Text columns to read as dictionaries of their stored bytes (`Dictionary(Int32, Binary)`).
+    dictionary: &'a [&'a str],
 }
 
 impl<'a> ReadOptions<'a> {
@@ -170,6 +172,16 @@ impl<'a> ReadOptions<'a> {
     /// 读到的基本只有这些值的行。时间窗同样按页裁剪。
     pub fn with_equals(mut self, equals: &'a [(&'a str, &'a str)]) -> Self {
         self.equals = equals;
+        self
+    }
+
+    /// Reads these text columns as dictionaries of their stored bytes (`Dictionary(Int32,
+    /// Binary)`; data files store text as plain bytes, see `stored_text`): a dictionary-encoded
+    /// column then decodes each distinct value once per column chunk instead of copying a string
+    /// for every row, and two rows compare by their keys. The caller takes the values as text.
+    /// Columns that are not text are read as they are.
+    pub fn with_dictionary(mut self, columns: &'a [&'a str]) -> Self {
+        self.dictionary = columns;
         self
     }
 
@@ -320,10 +332,12 @@ impl ParquetReader {
 
         let metadata = match &self.metadata_cache {
             Some(cache) => {
-                metadata::cached(cache, store.as_ref(), &location, size, options).await?
+                metadata::cached(cache, store.as_ref(), &location, size, options.clone()).await?
             }
-            None => metadata::read(&mut reader, options).await?,
+            None => metadata::read(&mut reader, options.clone()).await?,
         };
+
+        let metadata = metadata::with_dictionaries(metadata, options, opts.dictionary)?;
 
         let mut builder = ParquetRecordBatchStreamBuilder::new_with_metadata(reader, metadata);
 
@@ -610,6 +624,58 @@ mod tests {
         assert_eq!(extra.get("page_index").map(String::as_str), Some("true"));
         assert_eq!(read().await, first);
         assert!(first > 0);
+    }
+
+    /// A text column asked for as a dictionary reads as one, keys over its stored bytes.
+    #[tokio::test]
+    async fn a_dictionary_column_reads_as_keys_over_its_values() {
+        use arrow::{
+            array::{AsArray, DictionaryArray},
+            datatypes::{DataType, Int32Type},
+        };
+
+        let tmp = tempfile::tempdir().unwrap();
+        let store: Arc<dyn ObjectStore> =
+            Arc::new(LocalFileSystem::new_with_prefix(tmp.path()).unwrap());
+        let object_key = "tests/reader-dictionary";
+        write_sample(store.as_ref(), object_key).await;
+
+        let reader = ParquetReader::new(store.clone());
+        let columns = ["msg"];
+
+        let batches = reader
+            .stream_from_store(
+                store.clone(),
+                object_key,
+                ReadOptions::new().with_dictionary(&columns),
+            )
+            .await
+            .unwrap()
+            .try_collect::<Vec<_>>()
+            .await
+            .unwrap();
+
+        let msg = batches[0].column_by_name("msg").unwrap();
+
+        assert_eq!(
+            msg.data_type(),
+            &DataType::Dictionary(Box::new(DataType::Int32), Box::new(DataType::Binary)),
+            "{:?}",
+            batches[0].schema()
+        );
+
+        let dictionary = msg
+            .as_any()
+            .downcast_ref::<DictionaryArray<Int32Type>>()
+            .unwrap();
+        let values = dictionary.values().as_binary::<i32>();
+        let read = dictionary
+            .keys()
+            .iter()
+            .map(|key| values.value(key.unwrap() as usize))
+            .collect::<Vec<_>>();
+
+        assert_eq!(read, [b"hello".as_slice(), b"world"]);
     }
 
     /// 按名字排过序、页很小的文件：只读名字可能相等的页，时间窗也按页裁剪。
