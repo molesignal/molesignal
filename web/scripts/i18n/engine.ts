@@ -6,7 +6,7 @@ import { SOURCE_LOCALE } from './shared';
  * interface is translated by i18n-cli instead (`i18n.config.json`).
  */
 
-export type ProviderId = 'claude' | 'openai' | 'deepseek';
+export type ProviderId = 'anthropic' | 'openai' | 'deepseek';
 
 export interface LlmProvider {
   id: ProviderId;
@@ -15,13 +15,13 @@ export interface LlmProvider {
 }
 
 const ENV_KEYS: Record<ProviderId, string> = {
-  claude: 'ANTHROPIC_API_KEY',
+  anthropic: 'ANTHROPIC_API_KEY',
   openai: 'OPENAI_API_KEY',
   deepseek: 'DEEPSEEK_API_KEY',
 };
 
 const DEFAULT_MODELS: Record<ProviderId, string> = {
-  claude: 'claude-opus-5-5',
+  anthropic: 'claude-opus-5-5',
   openai: 'gpt-4o',
   deepseek: 'deepseek-V4-Pro',
 };
@@ -132,7 +132,7 @@ async function makeProvider(id: ProviderId, model: string): Promise<LlmProvider>
   const apiKey = process.env[ENV_KEYS[id]];
   if (!apiKey) fail(`Set ${ENV_KEYS[id]} to use the ${id} provider.`);
 
-  if (id === 'claude') {
+  if (id === 'anthropic') {
     const { default: Anthropic } = await import('@anthropic-ai/sdk');
     const client = new Anthropic({ apiKey });
     return {
@@ -183,9 +183,9 @@ async function makeProvider(id: ProviderId, model: string): Promise<LlmProvider>
 /** The provider and model `--provider` / `--model` (or their env vars) choose. */
 export async function connectProvider(): Promise<LlmProvider> {
   // An unset GitHub Actions variable arrives as an empty string, which means the default here.
-  const raw = argValue('provider') || process.env.TRANSLATE_PROVIDER || 'claude';
-  if (raw !== 'claude' && raw !== 'openai' && raw !== 'deepseek') {
-    fail(`Unknown provider "${raw}". Use one of: claude, openai, deepseek.`);
+  const raw = argValue('provider') || process.env.TRANSLATE_PROVIDER || 'anthropic';
+  if (raw !== 'anthropic' && raw !== 'openai' && raw !== 'deepseek') {
+    fail(`Unknown provider "${raw}". Use one of: anthropic, openai, deepseek.`);
   }
   const model = argValue('model') || process.env.TRANSLATE_MODEL || DEFAULT_MODELS[raw];
   return makeProvider(raw, model);

@@ -5,8 +5,9 @@ name: Translate
 # server writes (web/scripts/i18n/backend.ts), and commits the result to main. Only what is new
 # or whose source changed is translated.
 #
-# Needs the secret OPENAI_API_KEY and the variable TRANSLATE_MODEL; the variable OPENAI_BASE_URL
-# points it at another OpenAI-compatible service.
+# The variable TRANSLATE_PROVIDER picks the model service: `anthropic` (the Claude API, secret
+# ANTHROPIC_API_KEY) or `openai`, the default (secret OPENAI_API_KEY; the variable OPENAI_BASE_URL
+# points it at another OpenAI-compatible service). The variable TRANSLATE_MODEL names the model.
 
 on:
   # Starts on the hand-written English and Simplified Chinese text: the interface JSON, the
@@ -84,14 +85,17 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.24.x'
+          go-version: '1.25.x'
           cache: false
       - run: pnpm -C web install --frozen-lockfile
-      - run: go install github.com/molesignal/i18n-cli/cmd/i18n-cli@v0.3.1
+      - run: go install github.com/molesignal/i18n-cli/cmd/i18n-cli@v0.4.0
 
       - name: Translate the web interface
         working-directory: web
         env:
+          TRANSLATE_PROVIDER: ${{ vars.TRANSLATE_PROVIDER || 'openai' }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_MODEL: ${{ vars.TRANSLATE_MODEL }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_MODEL: ${{ vars.TRANSLATE_MODEL }}
           OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL }}
@@ -101,9 +105,10 @@ jobs:
         # Runs even when the interface failed part way, so each part keeps what it finished.
         if: ${{ !cancelled() }}
         env:
+          TRANSLATE_PROVIDER: ${{ vars.TRANSLATE_PROVIDER || 'openai' }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL }}
-          TRANSLATE_PROVIDER: openai
           TRANSLATE_MODEL: ${{ vars.TRANSLATE_MODEL }}
         run: pnpm -C web i18n:translate-backend
 
