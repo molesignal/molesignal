@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use arrow::datatypes::{DataType, Field, Schema};
 use chrono::{DateTime, Utc};
 use datafusion::{
     datasource::physical_plan::parquet::metadata::DFParquetMetadata,
@@ -75,6 +76,50 @@ pub(super) async fn cached(
         .map_err(|e| Error::internal(format!("parquet metadata: {e}")))?;
 
     text_columns(plain, options)
+}
+
+/// `metadata` with the text columns named in `columns` read as dictionaries of their bytes.
+pub(super) fn with_dictionaries(
+    metadata: ArrowReaderMetadata,
+    options: ArrowReaderOptions,
+    columns: &[&str],
+) -> Result<ArrowReaderMetadata> {
+    let schema = metadata.schema();
+
+    if !schema
+        .fields()
+        .iter()
+        .any(|field| is_dictionary_text(field, columns))
+    {
+        return Ok(metadata);
+    }
+
+    let fields = schema
+        .fields()
+        .iter()
+        .map(|field| {
+            let mut field = field.as_ref().clone();
+
+            if is_dictionary_text(&field, columns) {
+                // Keys over the stored bytes: the reader builds the dictionary of what the file
+                // stores, plain byte arrays (see `stored_text`).
+                let keyed =
+                    DataType::Dictionary(Box::new(DataType::Int32), Box::new(DataType::Binary));
+                field = field.with_data_type(keyed);
+            }
+
+            field
+        })
+        .collect::<Vec<Field>>();
+
+    let schema = Arc::new(Schema::new_with_metadata(fields, schema.metadata().clone()));
+
+    ArrowReaderMetadata::try_new(metadata.metadata().clone(), options.with_schema(schema))
+        .map_err(|e| Error::internal(format!("parquet dictionary columns: {e}")))
+}
+
+fn is_dictionary_text(field: &Field, columns: &[&str]) -> bool {
+    field.data_type() == &DataType::Utf8 && columns.contains(&field.name().as_str())
 }
 
 /// `plain` with its stored text columns read as text.
