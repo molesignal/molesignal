@@ -301,8 +301,8 @@ impl PromQLEngine {
         };
 
         let mut points: Vec<RangePoint> = Vec::new();
-        let mut sealed: std::collections::HashMap<LabelSet, Vec<(i64, f64)>> =
-            std::collections::HashMap::new();
+        // The buckets this run seals, by series; each series of a scan comes once.
+        let mut new_buckets: Vec<(LabelSet, Vec<(i64, f64)>)> = Vec::new();
         let mut miss_points = 0u64;
 
         // 本次重算覆盖的稳定网格桶区间：区间里每个桶的所有 series 都算过，可整段封存
@@ -325,6 +325,9 @@ impl PromQLEngine {
                 .await?;
 
             for s in &series {
+                let labels = Arc::new(s.labels.clone());
+                let mut sealed = Vec::new();
+
                 each_step_window_indices(
                     &s.samples,
                     Steps::new(plan.compute_lo, q_hi, step_us),
@@ -339,16 +342,20 @@ impl PromQLEngine {
 
                         points.push(RangePoint {
                             ts_us: t,
-                            labels: s.labels.clone(),
+                            labels: labels.clone(),
                             value: v,
                         });
 
                         if t <= seal_hi {
-                            sealed.entry(s.labels.clone()).or_default().push((t, v));
+                            sealed.push((t, v));
                             miss_points += 1;
                         }
                     },
                 );
+
+                if !sealed.is_empty() {
+                    new_buckets.push((s.labels.clone(), sealed));
+                }
             }
         }
 
@@ -358,10 +365,22 @@ impl PromQLEngine {
         if let (Some((serve_lo, serve_hi)), Some(e)) = (plan.serve, &entry) {
             let g = e.read().unwrap();
 
+            // The cache gives a series' buckets one after another: its points share one label set.
+            let mut current: Option<(*const LabelSet, Arc<LabelSet>)> = None;
+
             hit_points = g.serve(serve_lo, serve_hi, |labels, ts, v| {
+                let labels = match &current {
+                    Some((at, shared)) if std::ptr::eq(*at, labels) => shared.clone(),
+                    _ => {
+                        let shared = Arc::new(labels.clone());
+                        current = Some((labels, shared.clone()));
+                        shared
+                    }
+                };
+
                 points.push(RangePoint {
                     ts_us: ts,
-                    labels: labels.clone(),
+                    labels,
                     value: v,
                 });
             });
@@ -372,7 +391,6 @@ impl PromQLEngine {
 
         // 回填本次新封存的桶。
         if plan.compute_lo <= q_hi && seal_lo <= seal_hi {
-            let new_buckets: Vec<(LabelSet, Vec<(i64, f64)>)> = sealed.into_iter().collect();
             let max_buckets = cache.max_buckets_per_series();
             let max_series = cache.max_series_per_query();
 

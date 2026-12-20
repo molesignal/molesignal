@@ -86,9 +86,7 @@ pub(super) fn drop_name_instant(mut vector: InstantVector) -> Result<InstantVect
 pub(super) fn drop_name_range(mut vector: RangeVector) -> Result<RangeVector> {
     let mut names = DroppedNames::default();
 
-    for point in &mut vector.points {
-        names.note(point.labels.remove(METRIC_NAME_LABEL));
-    }
+    vector.relabel(|labels| names.note(labels.remove(METRIC_NAME_LABEL)));
 
     if names.may_collide() {
         let mut seen = HashSet::with_capacity(vector.points.len());
@@ -176,12 +174,12 @@ mod tests {
             points: vec![
                 RangePoint {
                     ts_us: 1,
-                    labels: ls(&[("__name__", "a"), ("job", "api")]),
+                    labels: ls(&[("__name__", "a"), ("job", "api")]).into(),
                     value: 1.0,
                 },
                 RangePoint {
                     ts_us: 2,
-                    labels: ls(&[("__name__", "b"), ("job", "api")]),
+                    labels: ls(&[("__name__", "b"), ("job", "api")]).into(),
                     value: 1.0,
                 },
             ],

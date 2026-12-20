@@ -57,6 +57,8 @@ pub(super) fn apply_range_vector_func_range(
     let mut points = Vec::new();
 
     for s in series {
+        let labels = Arc::new(s.labels.clone());
+
         // `t` 是外层的步点，与 Prometheus 一样作 `predict_linear` 回归的原点；窗口在 `end`。
         each_step_window(&s.samples, steps, range_us, |t, end, win| {
             let window = RangeWindow::new(end, range);
@@ -67,7 +69,7 @@ pub(super) fn apply_range_vector_func_range(
 
             points.push(RangePoint {
                 ts_us: t,
-                labels: s.labels.clone(),
+                labels: labels.clone(),
                 value,
             });
         });
