@@ -265,6 +265,10 @@ impl<'a, S: SeriesSink> SeriesBuilder<'a, S> {
         let label_cols = label_columns(b);
         let matcher_cols = MatcherColumns::resolve(matchers, &label_cols);
 
+        // 文件里同一 series 的行连在一起，所以大多数行和上一条被接收的行 label 完全相同。
+        // The row before each accepted one, in this batch, so a run of one series builds no key.
+        let mut prev_row: Option<usize> = None;
+
         for row in 0..b.num_rows() {
             if val_arr.is_null(row) || ts_arr.is_null(row) {
                 continue;
@@ -284,55 +288,68 @@ impl<'a, S: SeriesSink> SeriesBuilder<'a, S> {
                 continue;
             }
 
-            key_buf.clear();
+            // Most rows repeat the series of the row before, so compare the series columns to it
+            // first: equal means the same series as the last accepted row, built and keyed already.
+            let idx = if let (Some(previous), Some(index)) = (prev_row, *last_index)
+                && same_series_columns(previous, row, key_has_name, metric_name_arr, &label_cols)
+            {
+                index
+            } else {
+                key_buf.clear();
 
-            if key_has_name {
-                key_buf.push_str(metric_name_arr.value(row));
-                key_buf.push('\u{2}');
-            }
-
-            for (name, arr) in &label_cols {
-                if arr.is_null(row) {
-                    continue;
+                if key_has_name {
+                    key_buf.push_str(metric_name_arr.value(row));
+                    key_buf.push('\u{2}');
                 }
 
-                key_buf.push_str(name);
-                key_buf.push('\u{1}');
-                key_buf.push_str(arr.value(row));
-                key_buf.push('\u{2}');
-            }
+                for (name, arr) in &label_cols {
+                    if arr.is_null(row) {
+                        continue;
+                    }
 
-            let idx = match *last_index {
-                Some(i) if *last_key == *key_buf => i,
-                _ => {
-                    let idx = match by_key.get(key_buf.as_str()) {
-                        Some(&i) => i,
-                        None => {
-                            let mut labels = LabelSet::new();
+                    key_buf.push_str(name);
+                    key_buf.push('\u{1}');
+                    key_buf.push_str(arr.value(row));
+                    key_buf.push('\u{2}');
+                }
 
-                            labels.insert(
-                                METRIC_NAME_LABEL.into(),
-                                metric_name_arr.value(row).to_string(),
-                            );
+                match *last_index {
+                    Some(i) if *last_key == *key_buf => i,
+                    _ => {
+                        let idx = match by_key.get(key_buf.as_str()) {
+                            Some(&i) => i,
+                            None => {
+                                let mut labels = LabelSet::new();
 
-                            for (name, arr) in &label_cols {
-                                if !arr.is_null(row) {
-                                    labels.insert((*name).to_string(), arr.value(row).to_string());
+                                labels.insert(
+                                    METRIC_NAME_LABEL.into(),
+                                    metric_name_arr.value(row).to_string(),
+                                );
+
+                                for (name, arr) in &label_cols {
+                                    if !arr.is_null(row) {
+                                        labels.insert(
+                                            (*name).to_string(),
+                                            arr.value(row).to_string(),
+                                        );
+                                    }
                                 }
+
+                                series.push((labels, S::default()));
+                                *total += S::SERIES_COST;
+                                by_key.insert(key_buf.clone(), series.len() - 1);
+                                series.len() - 1
                             }
+                        };
 
-                            series.push((labels, S::default()));
-                            *total += S::SERIES_COST;
-                            by_key.insert(key_buf.clone(), series.len() - 1);
-                            series.len() - 1
-                        }
-                    };
-
-                    last_key.clone_from(key_buf);
-                    *last_index = Some(idx);
-                    idx
+                        last_key.clone_from(key_buf);
+                        *last_index = Some(idx);
+                        idx
+                    }
                 }
             };
+
+            prev_row = Some(row);
 
             let temporality = temporality_arr
                 .filter(|array| !array.is_null(row))
@@ -455,6 +472,27 @@ pub(super) fn matcher_matches_value(m: &Matcher, actual: &str) -> bool {
         MatchOp::Re(r) => r.is_match(actual),
         MatchOp::NotRe(r) => !r.is_match(actual),
     }
+}
+
+/// Whether two rows carry the same series: the same metric name (when the key keeps it) and, for
+/// every label column, both absent or both the same value — exactly what the series key compares,
+/// column by column instead of built into a string. Both rows have passed the metric and matcher
+/// tests, so their metric name is present.
+fn same_series_columns(
+    previous: usize,
+    row: usize,
+    key_has_name: bool,
+    metric_name_arr: &StringArray,
+    label_cols: &[(&str, &StringArray)],
+) -> bool {
+    if key_has_name && metric_name_arr.value(previous) != metric_name_arr.value(row) {
+        return false;
+    }
+
+    label_cols.iter().all(|(_, arr)| {
+        let (previous_null, row_null) = (arr.is_null(previous), arr.is_null(row));
+        previous_null == row_null && (previous_null || arr.value(previous) == arr.value(row))
+    })
 }
 
 /// 一个 batch 里当作 label 的列，按列名排序：series key 不受 schema 演进带来的列序差异影响。
