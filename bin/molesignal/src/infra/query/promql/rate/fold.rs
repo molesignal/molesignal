@@ -303,6 +303,7 @@ impl SeriesSink for RateFold {
     const MATERIALIZES: bool = false;
     // A fold and its labels take about as much memory as four samples.
     const SERIES_COST: usize = 4;
+    const MERGES: bool = true;
 
     fn push(
         &mut self,
@@ -370,6 +371,18 @@ impl SeriesSink for RateFold {
         }
 
         (!self.unordered).then(|| held_before - self.held.len())
+    }
+
+    fn then(&mut self, later: Self) -> bool {
+        debug_assert!(later.pending.is_none() && later.open.is_none() && later.held.is_empty());
+
+        self.unordered |= later.unordered;
+
+        if let Some(segment) = later.folded {
+            self.fold_in(segment);
+        }
+
+        !self.unordered
     }
 }
 

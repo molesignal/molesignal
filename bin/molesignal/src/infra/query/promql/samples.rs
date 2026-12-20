@@ -16,6 +16,8 @@ use tracing::Instrument;
 use super::*;
 use crate::infra::query::scan_limit::ensure_within_scan_limit;
 
+mod parallel;
+
 /// 同时读的样本文件数。对象存储上每个文件至少一次往返，一个接一个读时延迟随文件数相加。
 const CONCURRENT_FILE_READS: usize = 8;
 
@@ -69,7 +71,7 @@ impl PromQLEngine {
     /// 实现：按 QueryFile 裁剪时间窗，同时读几个文件；Parquet 只投影 timestamp/value/label 列，
     /// 按 row group 统计与页索引跳过别的指标和窗口外的部分，再在内存按指标名与 matchers 过滤、
     /// 按 labels 分组。
-    pub(super) async fn scan<S: SeriesSink>(
+    pub(super) async fn scan<S: SeriesSink + Send + 'static>(
         &self,
         vs: &VectorSelector,
         range: Duration,
@@ -125,6 +127,12 @@ impl PromQLEngine {
                     ensure_within_scan_limit(rows, self.max_scan_rows)
                 })
                 .await?
+            } else if S::MERGES && parallel::follow_each_other(&storage.files) {
+                let (matchers, selected) =
+                    (Arc::new(vs.matchers.clone()), Arc::new(filter.clone()));
+
+                read.folded_files(files, matchers, selected, &mut builder, lease.as_deref())
+                    .await?
             } else {
                 read.streamed_files(files, after_files, &mut builder, lease.as_deref())
                     .await?
