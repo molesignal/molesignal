@@ -29,6 +29,26 @@ async fn a_lease_holds_what_it_charged_until_it_is_dropped() {
 }
 
 #[tokio::test]
+async fn a_lease_gives_back_what_it_no_longer_holds() {
+    let budget = SampleBudget::new(MIB);
+    let lease = budget.lease();
+
+    lease.charge(samples(3 * MIB / 4)).await.unwrap();
+    assert_eq!(budget.permits.available_permits(), 4);
+
+    // Half a MiB is not a whole number of samples: one more gives back all of it.
+    lease.release(samples(MIB / 2) + 1);
+    assert_eq!(budget.permits.available_permits(), 12);
+
+    // What was given back can be charged again, by this query or another.
+    lease.charge(samples(MIB / 2)).await.unwrap();
+    assert_eq!(budget.permits.available_permits(), 4);
+
+    lease.release(samples(2 * MIB));
+    assert_eq!(budget.permits.available_permits(), 16);
+}
+
+#[tokio::test]
 async fn a_query_larger_than_the_whole_budget_fails_at_once() {
     let budget = SampleBudget::new(MIB);
     let lease = budget.lease();

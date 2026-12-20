@@ -3,6 +3,8 @@
 
 use super::*;
 
+mod fold;
+
 /// 范围选择器在一个求值时刻读的窗口 `(end - range, end]`，微秒。`end` 已按选择器的 `@` 与
 /// `offset` 平移。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -172,7 +174,16 @@ fn extrapolated(
     window: RangeWindow,
     per_second: bool,
 ) -> Option<f64> {
-    let change = Change::of(samples, counter)?;
+    Some(extrapolate(
+        &Change::of(samples, counter)?,
+        counter,
+        window,
+        per_second,
+    ))
+}
+
+/// The change extrapolated to the ends of the window, as [`extrapolated`] describes.
+fn extrapolate(change: &Change, counter: bool, window: RangeWindow, per_second: bool) -> f64 {
     let sampled = change.seconds();
     let average = sampled / change.steps as f64;
     let threshold = average * 1.1;
@@ -198,7 +209,7 @@ fn extrapolated(
         factor /= window.seconds();
     }
 
-    Some(change.delta * factor)
+    change.delta * factor
 }
 
 /// 窗口里第一个到最后一个样本的变化。只看有限值，时间不前进的样本跳过；counter 的值变小是重置，

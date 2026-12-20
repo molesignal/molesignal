@@ -27,7 +27,8 @@
 //! 步进，每个步点对其前置窗口求值，结果合成 `matrix`（输出 `(ts_us, value)` 序列每个
 //! label 集）。每条 series 至多 [`MAX_RANGE_STEPS`] 步，与原始采样密度无关；`limit` 是
 //! 整个结果的行数上限；单 selector 物化的样本受查询的内存预算约束（引擎没有预算时受
-//! [`MAX_MATRIX_SAMPLES`] 约束）。
+//! [`MAX_MATRIX_SAMPLES`] 约束）。Instant `rate`/`increase`/`irate` of a range selector fold
+//! each series as its samples are read and hold none of them (see `rate::fold`).
 //!
 //! 列布局约定：metrics stream schema 必须含数值 `value`；其余字段通常视为 labels，
 //! `metric_temporality` / `metric_monotonic` / `metric_start_time_unix_nano` 作为查询语义
@@ -199,7 +200,8 @@ pub struct PromQLEngine {
     catalog_source: Option<Arc<CatalogQuerySource>>,
     /// 指标目录：选择器按它找到持有指标的流。`None` = 没有可读的流。
     metric_sources: Option<MetricSources>,
-    /// 单个 selector 读取行数上限（`[querier].max_scan_rows`）；0 = 不限制。
+    /// 单个 selector 读取行数上限（`[querier].max_scan_rows`）；0 = 不限制。A selector that is
+    /// folded as it is read holds none of its rows and is not bounded by it.
     max_scan_rows: u64,
     /// Memory all running queries may hold in samples; `None` leaves it unbounded.
     budget: Option<Arc<SampleBudget>>,
@@ -812,6 +814,13 @@ impl PromQLEngine {
             ) =>
             {
                 let arg = expr_arg(&call.args, 0, func_name)?;
+
+                if let Expr::MatrixSelector(ms) = arg
+                    && let Some(vector) = self.fold_rate(func_name, ms, at_us, req).await?
+                {
+                    return Ok(vector);
+                }
+
                 let (series, window) = self.eval_matrix_input(arg, at_us, req).await?;
                 Ok(apply_rate_like(func_name, series, window))
             }

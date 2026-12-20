@@ -4,9 +4,12 @@
 //! 读一个选择器的样本：持有其指标的流里，时间窗内的样本文件同时读几个，只读该指标及其等值
 //! label 所在的页；再在内存里按指标名与 matchers 过滤、按 label 分组成 series。
 
+use std::collections::VecDeque;
+
 use domain::metrics::{METRIC_NAME_FIELD, is_metric_label_name};
-use futures::{StreamExt, TryStreamExt, stream};
+use futures::{StreamExt, TryStreamExt, stream, stream::BoxStream};
 use kernel::time::TimestampMicros;
+use tokio::sync::mpsc;
 use tokio_util::task::AbortOnDropHandle;
 use tracing::Instrument;
 
@@ -43,10 +46,8 @@ impl PromQLEngine {
         .await
     }
 
-    /// 从 `(at_us - range, at_us]` 拉一个 matrix（每个 series 的样本序列）。
-    /// 实现：按 QueryFile 裁剪时间窗，同时读几个文件；Parquet 只投影 timestamp/value/label 列，
-    /// 按 row group 统计与页索引跳过别的指标和窗口外的部分，再在内存按指标名与 matchers 过滤、
-    /// 按 labels 分组。读到的行数超过 `max_scan_rows` 时停下并报错。
+    /// 从 `(at_us - range, at_us]` 拉一个 matrix（每个 series 的样本序列）。读到的行数超过
+    /// `max_scan_rows` 时停下并报错。
     pub(super) async fn load_matrix(
         &self,
         vs: &VectorSelector,
@@ -54,6 +55,27 @@ impl PromQLEngine {
         at_us: i64,
         req: &QueryRequest,
     ) -> Result<Vec<Series>> {
+        let Some(scanned) = self.scan::<Series>(vs, range, at_us, req).await? else {
+            return Err(Error::internal(
+                "a selector read that keeps its samples was given up",
+            ));
+        };
+
+        Ok(into_series(scanned))
+    }
+
+    /// Reads a selector's samples in `(at_us - range, at_us]` into one sink per series, or `None`
+    /// when a sink gave up because the samples came out of time order.
+    /// 实现：按 QueryFile 裁剪时间窗，同时读几个文件；Parquet 只投影 timestamp/value/label 列，
+    /// 按 row group 统计与页索引跳过别的指标和窗口外的部分，再在内存按指标名与 matchers 过滤、
+    /// 按 labels 分组。
+    pub(super) async fn scan<S: SeriesSink>(
+        &self,
+        vs: &VectorSelector,
+        range: Duration,
+        at_us: i64,
+        req: &QueryRequest,
+    ) -> Result<Option<Vec<(LabelSet, S)>>> {
         let filter = MetricFilter::of(vs);
 
         // 选择器上的 `@` / `offset` 修饰：先把求值时刻平移到生效时刻。
@@ -68,7 +90,8 @@ impl PromQLEngine {
         let reader = Arc::new(ParquetReader::new(store.clone()));
         let lease = budget::current();
         let max_samples = selector_sample_cap(lease.as_deref());
-        let mut builder = SeriesBuilder::new(&vs.matchers, &filter, start_us, at_us, max_samples);
+        let mut builder =
+            SeriesBuilder::<S>::new(&vs.matchers, &filter, start_us, at_us, max_samples);
         let mut rows = 0_u64;
 
         for source in &sources {
@@ -76,63 +99,48 @@ impl PromQLEngine {
                 .metric_files(&req.org_id, &source.stream, window)
                 .await?;
 
-            let projection = source.sample_columns.clone().map(Arc::<[String]>::from);
-            let equals = Arc::<[(String, String)]>::from(page_equals(&filter, &vs.matchers));
-
             // 流里放拥有所有权的 key：future 借用 `storage.files` 的元素会让 `Send` 推断失败。
             let files = storage
                 .files
                 .iter()
-                .map(|fm| (fm.object_key.clone(), fm.size_bytes))
+                .map(|fm| (fm.object_key.clone(), fm.size_bytes, fm.time_range.start.0))
                 .collect::<Vec<_>>();
 
-            // Each read runs as its own task, so it finishes and hands its storage permit back
-            // while this query waits for its sample budget: a read held paused inside the stream
-            // kept its permit, and eight such reads held every permit of the store.
-            let reads = files.into_iter().map(|(object_key, size_bytes)| {
-                let read = read_file(
-                    reader.clone(),
-                    store.clone(),
-                    object_key,
-                    size_bytes,
-                    (start_us, at_us),
-                    projection.clone(),
-                    equals.clone(),
-                );
+            let read = FileRead {
+                reader: reader.clone(),
+                store: store.clone(),
+                window: (start_us, at_us),
+                projection: source.sample_columns.clone().map(Arc::<[String]>::from),
+                equals: Arc::from(page_equals(&filter, &vs.matchers)),
+            };
 
-                let task = AbortOnDropHandle::new(tokio::spawn(read.in_current_span()));
+            // The batches not yet written to a file come after the files and may hold any time.
+            let after_files = earliest_time(&storage.buffered_batches).unwrap_or(i64::MAX);
 
-                async move {
-                    match task.await {
-                        Ok(batches) => batches,
-                        Err(error) if error.is_panic() => {
-                            std::panic::resume_unwind(error.into_panic())
-                        }
-                        Err(error) => Err(Error::internal(format!("sample file read: {error}"))),
-                    }
-                }
-            });
+            let folded = if S::MATERIALIZES {
+                read.whole_files(files, &mut builder, lease.as_deref(), |read_rows| {
+                    rows += read_rows;
+                    ensure_within_scan_limit(rows, self.max_scan_rows)
+                })
+                .await?
+            } else {
+                read.streamed_files(files, after_files, &mut builder, lease.as_deref())
+                    .await?
+            };
 
-            // 按文件的顺序收齐：同一 series 同一时刻的重复样本仍以后面的文件为准。
-            let mut read = stream::iter(reads).buffered(CONCURRENT_FILE_READS);
-
-            while let Some(file_batches) = read.try_next().await? {
-                rows += file_batches
-                    .iter()
-                    .map(|batch| batch.num_rows() as u64)
-                    .sum::<u64>();
-
-                ensure_within_scan_limit(rows, self.max_scan_rows)?;
-
-                // Each file is folded into series as soon as it is read and its batches dropped:
-                // holding every batch of the window as well as the series doubled the peak.
-                fold(&mut builder, lease.as_deref(), &file_batches).await?;
+            if !folded {
+                return Ok(None);
             }
 
-            fold(&mut builder, lease.as_deref(), &storage.buffered_batches).await?;
+            // Buffered rows may come in any order: they are held, then folded in time order.
+            builder.read_until(i64::MIN);
+
+            if !fold(&mut builder, lease.as_deref(), &storage.buffered_batches).await? {
+                return Ok(None);
+            }
         }
 
-        Ok(builder.finish())
+        Ok(Some(builder.finish()))
     }
 }
 
@@ -168,46 +176,228 @@ fn page_equals(filter: &MetricFilter, matchers: &Matchers) -> Vec<(String, Strin
     name.into_iter().chain(labels).collect()
 }
 
-/// Reads one sample file: only the row groups and pages that may hold the window and the rows
-/// `equals` asks for.
-async fn read_file(
+/// Batches of one file a streamed read holds before the fold takes them.
+const STREAMED_BATCHES: usize = 4;
+
+/// How a selector reads its sample files: only the row groups and pages that may hold the window
+/// and the rows `equals` asks for, and only the columns of the projection.
+struct FileRead {
     reader: Arc<ParquetReader>,
     store: Arc<dyn ObjectStore>,
-    object_key: String,
-    size_bytes: u64,
-    (start_us, at_us): (i64, i64),
+    window: (i64, i64),
     projection: Option<Arc<[String]>>,
     equals: Arc<[(String, String)]>,
-) -> Result<Vec<RecordBatch>> {
-    // 时间窗口下推：边界文件只解码与窗口相交的 row group 与页（裁剪的窗口左闭右开，样本窗口含
-    // 右端）；QueryFile 里的权威 size 避免每文件再做一次 HEAD。
-    let equals = equals
-        .iter()
-        .map(|(column, value)| (column.as_str(), value.as_str()))
-        .collect::<Vec<_>>();
-
-    let mut options = ReadOptions::new()
-        .with_time_range(start_us, at_us.saturating_add(1))
-        .with_known_size(size_bytes)
-        .with_equals(&equals);
-
-    let columns = projection
-        .as_deref()
-        .map(|columns| columns.iter().map(String::as_str).collect::<Vec<_>>());
-
-    if let Some(columns) = columns.as_deref() {
-        options = options.with_columns(columns);
-    }
-
-    reader.read_from_store(store, &object_key, options).await
 }
 
-/// Folds batches into the series and charges the samples they added to the query's lease.
-async fn fold(
-    builder: &mut SeriesBuilder<'_>,
+impl FileRead {
+    /// Reads each file whole, several at once, and folds them in file order; `count` is told the
+    /// rows of each file before it is folded. False when a series can no longer be folded.
+    async fn whole_files<S: SeriesSink>(
+        &self,
+        files: Vec<(String, u64, i64)>,
+        builder: &mut SeriesBuilder<'_, S>,
+        lease: Option<&budget::Lease>,
+        mut count: impl FnMut(u64) -> Result<()>,
+    ) -> Result<bool> {
+        // Each read runs as its own task, so it finishes and hands its storage permit back
+        // while this query waits for its sample budget: a read held paused inside the stream
+        // kept its permit, and eight such reads held every permit of the store.
+        let reads = files.into_iter().map(|(object_key, size_bytes, _)| {
+            let open = self.read(object_key, size_bytes);
+
+            let read = async move {
+                let mut stream = open.await?;
+                let mut batches = Vec::new();
+
+                while let Some(batch) = stream.next().await {
+                    batches.push(batch?);
+                }
+
+                Ok::<_, Error>(batches)
+            };
+
+            let task = AbortOnDropHandle::new(tokio::spawn(read.in_current_span()));
+            async move { joined(task.await)? }
+        });
+
+        // 按文件的顺序收齐：同一 series 同一时刻的重复样本仍以后面的文件为准。
+        let mut read = stream::iter(reads).buffered(CONCURRENT_FILE_READS);
+
+        while let Some(file_batches) = read.try_next().await? {
+            count(
+                file_batches
+                    .iter()
+                    .map(|batch| batch.num_rows() as u64)
+                    .sum(),
+            )?;
+
+            // Each file is folded into series as soon as it is read and its batches dropped:
+            // holding every batch of the window as well as the series doubled the peak.
+            if !fold(builder, lease, &file_batches).await? {
+                return Ok(false);
+            }
+        }
+
+        Ok(true)
+    }
+
+    /// Reads the files a few batches at a time, several files ahead, and folds them batch by batch
+    /// in the order of their first times: a fold keeps a few numbers per series, so what a read
+    /// holds decides its memory, and a whole file decoded is a large share of a day of one metric.
+    /// Each file is read knowing the first time of the next one, `after_files` past the last.
+    async fn streamed_files<S: SeriesSink>(
+        &self,
+        files: Vec<(String, u64, i64)>,
+        after_files: i64,
+        builder: &mut SeriesBuilder<'_, S>,
+        lease: Option<&budget::Lease>,
+    ) -> Result<bool> {
+        let bounds = files
+            .iter()
+            .skip(1)
+            .map(|(_, _, first)| *first)
+            .chain([after_files])
+            .collect::<Vec<_>>();
+
+        let mut files = files.into_iter();
+        let mut ahead = VecDeque::with_capacity(CONCURRENT_FILE_READS);
+
+        for bound in bounds {
+            while ahead.len() < CONCURRENT_FILE_READS
+                && let Some((object_key, size_bytes, _)) = files.next()
+            {
+                ahead.push_back(self.stream(object_key, size_bytes));
+            }
+
+            let Some((task, mut batches)) = ahead.pop_front() else {
+                break;
+            };
+
+            builder.read_until(bound);
+
+            let mut held = 0;
+
+            while let Some(batch) = batches.recv().await {
+                let added = builder.push(&batch?)?;
+                held += added;
+
+                if let Some(lease) = lease {
+                    lease.charge(added).await?;
+                }
+            }
+
+            joined(task.await)??;
+
+            let Some(released) = builder.seal(bound) else {
+                return Ok(false);
+            };
+
+            tracing::debug!(bound, held, released, "promql fold read a file");
+
+            if let Some(lease) = lease {
+                lease.release(released);
+            }
+        }
+
+        Ok(true)
+    }
+
+    /// Opens one file as a stream of its batches.
+    fn read(
+        &self,
+        object_key: String,
+        size_bytes: u64,
+    ) -> impl Future<Output = Result<BoxStream<'static, Result<RecordBatch>>>> + Send + 'static
+    {
+        let (reader, store) = (self.reader.clone(), self.store.clone());
+        let (start_us, at_us) = self.window;
+        let (projection, equals) = (self.projection.clone(), self.equals.clone());
+
+        async move {
+            // 时间窗口下推：边界文件只解码与窗口相交的 row group 与页（裁剪的窗口左闭右开，样本窗口含
+            // 右端）；QueryFile 里的权威 size 避免每文件再做一次 HEAD。
+            let equals = equals
+                .iter()
+                .map(|(column, value)| (column.as_str(), value.as_str()))
+                .collect::<Vec<_>>();
+
+            let mut options = ReadOptions::new()
+                .with_time_range(start_us, at_us.saturating_add(1))
+                .with_known_size(size_bytes)
+                .with_equals(&equals);
+
+            let columns = projection
+                .as_deref()
+                .map(|columns| columns.iter().map(String::as_str).collect::<Vec<_>>());
+
+            if let Some(columns) = columns.as_deref() {
+                options = options.with_columns(columns);
+            }
+
+            reader.stream_from_store(store, &object_key, options).await
+        }
+    }
+
+    /// Reads one file in a task of its own that passes its batches on, a few at a time.
+    fn stream(
+        &self,
+        object_key: String,
+        size_bytes: u64,
+    ) -> (
+        AbortOnDropHandle<Result<()>>,
+        mpsc::Receiver<Result<RecordBatch>>,
+    ) {
+        let (sender, receiver) = mpsc::channel(STREAMED_BATCHES);
+        let open = self.read(object_key, size_bytes);
+
+        let read = async move {
+            let mut stream = open.await?;
+
+            while let Some(batch) = stream.next().await {
+                // The scan stopped reading: it failed or gave up the fold.
+                if sender.send(batch).await.is_err() {
+                    break;
+                }
+            }
+
+            Ok(())
+        };
+
+        let task = AbortOnDropHandle::new(tokio::spawn(read.in_current_span()));
+        (task, receiver)
+    }
+}
+
+/// The earliest sample time in `batches`.
+fn earliest_time(batches: &[RecordBatch]) -> Option<i64> {
+    batches
+        .iter()
+        .filter_map(|batch| {
+            batch
+                .column_by_name("_timestamp")?
+                .as_any()
+                .downcast_ref::<TimestampMicrosecondArray>()
+                .and_then(arrow::compute::min)
+        })
+        .min()
+}
+
+/// The result of a read task: a panic goes on, as if the read had run here.
+fn joined<T>(result: std::result::Result<T, tokio::task::JoinError>) -> Result<T> {
+    match result {
+        Ok(value) => Ok(value),
+        Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+        Err(error) => Err(Error::internal(format!("sample file read: {error}"))),
+    }
+}
+
+/// Folds the batches of one file, or the buffered batches, into the series and charges what they
+/// added to the query's lease. False when a series can no longer be folded.
+async fn fold<S: SeriesSink>(
+    builder: &mut SeriesBuilder<'_, S>,
     lease: Option<&budget::Lease>,
     batches: &[RecordBatch],
-) -> Result<()> {
+) -> Result<bool> {
     let mut added = 0;
 
     for batch in batches {
@@ -218,7 +408,15 @@ async fn fold(
         lease.charge(added).await?;
     }
 
-    Ok(())
+    let Some(released) = builder.seal(i64::MAX) else {
+        return Ok(false);
+    };
+
+    if let Some(lease) = lease {
+        lease.release(released);
+    }
+
+    Ok(true)
 }
 
 #[cfg(test)]

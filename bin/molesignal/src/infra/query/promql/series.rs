@@ -28,18 +28,112 @@ pub(super) fn batches_to_series(
     end_us: i64,
     max_samples: usize,
 ) -> Result<Vec<Series>> {
-    let mut builder = SeriesBuilder::new(matchers, filter, start_us, end_us, max_samples);
+    let mut builder = SeriesBuilder::<Series>::new(matchers, filter, start_us, end_us, max_samples);
 
     for batch in batches {
         builder.push(batch)?;
     }
 
-    Ok(builder.finish())
+    Ok(into_series(builder.finish()))
+}
+
+/// What a scan keeps of one series' samples: the samples themselves ([`Series`]), or what a
+/// function needs of them, folded as they are read.
+pub(super) trait SeriesSink: Default {
+    /// Whether the samples are kept, so that `[querier].max_scan_rows` bounds the rows read.
+    const MATERIALIZES: bool;
+
+    /// The samples' worth of memory a new series holds before its first sample, charged to the
+    /// query's budget.
+    const SERIES_COST: usize;
+
+    /// Takes the next sample read for the series, in the order the scan reads them, and returns
+    /// how many samples' worth of memory it added. `bound` is at or before every sample the scan
+    /// has still to read after this file.
+    fn push(&mut self, sample: (i64, f64), metadata: MetricSampleMetadata, bound: i64) -> usize;
+
+    /// Closes what one file, or the buffered batches, gave the series; `bound` is as for `push`.
+    /// Returns how many samples' worth of memory it gave back, or `None` when the series can no
+    /// longer be folded: a sample came before what was folded.
+    fn seal(&mut self, _bound: i64) -> Option<usize> {
+        Some(0)
+    }
+
+    /// Called once the scan has read everything.
+    fn finish(&mut self) {}
+}
+
+impl SeriesSink for Series {
+    const MATERIALIZES: bool = true;
+    const SERIES_COST: usize = 0;
+
+    fn push(&mut self, sample: (i64, f64), metadata: MetricSampleMetadata, _bound: i64) -> usize {
+        self.push_sample(sample, metadata);
+        1
+    }
+
+    /// Sorts the samples by time, keeping the value read last for a repeated timestamp.
+    fn finish(&mut self) {
+        if !self.sample_metadata.is_empty() {
+            debug_assert_eq!(self.samples.len(), self.sample_metadata.len());
+
+            let mut combined = self
+                .samples
+                .drain(..)
+                .zip(self.sample_metadata.drain(..))
+                .collect::<Vec<_>>();
+
+            combined.sort_by_key(|(sample, _)| sample.0);
+            let mut deduplicated: Vec<((i64, f64), MetricSampleMetadata)> =
+                Vec::with_capacity(combined.len());
+
+            for point in combined {
+                if let Some(last) = deduplicated.last_mut()
+                    && last.0.0 == point.0.0
+                {
+                    *last = point;
+                    continue;
+                }
+
+                deduplicated.push(point);
+            }
+
+            (self.samples, self.sample_metadata) = deduplicated.into_iter().unzip();
+            return;
+        }
+
+        self.samples.sort_by_key(|&(t, _)| t);
+        // Multiple batches can contain the same series/timestamp (for example
+        // retrying an intake). Keep the most recently materialized value so a
+        // duplicate point cannot create a zero-duration or artificial reset.
+        let mut deduplicated: Vec<(i64, f64)> = Vec::with_capacity(self.samples.len());
+
+        for sample in self.samples.drain(..) {
+            if let Some(last) = deduplicated.last_mut()
+                && last.0 == sample.0
+            {
+                *last = sample;
+                continue;
+            }
+
+            deduplicated.push(sample);
+        }
+
+        self.samples = deduplicated;
+    }
+}
+
+/// The series a materializing scan finished, with their labels.
+pub(super) fn into_series(scanned: Vec<(LabelSet, Series)>) -> Vec<Series> {
+    scanned
+        .into_iter()
+        .map(|(labels, series)| Series { labels, ..series })
+        .collect()
 }
 
 /// Groups a selector's samples into series one batch at a time, so that a scan can drop each
 /// batch once it is folded in instead of holding every batch it read until the end.
-pub(super) struct SeriesBuilder<'a> {
+pub(super) struct SeriesBuilder<'a, S> {
     matchers: &'a Matchers,
     filter: &'a MetricFilter,
     start_us: i64,
@@ -48,12 +142,18 @@ pub(super) struct SeriesBuilder<'a> {
     // 固定指标名的选择器每行指标名都一样，series key 里不必再放它。
     key_has_name: bool,
     by_key: HashMap<String, usize>,
-    series: Vec<Series>,
+    series: Vec<(LabelSet, S)>,
     total: usize,
     key_buf: String,
+    // The series of the row before: a file keeps each series' rows together, so most rows find
+    // their series here without hashing the key.
+    last_key: String,
+    last_index: Option<usize>,
+    // At or before every sample still to be read after the current file (see `read_until`).
+    bound: i64,
 }
 
-impl<'a> SeriesBuilder<'a> {
+impl<'a, S: SeriesSink> SeriesBuilder<'a, S> {
     pub(super) fn new(
         matchers: &'a Matchers,
         filter: &'a MetricFilter,
@@ -72,18 +172,29 @@ impl<'a> SeriesBuilder<'a> {
             series: Vec::new(),
             total: 0,
             key_buf: String::new(),
+            last_key: String::new(),
+            last_index: None,
+            bound: i64::MAX,
         }
     }
 
-    /// Folds one batch into the series and returns how many samples it added.
+    /// Says that every sample read after the current file comes at or after `bound`: the first
+    /// time of the next file, `i64::MAX` when there is none, and `i64::MIN` for batches whose rows
+    /// may come in any order.
+    pub(super) fn read_until(&mut self, bound: i64) {
+        self.bound = bound;
+    }
+
+    /// Folds one batch into the series and returns how many samples' worth of memory it added.
     pub(super) fn push(&mut self, b: &RecordBatch) -> Result<usize> {
-        let (matchers, filter, start_us, end_us, max_samples, key_has_name) = (
+        let (matchers, filter, start_us, end_us, max_samples, key_has_name, bound) = (
             self.matchers,
             self.filter,
             self.start_us,
             self.end_us,
             self.max_samples,
             self.key_has_name,
+            self.bound,
         );
 
         let Self {
@@ -91,6 +202,8 @@ impl<'a> SeriesBuilder<'a> {
             series,
             total,
             key_buf,
+            last_key,
+            last_index,
             ..
         } = self;
 
@@ -189,41 +302,37 @@ impl<'a> SeriesBuilder<'a> {
                 key_buf.push('\u{2}');
             }
 
-            let idx = match by_key.get(key_buf.as_str()) {
-                Some(&i) => i,
-                None => {
-                    let mut labels = LabelSet::new();
+            let idx = match *last_index {
+                Some(i) if *last_key == *key_buf => i,
+                _ => {
+                    let idx = match by_key.get(key_buf.as_str()) {
+                        Some(&i) => i,
+                        None => {
+                            let mut labels = LabelSet::new();
 
-                    labels.insert(
-                        METRIC_NAME_LABEL.into(),
-                        metric_name_arr.value(row).to_string(),
-                    );
+                            labels.insert(
+                                METRIC_NAME_LABEL.into(),
+                                metric_name_arr.value(row).to_string(),
+                            );
 
-                    for (name, arr) in &label_cols {
-                        if !arr.is_null(row) {
-                            labels.insert((*name).to_string(), arr.value(row).to_string());
+                            for (name, arr) in &label_cols {
+                                if !arr.is_null(row) {
+                                    labels.insert((*name).to_string(), arr.value(row).to_string());
+                                }
+                            }
+
+                            series.push((labels, S::default()));
+                            *total += S::SERIES_COST;
+                            by_key.insert(key_buf.clone(), series.len() - 1);
+                            series.len() - 1
                         }
-                    }
+                    };
 
-                    series.push(Series {
-                        labels,
-                        samples: Vec::new(),
-                        sample_metadata: Vec::new(),
-                    });
-
-                    by_key.insert(key_buf.clone(), series.len() - 1);
-                    series.len() - 1
+                    last_key.clone_from(key_buf);
+                    *last_index = Some(idx);
+                    idx
                 }
             };
-
-            *total += 1;
-
-            if *total > max_samples {
-                return Err(Error::invalid(format!(
-                    "promql selector matched more than {max_samples} samples; \
-                     narrow the time window or add label matchers"
-                )));
-            }
 
             let temporality = temporality_arr
                 .filter(|array| !array.is_null(row))
@@ -238,69 +347,40 @@ impl<'a> SeriesBuilder<'a> {
                 .filter(|array| !array.is_null(row))
                 .map(|array| array.value(row) / 1_000);
 
-            series[idx].push_sample(
+            *total += series[idx].1.push(
                 (ts, val_arr.value(row)),
                 MetricSampleMetadata::new(temporality, monotonic, start_time_us),
+                bound,
             );
+
+            if *total > max_samples {
+                return Err(Error::invalid(format!(
+                    "promql selector matched more than {max_samples} samples; \
+                     narrow the time window or add label matchers"
+                )));
+            }
         }
 
         Ok(*total - before)
     }
 
-    /// Sorts each series by time, keeping the value read last for a repeated timestamp, and the
-    /// series by their labels.
-    pub(super) fn finish(mut self) -> Vec<Series> {
-        for s in &mut self.series {
-            if !s.sample_metadata.is_empty() {
-                debug_assert_eq!(s.samples.len(), s.sample_metadata.len());
+    /// Closes what one file, or the buffered batches, gave every series; every sample still to be
+    /// read comes at or after `bound`. Returns how many samples' worth of memory they gave back, or
+    /// `None` when a series can no longer be folded.
+    pub(super) fn seal(&mut self, bound: i64) -> Option<usize> {
+        self.series
+            .iter_mut()
+            .try_fold(0, |released, (_, sink)| Some(released + sink.seal(bound)?))
+    }
 
-                let mut combined = s
-                    .samples
-                    .drain(..)
-                    .zip(s.sample_metadata.drain(..))
-                    .collect::<Vec<_>>();
-
-                combined.sort_by_key(|(sample, _)| sample.0);
-                let mut deduplicated: Vec<((i64, f64), MetricSampleMetadata)> =
-                    Vec::with_capacity(combined.len());
-
-                for point in combined {
-                    if let Some(last) = deduplicated.last_mut()
-                        && last.0.0 == point.0.0
-                    {
-                        *last = point;
-                        continue;
-                    }
-
-                    deduplicated.push(point);
-                }
-
-                (s.samples, s.sample_metadata) = deduplicated.into_iter().unzip();
-                continue;
-            }
-
-            s.samples.sort_by_key(|&(t, _)| t);
-            // Multiple batches can contain the same series/timestamp (for example
-            // retrying an intake). Keep the most recently materialized value so a
-            // duplicate point cannot create a zero-duration or artificial reset.
-            let mut deduplicated: Vec<(i64, f64)> = Vec::with_capacity(s.samples.len());
-
-            for sample in s.samples.drain(..) {
-                if let Some(last) = deduplicated.last_mut()
-                    && last.0 == sample.0
-                {
-                    *last = sample;
-                    continue;
-                }
-
-                deduplicated.push(sample);
-            }
-
-            s.samples = deduplicated;
+    /// The series by their labels, each finished.
+    pub(super) fn finish(mut self) -> Vec<(LabelSet, S)> {
+        for (_, sink) in &mut self.series {
+            sink.finish();
         }
 
         // 稳定排序：series 间按 label 字典序
-        self.series.sort_by(|a, b| a.labels.cmp(&b.labels));
+        self.series.sort_by(|a, b| a.0.cmp(&b.0));
         self.series
     }
 }

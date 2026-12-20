@@ -156,6 +156,25 @@ impl Lease {
 
         Ok(())
     }
+
+    /// Gives back `samples` samples the query no longer holds, such as those a fold has folded.
+    pub(super) fn release(&self, samples: usize) {
+        if samples == 0 {
+            return;
+        }
+
+        let mut held = self.held.lock().expect("lease lock");
+        held.bytes = held.bytes.saturating_sub(samples as u64 * SAMPLE_BYTES);
+
+        let wanted = u32::try_from(held.bytes.div_ceil(PERMIT_BYTES)).unwrap_or(u32::MAX);
+        let surplus = held.count().saturating_sub(wanted);
+
+        if let Some(permits) = held.permits.as_mut()
+            && surplus > 0
+        {
+            drop(permits.split(surplus as usize));
+        }
+    }
 }
 
 tokio::task_local! {
