@@ -16,7 +16,7 @@ use kernel::{Error, Result, ids::Id, time::TimeRange};
 
 use super::{
     artifact::{Artifact, StoredObject},
-    dataset::{PhysicalDataset, PhysicalDatasetSpec},
+    dataset::{DatasetState, PhysicalDataset, PhysicalDatasetSpec},
     ids::{
         ArtifactId, ObjectChecksum, ObjectKey, PhysicalDatasetId, SegmentId, WalSequence,
         WriterEpoch, WriterNodeId,
@@ -68,6 +68,13 @@ pub struct DatasetSelection {
     pub time_range: TimeRange,
     /// 限定水平分片；None = 全部。
     pub partition_shard: Option<u16>,
+}
+
+/// The active datasets a stream was last seen to have.
+#[derive(Debug, Clone)]
+pub struct StreamDatasets {
+    pub stream_id: Id,
+    pub active: Vec<PhysicalDatasetId>,
 }
 
 /// 某 (writer node, epoch) 已提交进 Catalog 的最高 WAL 序号。
@@ -332,6 +339,34 @@ pub trait FileCatalog: Send + Sync {
         scope: &OrganizationScope,
         selection: DatasetSelection,
     ) -> Result<CatalogSnapshot>;
+
+    /// [`Self::snapshot`] of `selection`, provided the active datasets of `streams` are still
+    /// those: a caller that remembers them need not list them first. `None` when one was added or
+    /// is gone.
+    async fn snapshot_if_current(
+        &self,
+        scope: &OrganizationScope,
+        selection: DatasetSelection,
+        streams: &[StreamDatasets],
+    ) -> Result<Option<CatalogSnapshot>> {
+        for stream in streams {
+            let active = self
+                .list_datasets(scope, &stream.stream_id)
+                .await?
+                .into_iter()
+                .filter(|dataset| dataset.state == DatasetState::Active)
+                .map(|dataset| dataset.id)
+                .collect::<Vec<_>>();
+
+            if active.len() != stream.active.len()
+                || !active.iter().all(|id| stream.active.contains(id))
+            {
+                return Ok(None);
+            }
+        }
+
+        self.snapshot(scope, selection).await.map(Some)
+    }
 
     async fn commit_flush(
         &self,

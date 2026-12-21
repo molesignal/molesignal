@@ -15,7 +15,7 @@ use domain::storage::{
     DatasetSelection, DatasetTransformResult, FileCatalog, FlushCommitResult, GcQueueEntry,
     IndexRebuildTask, ObjectKey, OrganizationScope, PhysicalDataset, PhysicalDatasetId,
     PhysicalDatasetSpec, PublishDatasetTransform, PublishPartitionManifest, ReplaceSegmentIndexes,
-    ReplaceSegments, TombstoneSegments, UpdateArtifact, WalCheckpointView,
+    ReplaceSegments, StreamDatasets, TombstoneSegments, UpdateArtifact, WalCheckpointView,
 };
 use kernel::{Result, ids::Id};
 use sqlx::PgPool;
@@ -85,6 +85,15 @@ impl FileCatalog for PgFileCatalog {
         selection: DatasetSelection,
     ) -> Result<CatalogSnapshot> {
         snapshot::snapshot(&self.pool, &self.known, scope, selection).await
+    }
+
+    async fn snapshot_if_current(
+        &self,
+        scope: &OrganizationScope,
+        selection: DatasetSelection,
+        streams: &[StreamDatasets],
+    ) -> Result<Option<CatalogSnapshot>> {
+        snapshot::snapshot_if_current(&self.pool, &self.known, scope, selection, streams).await
     }
 
     async fn commit_flush(

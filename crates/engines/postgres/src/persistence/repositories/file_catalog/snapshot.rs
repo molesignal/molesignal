@@ -8,12 +8,16 @@
 //! 不再触碰活动 Catalog 状态。Files read once are kept and answered from again while their dataset
 //! stays at the same version, see [`known`].
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{BTreeSet, HashMap},
+    sync::Arc,
+};
 
 use domain::storage::{
-    Artifact, CatalogSnapshot, DataSegment, DatasetSelection, DatasetSnapshot, ObjectChecksum,
-    ObjectKey, OrganizationScope, Partition, PartitionManifestPointer, PhysicalDatasetId,
-    StoredObject, WalCheckpointView, WalSequence, WriterEpoch, WriterNodeId,
+    Artifact, CatalogSnapshot, DataSegment, DatasetSelection, DatasetSnapshot, DatasetState,
+    ObjectChecksum, ObjectKey, OrganizationScope, Partition, PartitionManifestPointer,
+    PhysicalDatasetId, StoredObject, StreamDatasets, WalCheckpointView, WalSequence, WriterEpoch,
+    WriterNodeId,
 };
 use kernel::{
     Error, Result,
@@ -59,8 +63,24 @@ pub(super) async fn snapshot(
     scope: &OrganizationScope,
     selection: DatasetSelection,
 ) -> Result<CatalogSnapshot> {
+    let missing = || Error::not_found("a selected physical dataset");
+
+    snapshot_if_current(pool, known, scope, selection, &[])
+        .await?
+        .ok_or_else(missing)
+}
+
+/// The same, provided the active datasets of `streams` are the ones named: the statement that reads
+/// the versions reads them too. `None` when they are not, or when a selected dataset is gone.
+pub(super) async fn snapshot_if_current(
+    pool: &PgPool,
+    known: &KnownDatasets,
+    scope: &OrganizationScope,
+    selection: DatasetSelection,
+    streams: &[StreamDatasets],
+) -> Result<Option<CatalogSnapshot>> {
     if selection.dataset_ids.is_empty() {
-        return Ok(CatalogSnapshot::default());
+        return Ok(Some(CatalogSnapshot::default()));
     }
 
     let ids: Vec<String> = selection
@@ -73,13 +93,17 @@ pub(super) async fn snapshot(
     if selection.partition_shard.is_none() {
         let heads = {
             let mut conn = pool.acquire().await.map_err(sqlx_err)?;
-            read_heads(&mut conn, scope, &ids).await?
+            read_heads(&mut conn, scope, &ids, streams).await?
+        };
+
+        let Some(heads) = heads else {
+            return Ok(None);
         };
 
         if let Some(found) = known.find(scope, &ids, &heads, selection.time_range) {
-            return Ok(assemble(&ids, heads, |id| {
+            return Ok(Some(assemble(&ids, heads, |id| {
                 found[id].select(selection.time_range)
-            }));
+            })));
         }
     }
 
@@ -90,16 +114,18 @@ pub(super) async fn snapshot(
         .await
         .map_err(sqlx_err)?;
 
-    let heads = read_heads(&mut tx, scope, &ids).await?;
+    let Some(heads) = read_heads(&mut tx, scope, &ids, streams).await? else {
+        return Ok(None);
+    };
 
     if selection.partition_shard.is_some() {
         let range = Some(selection.time_range);
         let mut files = read_files(&mut tx, scope, &ids, range, selection.partition_shard).await?;
         tx.commit().await.map_err(sqlx_err)?;
 
-        return Ok(assemble(&ids, heads, |id| {
+        return Ok(Some(assemble(&ids, heads, |id| {
             files.remove(id).unwrap_or_default()
-        }));
+        })));
     }
 
     // Another range of the same version is asked for: the dataset is quiet, so all of its files are
@@ -125,9 +151,9 @@ pub(super) async fn snapshot(
         })
         .collect::<HashMap<_, _>>();
 
-    Ok(assemble(&ids, heads, |id| {
+    Ok(Some(assemble(&ids, heads, |id| {
         read[id].select(selection.time_range)
-    }))
+    })))
 }
 
 fn assemble(
@@ -157,29 +183,49 @@ fn assemble(
     CatalogSnapshot { datasets }
 }
 
-/// Every dataset's version and checkpoints, as of one statement. A dataset that is gone is an
-/// error.
+/// Every dataset's version and checkpoints, as of one statement. `None` when a dataset is gone, or
+/// when the active datasets of `streams` are not the ones named.
 async fn read_heads(
     conn: &mut PgConnection,
     scope: &OrganizationScope,
     ids: &[String],
-) -> Result<HashMap<String, Head>> {
+    streams: &[StreamDatasets],
+) -> Result<Option<HashMap<String, Head>>> {
+    let stream_ids = streams
+        .iter()
+        .map(|stream| stream.stream_id.as_str().to_owned())
+        .collect::<Vec<_>>();
+
     let rows = sqlx::query(
-        "SELECT d.id, d.catalog_version, c.writer_node_id, c.writer_epoch, c.committed_sequence \
+        "SELECT d.id, d.state, d.logical_stream_id, d.catalog_version, \
+                c.writer_node_id, c.writer_epoch, c.committed_sequence \
          FROM physical_datasets d \
          LEFT JOIN wal_checkpoints c ON c.org_id = d.org_id AND c.dataset_id = d.id \
-         WHERE d.org_id = $1 AND d.id = ANY($2)",
+         WHERE d.org_id = $1 AND (d.id = ANY($2) OR d.logical_stream_id = ANY($3))",
     )
     .bind(scope.organization_id.as_str())
     .bind(ids)
+    .bind(&stream_ids)
     .fetch_all(conn)
     .await
     .map_err(sqlx_err)?;
 
     let mut heads: HashMap<String, Head> = HashMap::with_capacity(ids.len());
+    let mut active: BTreeSet<(String, String)> = BTreeSet::new();
 
     for row in &rows {
         let id: String = row.try_get("id").map_err(sqlx_err)?;
+        let stream_id: String = row.try_get("logical_stream_id").map_err(sqlx_err)?;
+        let state: String = row.try_get("state").map_err(sqlx_err)?;
+
+        if state.parse::<DatasetState>()? == DatasetState::Active && stream_ids.contains(&stream_id)
+        {
+            active.insert((stream_id, id.clone()));
+        }
+
+        if !ids.contains(&id) {
+            continue;
+        }
 
         let version = to_u64(
             row.try_get::<i64, _>("catalog_version").map_err(sqlx_err)?,
@@ -213,10 +259,18 @@ async fn read_heads(
         });
     }
 
-    match ids.iter().find(|id| !heads.contains_key(*id)) {
-        Some(missing) => Err(Error::not_found(format!("physical dataset {missing}"))),
-        None => Ok(heads),
-    }
+    let named = streams
+        .iter()
+        .flat_map(|stream| {
+            stream
+                .active
+                .iter()
+                .map(|id| (stream.stream_id.as_str().to_owned(), id.as_str().to_owned()))
+        })
+        .collect::<BTreeSet<_>>();
+
+    let current = active == named && ids.iter().all(|id| heads.contains_key(id));
+    Ok(current.then_some(heads))
 }
 
 /// How many active segments the datasets hold together, counted no further than past

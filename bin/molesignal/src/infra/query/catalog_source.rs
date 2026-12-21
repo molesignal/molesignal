@@ -3,24 +3,21 @@
 
 //! Query snapshot bridge from logical streams to FileCatalog segments plus local buffers.
 
-use std::{
-    collections::{HashMap, HashSet},
-    ops::Range,
-    sync::Arc,
-};
+use std::{collections::HashMap, ops::Range, sync::Arc};
 
 use arrow::{array::RecordBatch, datatypes::SchemaRef};
 use async_trait::async_trait;
 use bytes::Bytes;
 use domain::{
     storage::{
-        ArtifactRole, ArtifactState, CatalogSnapshot, DatasetSelection, DatasetState,
-        DatasetTypeId, FileCatalog, OrganizationScope, PhysicalDataset, PhysicalDatasetId,
-        QueryFile, QueryFileSource, primary_dataset_type, type_id,
+        ArtifactRole, ArtifactState, CatalogSnapshot, DatasetTypeId, FileCatalog,
+        OrganizationScope, PhysicalDataset, PhysicalDatasetId, QueryFile, QueryFileSource,
+        primary_dataset_type, type_id,
     },
     stream::{StreamDefinition, StreamRepository, StreamType},
 };
 use kernel::{Error, Result, ids::Id, time::TimeRange};
+use moka::sync::Cache;
 use object_store::path::Path;
 
 use crate::infra::{
@@ -35,6 +32,7 @@ use crate::infra::{
 };
 
 mod artifact_keys;
+mod reading;
 mod segment_sizes;
 
 use artifact_keys::{
@@ -115,7 +113,13 @@ pub struct CatalogQuerySource {
     streams: Arc<dyn StreamRepository>,
     object_reader: Arc<ObjectReader>,
     manifests: Arc<PartitionManifestReader>,
+    /// The datasets each stream was last seen to have, by stream id. They hardly ever change, and
+    /// a snapshot made with them says whether they did.
+    datasets: Cache<String, Arc<Vec<PhysicalDataset>>>,
 }
+
+/// Streams whose datasets are remembered.
+const REMEMBERED_STREAMS: u64 = 10_000;
 
 impl CatalogQuerySource {
     /// The filters stored at `key`, beside a sealed partition's manifest or as a segment's filter
@@ -156,6 +160,7 @@ impl CatalogQuerySource {
             streams,
             object_reader,
             manifests,
+            datasets: Cache::new(REMEMBERED_STREAMS),
         }
     }
 
@@ -240,53 +245,21 @@ impl CatalogQuerySource {
         }
 
         let scope = OrganizationScope::new(first.stream.org_id.clone());
-        let mut selected_by_stream = Vec::with_capacity(selections.len());
 
-        for selection in selections {
-            if selection.dataset_types.is_empty() {
-                selected_by_stream.push(Vec::new());
-                continue;
+        // The datasets seen last time come first. When they changed since, they are listed anew.
+        let read = match self
+            .read_catalog(&scope, selections, time_range, true)
+            .await?
+        {
+            Some(read) => Some(read),
+            None => {
+                self.read_catalog(&scope, selections, time_range, false)
+                    .await?
             }
+        };
 
-            let available = self
-                .catalog
-                .list_datasets(&scope, &selection.stream.id)
-                .await?;
-
-            selected_by_stream.push(select_datasets(&selection.dataset_types, available));
-        }
-
-        let dataset_count: usize = selected_by_stream.iter().map(Vec::len).sum();
-        let mut buffer_snapshots = HashMap::with_capacity(dataset_count);
-        let mut dataset_ids = Vec::with_capacity(dataset_count);
-        let mut seen_dataset_ids = HashSet::with_capacity(dataset_count);
-
-        for selected in &selected_by_stream {
-            for (_, dataset) in selected {
-                if seen_dataset_ids.insert(dataset.id.clone()) {
-                    buffer_snapshots.insert(
-                        dataset.id.clone(),
-                        self.buffers.snapshot_dataset(&dataset.id).await?,
-                    );
-
-                    dataset_ids.push(dataset.id.clone());
-                }
-            }
-        }
-
-        let catalog = if dataset_ids.is_empty() {
-            CatalogSnapshot::default()
-        } else {
-            self.catalog
-                .snapshot(
-                    &scope,
-                    DatasetSelection {
-                        dataset_ids,
-                        time_range,
-                        partition_shard: None,
-                    },
-                )
-                .await?
+        let Some((selected_by_stream, buffer_snapshots, catalog)) = read else {
+            return Err(Error::not_found("a dataset of the queried stream"));
         };
 
         let mut manifest_segments = HashMap::new();
@@ -341,24 +314,6 @@ impl CatalogQuerySource {
 
         Ok(output)
     }
-}
-
-fn select_datasets(
-    requested: &[DatasetTypeId],
-    available: Vec<PhysicalDataset>,
-) -> Vec<(DatasetTypeId, PhysicalDataset)> {
-    requested
-        .iter()
-        .filter_map(|dataset_type| {
-            available
-                .iter()
-                .find(|dataset| {
-                    dataset.dataset_type == *dataset_type && dataset.state == DatasetState::Active
-                })
-                .cloned()
-                .map(|dataset| (dataset_type.clone(), dataset))
-        })
-        .collect()
 }
 
 /// Segments of sealed partitions, with the object key of each one's Bloom filters.
@@ -746,6 +701,49 @@ mod tests {
                 .sum::<usize>(),
             1
         );
+    }
+
+    #[tokio::test]
+    async fn a_dataset_added_after_the_datasets_were_remembered_is_read() {
+        let stream = metric_stream();
+        let (catalog, resolver) = test_catalog_and_resolver();
+        let raw_type = primary_dataset_type(stream.stream_type).unwrap();
+        let rollup_type = DatasetTypeId::builtin(builtin::DATASET_METRIC_ROLLUP);
+        let types = [raw_type.clone(), rollup_type.clone()];
+        let objects = local_object_reader();
+
+        let source = CatalogQuerySource::new(
+            catalog.clone(),
+            Arc::new(BufferPool::new()),
+            Arc::new(OneStream(stream.clone())),
+            objects.clone(),
+            local_manifest_reader(objects),
+        );
+
+        let read = async || {
+            let range = TimeRange::new(TimestampMicros(0), TimestampMicros(100));
+
+            source
+                .snapshot_stream(&stream, &types, range)
+                .await
+                .unwrap()
+                .datasets
+                .into_iter()
+                .map(|dataset| dataset.dataset_type)
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(read().await, Vec::<DatasetTypeId>::new());
+
+        resolver.resolve(&stream, raw_type.clone()).await.unwrap();
+        assert_eq!(read().await, vec![raw_type.clone()]);
+        assert_eq!(read().await, vec![raw_type.clone()]);
+
+        resolver
+            .resolve(&stream, rollup_type.clone())
+            .await
+            .unwrap();
+        assert_eq!(read().await, vec![raw_type, rollup_type]);
     }
 
     #[tokio::test]

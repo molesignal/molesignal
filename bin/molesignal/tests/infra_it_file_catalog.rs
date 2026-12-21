@@ -21,9 +21,9 @@ use domain::{
         FileCatalog, FlushProvenance, ObjectChecksum, OrganizationScope, OrphanedStreams,
         Partition, PartitionManifestPointer, PhysicalDatasetId, PublishDatasetTransform,
         PublishPartitionManifest, ReplaceSegmentIndexes, ReplaceSegments, SegmentId, SegmentState,
-        SequenceRange, StoredObject, TombstoneSegments, UpdateArtifact, WalSequence, WalStreamRow,
-        WalWriterRegistry, WriterEpoch, WriterNodeId, builtin_registry, is_stale_writer_epoch,
-        type_id,
+        SequenceRange, StoredObject, StreamDatasets, TombstoneSegments, UpdateArtifact,
+        WalSequence, WalStreamRow, WalWriterRegistry, WriterEpoch, WriterNodeId, builtin_registry,
+        is_stale_writer_epoch, type_id,
     },
     stream::{Schema, StreamDefinition, StreamRepository, StreamType},
 };
@@ -674,6 +674,52 @@ async fn a_node_sees_what_others_commit_after_it_has_read_a_dataset() {
         .expect("tombstone");
 
     assert_eq!(ids(snapshot_segments(&h).await), vec![first.id, third.id]);
+}
+
+/// A snapshot made with remembered datasets is given only while they are the ones the stream has.
+#[tokio::test]
+async fn a_snapshot_is_refused_once_the_streams_datasets_changed() {
+    if skip_unless_enabled() {
+        eprintln!("skipped (set MS_RUN_IT=1 to enable)");
+        return;
+    }
+
+    let h = harness().await;
+
+    let answered = async |active: Vec<PhysicalDatasetId>| {
+        h.catalog
+            .snapshot_if_current(
+                &h.scope,
+                DatasetSelection {
+                    dataset_ids: vec![h.dataset_id.clone()],
+                    time_range: whole_day(),
+                    partition_shard: None,
+                },
+                &[StreamDatasets {
+                    stream_id: h.stream_id.clone(),
+                    active,
+                }],
+            )
+            .await
+            .expect("snapshot")
+            .is_some()
+    };
+
+    assert!(answered(vec![h.dataset_id.clone()]).await);
+    assert!(
+        !answered(Vec::new()).await,
+        "one the caller does not know of"
+    );
+
+    let gone = PhysicalDatasetId::from_string("gone".to_owned());
+    assert!(!answered(vec![h.dataset_id.clone(), gone]).await);
+
+    sqlx::query("UPDATE physical_datasets SET state = 'deleting' WHERE id = $1")
+        .bind(h.dataset_id.as_str())
+        .execute(&h.pool)
+        .await
+        .expect("start deleting the dataset");
+    assert!(!answered(vec![h.dataset_id.clone()]).await);
 }
 
 #[tokio::test]
