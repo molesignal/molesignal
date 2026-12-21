@@ -197,13 +197,9 @@ impl PromQLEngine {
         let mut watermark = i64::MIN;
 
         for source in sources {
-            let storage = self
-                .metric_files(&req.org_id, &source.stream, req.time_range)
-                .await?;
+            let file_watermark = source.files.iter().map(|m| m.time_range.end.0).max();
 
-            let file_watermark = storage.files.iter().map(|m| m.time_range.end.0).max();
-
-            let buffer_watermark = storage
+            let buffer_watermark = source
                 .buffered_batches
                 .iter()
                 .filter_map(|batch| {

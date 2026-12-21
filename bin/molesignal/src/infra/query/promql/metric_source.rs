@@ -24,6 +24,8 @@ use moka::future::Cache;
 
 use super::*;
 
+mod storage;
+
 /// How long a directory answer and a stream's settings are reused.
 const REUSE_FOR: Duration = Duration::from_secs(10);
 
@@ -85,6 +87,9 @@ pub(super) struct MetricSources {
     /// By organization and metric; no metric holds every metric of the organization.
     entries: Cache<(String, Option<String>), Arc<Vec<MetricDirectoryEntry>>>,
     settings: Cache<String, StreamSettings>,
+    /// The streams as they were last read, by id. What is read with one counts only once the
+    /// database says the stream is still the same.
+    seen: Cache<String, Arc<StreamDefinition>>,
 }
 
 impl MetricSources {
@@ -99,6 +104,7 @@ impl MetricSources {
                 .max_capacity(10_000)
                 .time_to_live(REUSE_FOR)
                 .build(),
+            seen: Cache::new(10_000),
         }
     }
 
@@ -125,22 +131,6 @@ impl MetricSources {
 
         Ok(entries)
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct ResolvedMetricSource {
-    /// Metrics stream to list the files of.
-    pub(super) stream: String,
-    /// Parquet sample scan projection: timestamp, value, labels, `metric_name` and the
-    /// temporality metadata the evaluator needs. `None` reads every column.
-    pub(super) sample_columns: Option<Vec<String>>,
-}
-
-pub(super) struct MetricStorageSnapshot {
-    pub(super) files: Vec<QueryFile>,
-    /// Segment id → object key of its series index.
-    pub(super) series_keys: HashMap<String, String>,
-    pub(super) buffered_batches: Vec<RecordBatch>,
 }
 
 fn sample_columns(stream: &StreamDefinition) -> Vec<String> {
@@ -207,72 +197,6 @@ fn push_filter(vs: &VectorSelector, out: &mut Vec<MetricFilter>) {
 }
 
 impl PromQLEngine {
-    /// 把 metrics 的 hot/raw 与已被 compactor 原子替换的 rollup 合并为
-    /// 一个逻辑数据集。两类 QueryFile 并行查询，避免给每个 PromQL
-    /// selector 串行增加两次 PG 往返。
-    pub(super) async fn metric_files(
-        &self,
-        org_id: &Id,
-        stream: &str,
-        time_range: TimeRange,
-    ) -> Result<MetricStorageSnapshot> {
-        let dataset_types = domain::storage::logical_query_dataset_types(StreamType::METRICS)?;
-
-        let (mut files, series_keys, buffered_batches) =
-            if let (Some(source), Some(streams)) = (&self.catalog_source, &self.streams) {
-                match streams.get(org_id, stream, StreamType::METRICS).await {
-                    Ok(definition) => {
-                        let snapshot = source
-                            .snapshot_stream(&definition, &dataset_types, time_range)
-                            .await?;
-
-                        (
-                            snapshot.files(),
-                            snapshot.series_keys(),
-                            snapshot.buffered_batches(),
-                        )
-                    }
-                    Err(Error::NotFound(_)) => (Vec::new(), HashMap::new(), Vec::new()),
-                    Err(error) => return Err(error),
-                }
-            } else {
-                let lookups = dataset_types.into_iter().map(|dataset_type| {
-                    self.files.find_dataset(
-                        org_id,
-                        stream,
-                        StreamType::METRICS,
-                        dataset_type,
-                        time_range,
-                    )
-                });
-
-                (
-                    try_join_all(lookups)
-                        .await?
-                        .into_iter()
-                        .flatten()
-                        .collect::<Vec<_>>(),
-                    HashMap::new(),
-                    Vec::new(),
-                )
-            };
-
-        files.sort_by(|left, right| {
-            left.time_range
-                .start
-                .cmp(&right.time_range.start)
-                .then_with(|| left.id.0.cmp(&right.id.0))
-        });
-
-        files.dedup_by(|left, right| left.id == right.id);
-
-        Ok(MetricStorageSnapshot {
-            files,
-            series_keys,
-            buffered_batches,
-        })
-    }
-
     /// The streams that may hold the filter's metrics in `window`, by name.
     async fn holding_streams(
         &self,
@@ -319,43 +243,6 @@ impl PromQLEngine {
             .await;
 
         Ok(settings)
-    }
-
-    /// The queryable streams that may hold the filter's metrics in `window`, by name.
-    pub(super) async fn metric_sources(
-        &self,
-        org_id: &Id,
-        filter: &MetricFilter,
-        window: TimeRange,
-    ) -> Result<Vec<ResolvedMetricSource>> {
-        let streams = self.holding_streams(org_id, filter, window).await?;
-        let mut sources = Vec::with_capacity(streams.len());
-
-        for (stream, stream_id) in streams {
-            let Some(repository) = &self.streams else {
-                sources.push(ResolvedMetricSource {
-                    stream,
-                    sample_columns: None,
-                });
-
-                continue;
-            };
-
-            if !self.stream_settings(&stream_id).await?.queryable {
-                continue;
-            }
-
-            match repository.get(org_id, &stream, StreamType::METRICS).await {
-                Ok(definition) => sources.push(ResolvedMetricSource {
-                    sample_columns: Some(sample_columns(&definition)),
-                    stream,
-                }),
-                Err(Error::NotFound(_)) => {}
-                Err(error) => return Err(error),
-            }
-        }
-
-        Ok(sources)
     }
 
     /// Checks the streams every selector of `expr` reads: a selector whose metrics sit only in
