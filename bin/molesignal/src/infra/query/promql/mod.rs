@@ -75,6 +75,7 @@ use crate::infra::{
     storage::{
         org_scoped_store::scoped_to_org,
         parquet::reader::{ParquetReader, ReadOptions},
+        series_index::SeriesIndexCache,
     },
 };
 
@@ -207,6 +208,8 @@ pub struct PromQLEngine {
     budget: Option<Arc<SampleBudget>>,
     /// Parsed Parquet footers, shared with the SQL engine; `None` reads each footer every time.
     metadata_cache: Option<ParquetMetadataCache>,
+    /// Decoded series indexes of the sample files read lately.
+    series_indexes: SeriesIndexCache,
 }
 
 impl PromQLEngine {
@@ -221,6 +224,7 @@ impl PromQLEngine {
             max_scan_rows: 0,
             budget: None,
             metadata_cache: None,
+            series_indexes: SeriesIndexCache::default(),
         }
     }
 

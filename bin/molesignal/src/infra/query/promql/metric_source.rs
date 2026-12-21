@@ -138,6 +138,8 @@ pub(super) struct ResolvedMetricSource {
 
 pub(super) struct MetricStorageSnapshot {
     pub(super) files: Vec<QueryFile>,
+    /// Segment id → object key of its series index.
+    pub(super) series_keys: HashMap<String, String>,
     pub(super) buffered_batches: Vec<RecordBatch>,
 }
 
@@ -216,7 +218,7 @@ impl PromQLEngine {
     ) -> Result<MetricStorageSnapshot> {
         let dataset_types = domain::storage::logical_query_dataset_types(StreamType::METRICS)?;
 
-        let (mut files, buffered_batches) =
+        let (mut files, series_keys, buffered_batches) =
             if let (Some(source), Some(streams)) = (&self.catalog_source, &self.streams) {
                 match streams.get(org_id, stream, StreamType::METRICS).await {
                     Ok(definition) => {
@@ -224,9 +226,13 @@ impl PromQLEngine {
                             .snapshot_stream(&definition, &dataset_types, time_range)
                             .await?;
 
-                        (snapshot.files(), snapshot.buffered_batches())
+                        (
+                            snapshot.files(),
+                            snapshot.series_keys(),
+                            snapshot.buffered_batches(),
+                        )
                     }
-                    Err(Error::NotFound(_)) => (Vec::new(), Vec::new()),
+                    Err(Error::NotFound(_)) => (Vec::new(), HashMap::new(), Vec::new()),
                     Err(error) => return Err(error),
                 }
             } else {
@@ -246,6 +252,7 @@ impl PromQLEngine {
                         .into_iter()
                         .flatten()
                         .collect::<Vec<_>>(),
+                    HashMap::new(),
                     Vec::new(),
                 )
             };
@@ -261,6 +268,7 @@ impl PromQLEngine {
 
         Ok(MetricStorageSnapshot {
             files,
+            series_keys,
             buffered_batches,
         })
     }

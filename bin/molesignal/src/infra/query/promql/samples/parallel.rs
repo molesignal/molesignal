@@ -1,68 +1,74 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! Files whose samples follow each other in time, folded in parallel. A compacted hour holds one
-//! hour and the next file starts after it, so each file is decoded and folded on its own, on the
-//! query execution threads, and the folds are joined in time order. Reading them one after
-//! another left all but one core idle, decoding and folding a day of a metric on one thread.
+//! Files, or pieces of them, read and folded several at a time on the query execution threads, and
+//! joined in file order. A scan that keeps its samples reads every file so. One that folds them
+//! can as long as the files follow each other in time: a compacted hour holds one hour and the
+//! next file starts after it.
 
 use domain::storage::QueryFile;
 
-use super::*;
+use super::{indexed::Piece, *};
 use crate::infra::query::executor;
 
-/// Whether each file's samples all come after every sample of the file before it, by the
-/// catalog's event times, so that the files can be folded on their own and joined in order.
-pub(super) fn follow_each_other(files: &[QueryFile]) -> bool {
-    files.len() > 1
-        && files
-            .windows(2)
-            .all(|pair| pair[1].time_range.start.0 > pair[0].time_range.end.0)
+/// How many files, from the first, hold only samples that come before every sample of the files
+/// after them, by the catalog's event times. The files are in order of their first times.
+pub(super) fn following_each_other(files: &[QueryFile]) -> usize {
+    files
+        .iter()
+        .zip(files.iter().skip(1).map(Some).chain([None]))
+        .take_while(|(file, next)| {
+            next.is_none_or(|next| next.time_range.start.0 > file.time_range.end.0)
+        })
+        .count()
+}
+
+/// What one task reads: some series of a file with a series index, or a file by its label columns.
+enum Part {
+    Series(SampleFile, Piece),
+    Rows(SampleFile),
+}
+
+/// What a task read: its rows, and its series unless one could not be folded.
+struct Folded<S> {
+    rows: u64,
+    series: Option<Vec<Keyed<S>>>,
 }
 
 impl FileRead {
-    /// Folds each file on its own, several at once, and joins the folds in file order. Each fold
-    /// holds one batch of its file at a time and hands back only what it keeps per series. False
-    /// when a series can no longer be folded.
-    pub(super) async fn folded_files<S: SeriesSink + Send + 'static>(
+    /// Reads the files a few parts at a time and joins what each gives in file order; `count` is
+    /// told the rows of each part. Each part holds one batch at a time and what it keeps of each
+    /// series. False when a series can no longer be folded.
+    pub(super) async fn joined_files<S: SeriesSink + Send + 'static>(
         &self,
         files: Vec<SampleFile>,
-        matchers: Arc<Matchers>,
-        filter: Arc<MetricFilter>,
+        selector: &Selector,
         builder: &mut SeriesBuilder<'_, S>,
         lease: Option<&budget::Lease>,
+        mut count: impl FnMut(u64) -> Result<()>,
     ) -> Result<bool> {
-        let (start_us, end_us) = self.window;
+        let parts = self.parts(files, selector).await;
 
-        let folds = files.into_iter().map(|file| {
-            let open = self.read(file);
-            let (matchers, filter) = (matchers.clone(), filter.clone());
-
-            let fold = async move {
-                let mut stream = open.await?;
-                let mut file =
-                    SeriesBuilder::<S>::new(&matchers, &filter, start_us, end_us, usize::MAX);
-
-                while let Some(batch) = stream.next().await {
-                    file.push(&batch?)?;
-                }
-
-                Ok::<_, Error>(file.sealed())
-            };
-
-            let task = executor::spawn(fold);
+        // Each read runs as its own task, so it finishes and hands its storage permit back
+        // while this query waits for its sample budget: a read held paused inside the stream
+        // kept its permit, and eight such reads held every permit of the store.
+        let reads = parts.into_iter().map(|part| {
+            let (read, selector) = (self.clone(), selector.clone());
+            let task = executor::spawn(async move { read.fold_part(part, &selector).await });
             async move { joined(task.await)? }
         });
 
-        // In file order, so that each fold joins after the files before it.
-        let mut folds = stream::iter(folds).buffered(CONCURRENT_FILE_READS);
+        // 按文件的顺序收齐：同一 series 同一时刻的重复样本仍以后面的文件为准。
+        let mut reads = stream::iter(reads).buffered(CONCURRENT_FILE_READS);
 
-        while let Some(file) = folds.try_next().await? {
-            let Some(file) = file else {
+        while let Some(Folded { rows, series }) = reads.try_next().await? {
+            count(rows)?;
+
+            let Some(series) = series else {
                 return Ok(false);
             };
 
-            let Some(added) = builder.absorb(file) else {
+            let Some(added) = builder.absorb(series)? else {
                 return Ok(false);
             };
 
@@ -72,5 +78,78 @@ impl FileRead {
         }
 
         Ok(true)
+    }
+
+    /// The files in order, each as the pieces its series index gives for the selector, or whole.
+    async fn parts(&self, files: Vec<SampleFile>, selector: &Selector) -> Vec<Part> {
+        let mut parts = Vec::with_capacity(files.len());
+
+        let mut indexed = stream::iter(files.into_iter().map(|file| async move {
+            let index = match &file.series_key {
+                Some(key) => self.series.get(self.store.as_ref(), key).await,
+                None => None,
+            };
+
+            (file, index)
+        }))
+        .buffered(CONCURRENT_FILE_READS);
+
+        while let Some((file, index)) = indexed.next().await {
+            let pieces = index.and_then(|index| {
+                indexed::pieces(
+                    &index,
+                    &selector.filter,
+                    &selector.matchers,
+                    self.projection.as_deref(),
+                )
+            });
+
+            match pieces {
+                Some(pieces) => parts.extend(
+                    pieces
+                        .into_iter()
+                        .map(|piece| Part::Series(file.clone(), piece)),
+                ),
+                None => parts.push(Part::Rows(file)),
+            }
+        }
+
+        parts
+    }
+
+    async fn fold_part<S: SeriesSink>(self, part: Part, selector: &Selector) -> Result<Folded<S>> {
+        let (start_us, end_us) = self.window;
+
+        let mut builder = SeriesBuilder::<S>::new(
+            &selector.matchers,
+            &selector.filter,
+            start_us,
+            end_us,
+            usize::MAX,
+        );
+
+        let rows = match part {
+            Part::Series(file, piece) => {
+                self.read_piece(&file.object_key, file.size_bytes, &piece, &mut builder)
+                    .await?
+            }
+            Part::Rows(file) => {
+                let mut batches = self.read(file).await?;
+                let mut rows = 0;
+
+                while let Some(batch) = batches.next().await {
+                    let batch = batch?;
+                    rows += batch.num_rows() as u64;
+                    builder.push(&batch)?;
+                }
+
+                rows
+            }
+        };
+
+        Ok(Folded {
+            rows,
+            series: builder.sealed(),
+        })
     }
 }

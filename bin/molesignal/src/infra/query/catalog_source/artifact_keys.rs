@@ -8,10 +8,52 @@ use std::collections::HashMap;
 
 use domain::storage::{ArtifactRole, ArtifactState, DataSegment, type_id};
 
+use super::StreamStorageSnapshot;
 use crate::infra::{
     search::tantivy_index,
-    storage::minute_counts::{self, MinuteCountsKeys},
+    storage::{
+        minute_counts::{self, MinuteCountsKeys},
+        series_index,
+    },
 };
+
+/// The index objects of every dataset of the snapshot.
+impl StreamStorageSnapshot {
+    pub fn tantivy_indexes(&self) -> HashMap<String, String> {
+        self.datasets
+            .iter()
+            .flat_map(|dataset| dataset.tantivy_indexes.clone())
+            .collect()
+    }
+
+    pub fn bloom_keys(&self) -> HashMap<String, String> {
+        self.datasets
+            .iter()
+            .flat_map(|dataset| dataset.bloom_keys.clone())
+            .collect()
+    }
+
+    pub fn filter_keys(&self) -> HashMap<String, String> {
+        self.datasets
+            .iter()
+            .flat_map(|dataset| dataset.filter_keys.clone())
+            .collect()
+    }
+
+    pub fn minute_count_keys(&self) -> HashMap<String, MinuteCountsKeys> {
+        self.datasets
+            .iter()
+            .flat_map(|dataset| dataset.minute_count_keys.clone())
+            .collect()
+    }
+
+    pub fn series_keys(&self) -> HashMap<String, String> {
+        self.datasets
+            .iter()
+            .flat_map(|dataset| dataset.series_keys.clone())
+            .collect()
+    }
+}
 
 /// The segment's Tantivy archive of its primary file: primary object key → archive object key.
 pub(super) fn segment_tantivy_index(segment: &DataSegment) -> Option<(String, String)> {
@@ -61,6 +103,15 @@ pub(super) fn segment_minute_counts_keys(
     let sealed = sealed.get(&id).cloned();
 
     Some((id, MinuteCountsKeys { own, sealed }))
+}
+
+/// The segment's own ready series index, built from its primary file: segment id → object key.
+pub(super) fn segment_series_key(segment: &DataSegment) -> Option<(String, String)> {
+    own_object(
+        segment,
+        type_id::builtin::ARTIFACT_SERIES_INDEX,
+        series_index::FORMAT_VERSION,
+    )
 }
 
 /// The segment's ready index artifact of `artifact_type`, built from its primary file in a format

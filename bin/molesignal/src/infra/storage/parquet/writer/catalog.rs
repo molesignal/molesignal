@@ -227,6 +227,7 @@ impl ParquetWriter {
             index,
             filters,
             minute_counts,
+            series_index,
             column_stats,
             row_count,
         } = encode_piece(stream, dataset, piece).await?;
@@ -330,6 +331,10 @@ impl ParquetWriter {
 
         if let Some(counts) = minute_counts {
             auxiliaries.extend(objects.publish_minute_counts(counts).await);
+        }
+
+        if let Some(series) = series_index {
+            auxiliaries.extend(objects.publish_series_index(series).await);
         }
 
         Ok(DataSegment {

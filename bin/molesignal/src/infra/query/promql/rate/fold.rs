@@ -232,6 +232,92 @@ impl Segment {
         }
     }
 
+    /// The segment of cumulative samples read newest first, those of one time next to each other;
+    /// a sample is left out when the one read after it has the same time, `next` being the time
+    /// read after the last. `None` when no sample is left, and the time of a sample out of order
+    /// as the error.
+    fn of_run(
+        times: &[i64],
+        values: &[f64],
+        next: i64,
+        metadata: MetricSampleMetadata,
+    ) -> Option<std::result::Result<Segment, i64>> {
+        let semantics = RateSemantics::from_metadata(metadata);
+        let counter = semantics.is_monotonic();
+        let followers = times.iter().skip(1).chain([&next]);
+
+        let mut last: Option<Sample> = None;
+        let mut previous: Option<Sample> = None;
+        let mut first_ts = next;
+        let mut finite: Option<Finite> = None;
+
+        for ((&ts, &value), &after) in times.iter().zip(values).zip(followers) {
+            if after >= ts {
+                if after > ts {
+                    return Some(Err(after));
+                }
+
+                continue;
+            }
+
+            first_ts = ts;
+
+            if previous.is_none() {
+                let sample = Sample {
+                    ts,
+                    value,
+                    metadata,
+                };
+
+                match last {
+                    None => last = Some(sample),
+                    Some(_) => previous = Some(sample),
+                }
+            }
+
+            if !value.is_finite() {
+                continue;
+            }
+
+            match &mut finite {
+                Some(finite) => {
+                    if counter && finite.first_value < value {
+                        finite.resets += value;
+                    }
+
+                    finite.first_ts = ts;
+                    finite.first_value = value;
+                    finite.steps += 1;
+                }
+                None => {
+                    finite = Some(Finite {
+                        first_ts: ts,
+                        first_value: value,
+                        last_ts: ts,
+                        last_value: value,
+                        steps: 0,
+                        resets: 0.0,
+                    });
+                }
+            }
+        }
+
+        // What a DELTA function counts stays empty: a cumulative one never reads it.
+        Some(Ok(Segment {
+            first_ts,
+            uniform: true,
+            run: Run {
+                semantics,
+                finite,
+                delta_sum: 0.0,
+                delta_seen: false,
+                delta_last: None,
+                previous,
+                last: last?,
+            },
+        }))
+    }
+
     /// `sample` added before the segment or after it, or `None` when it falls inside.
     fn with(segment: Option<Segment>, sample: Sample) -> Option<Segment> {
         let Some(segment) = segment else {
@@ -303,7 +389,6 @@ impl SeriesSink for RateFold {
     const MATERIALIZES: bool = false;
     // A fold and its labels take about as much memory as four samples.
     const SERIES_COST: usize = 4;
-    const MERGES: bool = true;
 
     fn push(
         &mut self,
@@ -335,6 +420,62 @@ impl SeriesSink for RateFold {
 
         self.pending = Some(sample);
         0
+    }
+
+    /// A run comes newest first. The samples of one time next to each other keep the one read
+    /// last, and the oldest of the run waits as `pending`: the next run may repeat its time.
+    fn push_run(
+        &mut self,
+        times: &[i64],
+        values: &[f64],
+        metadata: MetricSampleMetadata,
+        bound: i64,
+    ) -> usize {
+        let Some(newest) = times.first() else {
+            return 0;
+        };
+
+        let semantics = RateSemantics::from_metadata(metadata);
+
+        if *newest >= bound || !self.held.is_empty() || semantics.is_delta() {
+            return times
+                .iter()
+                .zip(values)
+                .map(|(time, value)| self.push((*time, *value), metadata, bound))
+                .sum();
+        }
+
+        if let Some(pending) = self.pending.take()
+            && pending.ts != *newest
+        {
+            self.open_with(pending);
+        }
+
+        let last = times.len() - 1;
+
+        self.pending = Some(Sample {
+            ts: times[last],
+            value: values[last],
+            metadata,
+        });
+
+        match Segment::of_run(&times[..last], &values[..last], times[last], metadata) {
+            Some(Ok(segment)) => match self.open {
+                Some(open) if segment.last_ts() < open.first_ts => {
+                    self.open = Some(segment.then(open));
+                }
+                Some(_) => self.refuse(segment.first_ts),
+                None => self.open = Some(segment),
+            },
+            Some(Err(ts)) => self.refuse(ts),
+            None => {}
+        }
+
+        0
+    }
+
+    fn held(&self) -> usize {
+        self.held.len()
     }
 
     fn seal(&mut self, bound: i64) -> Option<usize> {

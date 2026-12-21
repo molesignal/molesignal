@@ -37,7 +37,9 @@ use crate::infra::{
 mod artifact_keys;
 mod segment_sizes;
 
-use artifact_keys::{segment_filter_key, segment_minute_counts_keys, segment_tantivy_index};
+use artifact_keys::{
+    segment_filter_key, segment_minute_counts_keys, segment_series_key, segment_tantivy_index,
+};
 pub use segment_sizes::SegmentSize;
 
 #[derive(Debug, Clone)]
@@ -57,6 +59,8 @@ pub struct QueryDatasetSnapshot {
     pub filter_keys: HashMap<String, String>,
     /// Segment id → where the segment's minute counts are kept.
     pub minute_count_keys: HashMap<String, MinuteCountsKeys>,
+    /// Segment id → object key of the segment's own series index.
+    pub series_keys: HashMap<String, String>,
     pub buffered_batches: Vec<RecordBatch>,
 }
 
@@ -92,34 +96,6 @@ impl StreamStorageSnapshot {
         self.datasets
             .iter()
             .flat_map(|dataset| dataset.buffered_batches.iter().cloned())
-            .collect()
-    }
-
-    pub fn tantivy_indexes(&self) -> HashMap<String, String> {
-        self.datasets
-            .iter()
-            .flat_map(|dataset| dataset.tantivy_indexes.clone())
-            .collect()
-    }
-
-    pub fn bloom_keys(&self) -> HashMap<String, String> {
-        self.datasets
-            .iter()
-            .flat_map(|dataset| dataset.bloom_keys.clone())
-            .collect()
-    }
-
-    pub fn filter_keys(&self) -> HashMap<String, String> {
-        self.datasets
-            .iter()
-            .flat_map(|dataset| dataset.filter_keys.clone())
-            .collect()
-    }
-
-    pub fn minute_count_keys(&self) -> HashMap<String, MinuteCountsKeys> {
-        self.datasets
-            .iter()
-            .flat_map(|dataset| dataset.minute_count_keys.clone())
             .collect()
     }
 
@@ -427,6 +403,7 @@ fn build_dataset_snapshot(
 
     let tantivy_indexes = segments.iter().filter_map(segment_tantivy_index).collect();
     let filter_keys = segments.iter().filter_map(segment_filter_key).collect();
+    let series_keys = segments.iter().filter_map(segment_series_key).collect();
     let minute_count_keys = segments
         .iter()
         .filter_map(|segment| segment_minute_counts_keys(segment, &counts_keys))
@@ -472,6 +449,7 @@ fn build_dataset_snapshot(
         bloom_keys,
         filter_keys,
         minute_count_keys,
+        series_keys,
         buffered_batches: visible_buffers,
     })
 }
