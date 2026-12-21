@@ -120,6 +120,18 @@ impl Test {
 
                 Ok(())
             }
+            (Encoded::Integers(values), Self::Within(range)) => {
+                if values.len() < wanted.len() {
+                    return Err(corrupt("fewer integers than values").into());
+                }
+
+                for (wanted, value) in wanted.iter_mut().zip(values) {
+                    *wanted &= u8::from(range.contains(value));
+                }
+
+                Ok(())
+            }
+            (Encoded::Integers(_), _) => Err(corrupt("integers in a text column").into()),
             (Encoded::Plain(bytes), Self::Equal(text)) => {
                 let mut texts = Texts::new(bytes);
 

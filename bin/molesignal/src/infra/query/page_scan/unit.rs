@@ -485,7 +485,7 @@ impl Unit {
 
             // Every row has a time: a value is its row's.
             bars.count(
-                times(&values.encoded, dictionary.as_deref())?.into_iter(),
+                times(values.encoded, dictionary.as_deref())?.into_iter(),
                 &flags,
                 errors.is_some().then_some(of_errors.as_slice()),
                 counted,

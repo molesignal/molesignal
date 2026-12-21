@@ -2,14 +2,16 @@
 // Copyright (c) 2026 MoleSignal Authors
 
 //! The values of a data page as they are encoded: codes into the column's dictionary, or the
-//! plain values back to back. Nothing is copied out of the page, and which rows hold a value is
-//! told from its definition levels.
+//! plain values back to back, which are not copied out of the page. Integers stored as differences
+//! are added up. Which rows hold a value is told from the page's definition levels.
 
 use parquet::{
     basic::Encoding,
     column::page::Page,
     errors::{ParquetError, Result},
 };
+
+use super::delta::{integers, varint};
 
 /// The most bits a dictionary code takes.
 const MAX_CODE_BITS: usize = 32;
@@ -26,6 +28,8 @@ pub(super) enum Encoded<'a> {
     Codes(Vec<u32>),
     /// Plain values: 8 bytes each, or a 4-byte length before the bytes of each.
     Plain(&'a [u8]),
+    /// Integers that the page holds as the differences between them.
+    Integers(Vec<i64>),
 }
 
 /// The values of `page`, a data page of a flat column of `rows` rows that is nullable when
@@ -68,22 +72,19 @@ pub(super) fn values(page: &Page, rows: usize, nullable: bool) -> Result<Values<
         None => None,
     };
 
-    Ok(match encoding {
-        Encoding::PLAIN => Values {
-            encoded: Encoded::Plain(body),
-            rows,
-        },
-        Encoding::RLE_DICTIONARY | Encoding::PLAIN_DICTIONARY => {
-            let count = rows.as_ref().map(Vec::len);
-            let count = count.unwrap_or(page.num_values() as usize);
+    let count = rows.as_ref().map(Vec::len);
+    let count = count.unwrap_or(page.num_values() as usize);
 
-            Values {
-                encoded: Encoded::Codes(codes(body, count)?),
-                rows,
-            }
+    let encoded = match encoding {
+        Encoding::PLAIN => Encoded::Plain(body),
+        Encoding::RLE_DICTIONARY | Encoding::PLAIN_DICTIONARY => {
+            Encoded::Codes(codes(body, count)?)
         }
+        Encoding::DELTA_BINARY_PACKED => Encoded::Integers(integers(body, count)?),
         other => return Err(corrupt(&format!("a page encoded as {other}"))),
-    })
+    };
+
+    Ok(Values { encoded, rows })
 }
 
 /// The rows whose definition level says they hold a value; `None` when all `rows` do.
@@ -154,7 +155,7 @@ impl<'a> Runs<'a> {
             return Ok(None);
         }
 
-        let header = self.varint()?;
+        let header = varint(&mut self.bytes)?;
 
         if header & 1 == 1 {
             // The last run may be cut short of its padding.
@@ -178,25 +179,6 @@ impl<'a> Runs<'a> {
             value: u32::from_le_bytes(word),
             count: (header >> 1) as usize,
         }))
-    }
-
-    fn varint(&mut self) -> Result<u64> {
-        let mut value = 0_u64;
-
-        for shift in (0..64).step_by(7) {
-            let (&byte, rest) = self
-                .bytes
-                .split_first()
-                .ok_or_else(|| corrupt("a run ends in its header"))?;
-            self.bytes = rest;
-            value |= u64::from(byte & 0x7f) << shift;
-
-            if byte & 0x80 == 0 {
-                return Ok(value);
-            }
-        }
-
-        Err(corrupt("a run header longer than 64 bits"))
     }
 }
 

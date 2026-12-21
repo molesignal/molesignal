@@ -13,6 +13,7 @@ use kernel::time::TimestampMicros;
 use object_store::{ObjectStoreExt, memory::InMemory, path::Path};
 use parquet::{
     arrow::{ArrowWriter, arrow_reader::RowSelector},
+    basic::Encoding,
     file::properties::WriterProperties,
 };
 
@@ -59,6 +60,8 @@ struct Layout {
     group_rows: usize,
     page_rows: usize,
     dictionary_bytes: usize,
+    /// Integers are stored as the differences between them.
+    differences: bool,
 }
 
 /// The three ways files are laid out: pages of the default size, of a block, and one row group
@@ -68,16 +71,19 @@ const LAYOUTS: [Layout; 3] = [
         group_rows: 1_000_000,
         page_rows: 20_000,
         dictionary_bytes: 1 << 20,
+        differences: false,
     },
     Layout {
         group_rows: 30_000,
         page_rows: 1_024,
         dictionary_bytes: 1 << 20,
+        differences: true,
     },
     Layout {
         group_rows: 17_001,
         page_rows: 3_000,
         dictionary_bytes: 4 << 10,
+        differences: true,
     },
 ];
 
@@ -112,16 +118,24 @@ async fn stored(rows: &[Row], layout: &Layout) -> (Arc<dyn ObjectStore>, ObjectM
         Arc::new(Float64Array::from(vec![0.5; rows.len()])),
     ];
 
-    let properties = WriterProperties::builder()
+    let mut properties = WriterProperties::builder()
         .set_compression(crate::infra::storage::parquet::writer::compression())
         .set_max_row_group_row_count(Some(layout.group_rows))
         .set_data_page_row_count_limit(layout.page_rows)
         .set_write_batch_size(layout.page_rows.min(1024))
-        .set_dictionary_page_size_limit(layout.dictionary_bytes)
-        .build();
+        .set_dictionary_page_size_limit(layout.dictionary_bytes);
+
+    if layout.differences {
+        for column in [TS_COL, "size"] {
+            properties = properties
+                .set_column_dictionary_enabled(column.into(), false)
+                .set_column_encoding(column.into(), Encoding::DELTA_BINARY_PACKED);
+        }
+    }
 
     let mut bytes = Vec::new();
-    let mut writer = ArrowWriter::try_new(&mut bytes, schema.clone(), Some(properties)).unwrap();
+    let mut writer =
+        ArrowWriter::try_new(&mut bytes, schema.clone(), Some(properties.build())).unwrap();
     writer
         .write(&RecordBatch::try_new(schema, columns).unwrap())
         .unwrap();

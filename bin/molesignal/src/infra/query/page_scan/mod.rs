@@ -18,6 +18,7 @@
 
 mod column;
 mod condition;
+mod delta;
 mod encoding;
 mod tally;
 #[cfg(test)]

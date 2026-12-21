@@ -24,10 +24,11 @@ use parquet::{
 use super::encoding::corrupt;
 
 /// Encodings of data pages that [`super::encoding`] reads.
-const READABLE: [Encoding; 3] = [
+const READABLE: [Encoding; 4] = [
     Encoding::PLAIN,
     Encoding::RLE_DICTIONARY,
     Encoding::PLAIN_DICTIONARY,
+    Encoding::DELTA_BINARY_PACKED,
 ];
 
 /// Encodings that levels take: a column chunk lists them with those of its values.
@@ -43,7 +44,7 @@ pub(super) struct Column<'a> {
 
 impl<'a> Column<'a> {
     /// `None` when its pages cannot be read here: no offset index, nested or repeated values, or
-    /// an encoding other than plain and dictionary.
+    /// an encoding that is not among [`READABLE`].
     pub(super) fn new(footer: &'a ParquetMetaData, group: usize, column: usize) -> Option<Self> {
         let row_group = footer.row_groups().get(group)?;
         let chunk = row_group.columns().get(column)?;

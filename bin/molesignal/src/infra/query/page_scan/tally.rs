@@ -188,6 +188,7 @@ impl ByValue {
                     }
                 }
             }
+            Encoded::Integers(_) => return Err(corrupt("integers in a text column").into()),
         }
 
         into.nulls += rows.iter().map(|flag| u64::from(*flag)).sum::<u64>() - counted;
@@ -220,8 +221,9 @@ impl ByValue {
 }
 
 /// The time of each value of a page of the row time.
-pub(super) fn times(encoded: &Encoded<'_>, dictionary: Option<&[u8]>) -> Result<Vec<i64>> {
+pub(super) fn times(encoded: Encoded<'_>, dictionary: Option<&[u8]>) -> Result<Vec<i64>> {
     match encoded {
+        Encoded::Integers(times) => Ok(times),
         Encoded::Plain(bytes) => Ok(integers(bytes).collect()),
         Encoded::Codes(codes) => {
             let values: Vec<i64> =
