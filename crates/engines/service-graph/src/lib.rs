@@ -26,14 +26,16 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use signals::trace_normalization::effective_service_name as canonical_effective_service_name;
 
+mod pairing;
 mod repository;
 
+use pairing::{PairedSpan, Pairing};
 pub use repository::{PgServiceGraphRepository, ServiceGraphRepository};
 
 const BUCKET_SIZE_US: i64 = 60 * 1_000_000;
 const SAMPLE_CAP: usize = 1024;
 
-/// Cap on buffered unpaired spans (prevents unbounded memory growth if a span_id never pairs).
+/// Spans remembered for children that arrive later, and as many children waiting for a parent.
 const SPAN_CAP: usize = 100_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -53,19 +55,6 @@ struct Bucket {
     samples_us: Vec<i64>,
 }
 
-/// A span that has been observed and awaits pairing (indexed by span_id).
-#[derive(Debug, Clone)]
-struct PendingSpan {
-    service: String,
-    environment: String,
-    ts: TimestampMicros,
-    duration_us: i64,
-    is_error: bool,
-    /// Wall-clock time (μs) when observed, used by [`ServiceGraphAggregator::prune`] to clean up
-    /// expired entries.
-    seen_at_us: i64,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EdgeSnapshot {
@@ -83,15 +72,18 @@ pub struct EdgeSnapshot {
     pub p99_us: Option<i64>,
 }
 
-#[derive(Default)]
 pub struct ServiceGraphAggregator {
     buckets: DashMap<EdgeKey, Mutex<Bucket>>,
-    /// `(org_id, trace_id, span_id)` -> span info, which lets a child span that arrives later
-    /// find its parent.
-    pending: DashMap<(Id, String, String), PendingSpan>,
-    /// `(org_id, trace_id, parent_span_id)` -> child spans that have arrived while their parent
-    /// has not yet arrived.
-    waiting: DashMap<(Id, String, String), Vec<PendingSpan>>,
+    pairing: Mutex<Pairing>,
+}
+
+impl Default for ServiceGraphAggregator {
+    fn default() -> Self {
+        Self {
+            buckets: DashMap::new(),
+            pairing: Mutex::new(Pairing::new(SPAN_CAP)),
+        }
+    }
 }
 
 impl ServiceGraphAggregator {
@@ -214,7 +206,7 @@ impl ServiceGraphAggregator {
             return;
         }
 
-        let me = PendingSpan {
+        let span = PairedSpan {
             service: service.to_string(),
             environment: environment.to_string(),
             ts,
@@ -223,56 +215,22 @@ impl ServiceGraphAggregator {
             seen_at_us: TimestampMicros::now().0,
         };
 
-        // 1) Forward: is my parent already recorded? If so, connect the edge immediately,
-        // otherwise park this span in waiting until the parent arrives.
-        if let Some(parent) = parent_span_id.filter(|p| !p.is_empty()) {
-            let pk = (org_id.clone(), trace_id.to_string(), parent.to_string());
-            let parent = self
-                .pending
-                .get(&pk)
-                .map(|p| (p.service.clone(), p.environment.clone()));
+        let pairs = self
+            .pairing
+            .lock()
+            .observe(org_id, trace_id, span_id, parent_span_id, span);
 
-            match parent {
-                Some((psvc, penv)) if psvc != service => {
-                    self.record_in(
-                        org_id,
-                        &psvc,
-                        service,
-                        edge_environment(&penv, environment),
-                        ts,
-                        me.duration_us,
-                        is_error,
-                    );
-                }
-                Some(_) => {} // Edge within a single service, ignored
-                None => {
-                    self.waiting.entry(pk).or_default().push(me.clone());
-                }
-            }
-        }
-
-        // 2) Record itself so that child spans arriving later can pair with it; over the cap,
-        // only the storing is skipped (pairings already stored are unaffected).
-        let myk = (org_id.clone(), trace_id.to_string(), span_id.to_string());
-
-        if self.pending.len() < SPAN_CAP {
-            self.pending.insert(myk.clone(), me.clone());
-        }
-
-        // 3) Reverse: backfill the child spans previously waiting for "me" as their parent.
-        if let Some((_, children)) = self.waiting.remove(&myk) {
-            for child in children {
-                if me.service != child.service {
-                    self.record_in(
-                        org_id,
-                        &me.service,
-                        &child.service,
-                        edge_environment(&me.environment, &child.environment),
-                        child.ts,
-                        child.duration_us,
-                        child.is_error,
-                    );
-                }
+        for (parent, child) in pairs {
+            if parent.service != child.service {
+                self.record_in(
+                    org_id,
+                    &parent.service,
+                    &child.service,
+                    edge_environment(&parent.environment, &child.environment),
+                    child.ts,
+                    child.duration_us,
+                    child.is_error,
+                );
             }
         }
     }
@@ -280,12 +238,7 @@ impl ServiceGraphAggregator {
     /// Removes unpaired spans older than `cutoff_micros` (by observation wall-clock time) to
     /// prevent memory buildup. Called once per tick by the flush worker.
     pub fn prune(&self, cutoff_micros: i64) {
-        self.pending.retain(|_, v| v.seen_at_us >= cutoff_micros);
-
-        self.waiting.retain(|_, v| {
-            v.retain(|c| c.seen_at_us >= cutoff_micros);
-            !v.is_empty()
-        });
+        self.pairing.lock().prune(cutoff_micros);
     }
 
     /// Drains all buckets with `bucket_at < cutoff` and converts them to snapshots.

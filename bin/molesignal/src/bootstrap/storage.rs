@@ -115,9 +115,12 @@ impl StorageRuntime {
 
         let _lease_handle = wal.spawn_lease_loop();
 
-        let buffer_pool = Arc::new(BufferPool::with_memory_limit_bytes(
-            (settings.intake.max_buffer_memory_size as usize).saturating_mul(1024 * 1024),
-        ));
+        let mib = |size: u32| (size as usize).saturating_mul(1024 * 1024);
+
+        let buffer_pool = Arc::new(
+            BufferPool::with_memory_limit_bytes(mib(settings.intake.max_buffer_memory_size))
+                .with_generation_limit_bytes(mib(settings.intake.buffer_max_size)),
+        );
 
         // 组织与指标的上限是平台设置：先用默认值，读到平台设置后换上，之后定期刷新。
         let prometheus_series_admission = Arc::new(PrometheusSeriesAdmission::new(

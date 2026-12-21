@@ -49,6 +49,8 @@ pub struct BufferedRecordBatch {
     accounted_size_bytes: usize,
     approximate_size_bytes: usize,
     collected_bytes: Option<u64>,
+    /// An earlier flush of it failed.
+    failed: bool,
 }
 
 impl std::fmt::Debug for BufferedRecordBatch {
@@ -95,6 +97,7 @@ impl BufferedRecordBatch {
             accounted_size_bytes,
             approximate_size_bytes,
             collected_bytes,
+            failed: false,
         })
     }
 
@@ -132,6 +135,10 @@ impl BufferedRecordBatch {
 
     pub fn approximate_size_bytes(&self) -> usize {
         self.approximate_size_bytes
+    }
+
+    pub(super) fn failed(&self) -> bool {
+        self.failed
     }
 
     /// Apply the query snapshot's checkpoint and absolute time range without exposing WAL
@@ -222,7 +229,8 @@ impl RecordBuilder {
 
     /// Catalog publication failed; keep the immutable generation for the next retry.
     pub fn fail_flush(&mut self, flush_id: &FlushId) -> Result<()> {
-        let generation = self.take_inflight(flush_id)?;
+        let mut generation = self.take_inflight(flush_id)?;
+        generation.failed = true;
         self.pending.push_front(generation);
         Ok(())
     }
@@ -357,4 +365,107 @@ pub(crate) fn align_to_schema(
 
     RecordBatch::try_new(target.clone(), columns)
         .map_err(|error| anyhow!("align pending batch to evolved schema: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use arrow::array::StringArray;
+    use domain::stream::{
+        FieldDef, FieldType, Schema, StreamDefinition, StreamIndexType, StreamType,
+    };
+    use kernel::{ids::Id, time::TimestampMicros};
+
+    use super::*;
+    use crate::infra::intake::{RotationReason, row_columns::timestamp_type};
+
+    fn builder(limit: usize) -> RecordBuilder {
+        RecordBuilder::new(&StreamDefinition {
+            id: Id::new(),
+            org_id: Id::from_string("org-a"),
+            name: "app".into(),
+            stream_type: StreamType::LOGS,
+            schema: Schema {
+                fields: vec![FieldDef {
+                    name: "message".into(),
+                    data_type: FieldType::Utf8,
+                    nullable: true,
+                    index_type: StreamIndexType::None,
+                    encrypted: false,
+                }],
+            },
+            retention: None,
+            created_at: TimestampMicros(0),
+            updated_at: TimestampMicros(0),
+        })
+        .with_generation_limit(limit)
+    }
+
+    fn push(builder: &mut RecordBuilder, sequence: u64) {
+        let batch = RecordBatch::try_new(
+            Arc::new(ArrowSchema::new(vec![
+                arrow::datatypes::Field::new(TS_COL, timestamp_type(), false),
+                arrow::datatypes::Field::new("message", DataType::Utf8, true),
+            ])),
+            vec![
+                Arc::new(TimestampMicrosecondArray::from(vec![1]).with_timezone("UTC")),
+                Arc::new(StringArray::from(vec!["x".repeat(100)])),
+            ],
+        )
+        .unwrap();
+
+        let writer = BufferWriter::new(WriterNodeId::new("node"), WriterEpoch(1));
+        builder.add_accounted_bytes(100);
+        builder
+            .push_batch(&batch, &writer, WalSequence(sequence))
+            .unwrap();
+    }
+
+    #[test]
+    fn a_full_generation_is_sealed_while_an_earlier_one_is_flushed() {
+        let mut builder = builder(150);
+        push(&mut builder, 1);
+        let first = builder.begin_flush().unwrap().unwrap();
+
+        for sequence in 2..8 {
+            push(&mut builder, sequence);
+        }
+
+        // Two rows reach the limit: 2–3 and 4–5 are sealed, 6–7 wait for the next write.
+        assert_eq!(builder.waiting_generations(), 3);
+        assert_eq!(builder.accounted_size_bytes(), 700);
+        builder.complete_flush(&first.flush_id()).unwrap();
+
+        assert_eq!(
+            builder.rotation_due(usize::MAX, Duration::MAX, Instant::now()),
+            Some(RotationReason::Size)
+        );
+
+        let mut ranges = Vec::new();
+
+        while let Some(generation) = builder.begin_flush().unwrap() {
+            let range = generation.sequence_range();
+            ranges.push((range.start.0, range.end.0));
+            builder.complete_flush(&generation.flush_id()).unwrap();
+        }
+
+        assert_eq!(ranges, vec![(2, 3), (4, 5), (6, 7)]);
+    }
+
+    #[test]
+    fn batches_of_one_sequence_are_never_split_between_generations() {
+        let mut builder = builder(150);
+
+        for _ in 0..5 {
+            push(&mut builder, 1);
+        }
+
+        assert_eq!(builder.waiting_generations(), 1);
+        push(&mut builder, 2);
+        assert_eq!(builder.waiting_generations(), 2);
+
+        let first = builder.begin_flush().unwrap().unwrap();
+        assert_eq!(first.batch.num_rows(), 5);
+    }
 }

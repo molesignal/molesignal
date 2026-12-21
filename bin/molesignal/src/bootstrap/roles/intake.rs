@@ -7,6 +7,7 @@
 mod columnar;
 mod discard;
 mod flush;
+mod memory;
 mod release;
 mod takeover;
 
@@ -27,6 +28,7 @@ use postgres::cipher::FieldKeyService;
 use settings::IntakeSettings;
 use tokio::sync::{Mutex, Notify};
 
+use self::memory::FlushMemory;
 use crate::infra::{
     intake::{
         AdaptiveRotation, BufferKey, BufferPool, DatasetResolver, DurableIntakeSink, ObjectWal,
@@ -70,6 +72,8 @@ pub struct IntakeWorker {
     /// Catalog committed, while deleting the WAL objects it covers still needs retrying.
     pending_wal_cleanup: DashMap<BufferKey, PendingWalCleanup>,
     adaptive_rotation: AdaptiveRotation,
+    /// What flushes and takeovers may take in memory to encode their segments.
+    flush_memory: FlushMemory,
     drain: Option<Arc<DrainController>>,
     /// The most a takeover holds in memory before it publishes a segment.
     takeover_byte_cap: usize,
@@ -116,6 +120,7 @@ impl IntakeWorker {
             flush_locks: DashMap::new(),
             pending_wal_cleanup: DashMap::new(),
             adaptive_rotation,
+            flush_memory: FlushMemory::of_node(),
             drain: None,
             takeover_byte_cap: DEFAULT_TAKEOVER_BYTE_CAP,
             layouts: DashMap::new(),

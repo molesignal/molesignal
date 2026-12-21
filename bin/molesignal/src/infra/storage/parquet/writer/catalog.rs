@@ -20,7 +20,7 @@ use super::{ParquetWriter, index_objects::SegmentObjects};
 use crate::infra::{
     search::tantivy_index,
     storage::{
-        parquet::partition::{split_by_partition, split_by_shard},
+        parquet::partition::{rows_by_partition, rows_by_shard, take_rows},
         write_metrics::{WriteStage, record_written},
     },
 };
@@ -145,46 +145,56 @@ impl ParquetWriter {
             )));
         }
 
-        let partitions = split_by_partition(&batch, &dataset.partition_policy)?;
+        let partitions = rows_by_partition(&batch, &dataset.partition_policy)?;
 
         if partitions.is_empty() {
             return Err(Error::invalid("catalog write called with empty batch"));
         }
 
-        let mut pieces = Vec::with_capacity(partitions.len());
+        // The rows of each file by number, with its shard and the fields the shard follows.
+        let mut files: Vec<(u16, Option<FieldPartitions>, Vec<u32>)> = Vec::new();
 
-        for batch in partitions {
-            let shards = match sharding {
-                Some(partitions) => {
-                    split_by_shard(&batch, partitions)?.map(|shards| (partitions, shards))
-                }
-                None => None,
-            };
+        for rows in partitions {
+            let shards = sharding.and_then(|partitions| {
+                rows_by_shard(&batch, &rows, partitions).map(|shards| (partitions, shards))
+            });
 
             match shards {
-                Some((partitions, shards)) => {
-                    pieces.extend(shards.into_iter().map(|(shard, batch)| Piece {
-                        batch,
-                        shard,
-                        sharding: Some(partitions.clone()),
-                        clustering: clustering.cloned(),
-                    }));
-                }
-                None => pieces.push(Piece {
-                    batch,
-                    shard: 0,
-                    sharding: None,
-                    clustering: clustering.cloned(),
-                }),
+                Some((partitions, shards)) => files.extend(
+                    shards
+                        .into_iter()
+                        .map(|(shard, rows)| (shard, Some(partitions.clone()), rows)),
+                ),
+                None => files.push((0, None, rows)),
             }
         }
 
-        let mut segments = Vec::with_capacity(pieces.len());
+        let mut segments = Vec::with_capacity(files.len());
 
-        for (ordinal, piece) in pieces.into_iter().enumerate() {
-            let result = self
-                .write_catalog_partition(store, stream, dataset, provenance, ordinal as u32, piece)
-                .await;
+        for (ordinal, (shard, sharding, rows)) in files.into_iter().enumerate() {
+            // Copied out here, and gone once the file is written: a generation of many files
+            // holds one file's copy at a time.
+            let result = match take_rows(&batch, &rows) {
+                Ok(batch) => {
+                    let piece = Piece {
+                        batch,
+                        shard,
+                        sharding,
+                        clustering: clustering.cloned(),
+                    };
+
+                    self.write_catalog_partition(
+                        store,
+                        stream,
+                        dataset,
+                        provenance,
+                        ordinal as u32,
+                        piece,
+                    )
+                    .await
+                }
+                Err(error) => Err(error),
+            };
 
             match result {
                 Ok(segment) => segments.push(segment),

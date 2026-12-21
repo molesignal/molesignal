@@ -37,7 +37,7 @@ fn metrics() -> &'static TraceMetrics {
         ),
         decisions: register_int_counter_vec(
             "molesignal_trace_decisions_total",
-            "Tail-sampling decisions by bounded decision and reason.",
+            "Tail-sampling decisions by bounded decision and reason, and those forgotten early.",
             &["decision", "reason"],
         ),
         retries: register_int_counter_vec(
@@ -182,18 +182,31 @@ pub fn set_queue(queue: &'static str, depth: usize, capacity: usize) {
         .set(saturating_i64(capacity));
 }
 
-pub fn set_tail_cache(traces: usize, bytes: usize, capacity_traces: usize, capacity_bytes: usize) {
+/// What the tail sampler holds, each a count and its bytes: the pending traces, the decisions of
+/// traces already decided, and the limits (of pending traces, and of the bytes of both).
+pub fn set_tail_cache(pending: (usize, usize), decided: (usize, usize), limits: (usize, usize)) {
     for (resource, value) in [
-        ("traces", traces),
-        ("bytes", bytes),
-        ("capacity_traces", capacity_traces),
-        ("capacity_bytes", capacity_bytes),
+        ("traces", pending.0),
+        ("bytes", pending.1),
+        ("decided_traces", decided.0),
+        ("decided_bytes", decided.1),
+        ("capacity_traces", limits.0),
+        ("capacity_bytes", limits.1),
     ] {
         metrics()
             .tail_cache
             .with_label_values(&[resource])
             .set(saturating_i64(value));
     }
+}
+
+/// Decisions given up before they expired, for want of memory: a late span of such a trace starts
+/// it anew.
+pub fn record_forgotten_decisions(count: u64) {
+    metrics()
+        .decisions
+        .with_label_values(&["forgotten", "memory"])
+        .inc_by(count);
 }
 
 pub fn set_system_load(component: &'static str, healthy: bool) {

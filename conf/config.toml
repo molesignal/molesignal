@@ -145,7 +145,8 @@ root_grace_millis = 1000
 decision_cache_secs = 300
 # 尾部采样器允许同时保留的未决 Trace 数量上限。
 tail_max_traces = 10000
-# 尾部采样器保存未决 Trace 的内存上限，单位 MiB。
+# 尾部采样器的内存上限，单位 MiB：未决 Trace 最多占四分之三，其余留给已决定 Trace 的记录；
+# 记录放不下时先丢最早的。
 tail_memory_size = 256
 # 单个 Trace 最多保留的 Span 数量。
 max_spans_per_trace = 1000

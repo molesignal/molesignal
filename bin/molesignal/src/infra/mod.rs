@@ -24,6 +24,7 @@ pub mod mailbox;
 pub mod masking;
 pub mod messaging;
 pub mod mfa;
+pub mod node_memory;
 pub mod notify;
 pub mod pipeline;
 pub mod query;
