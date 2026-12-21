@@ -18,24 +18,39 @@ impl SeriesLabels {
         metric: &'a str,
         labels: impl Iterator<Item = (&'a str, &'a str)>,
     ) -> Self {
-        Self::Built(label_set(metric, labels))
+        Self::Built(
+            std::iter::once((METRIC_NAME_LABEL, metric))
+                .chain(labels)
+                .map(owned)
+                .collect(),
+        )
     }
 
-    /// The labels, `__name__` among them.
-    pub(super) fn into_set(self) -> LabelSet {
+    /// The labels, `__name__` among them: all, or those `kept` names.
+    pub(super) fn into_set(self, kept: Option<&[String]>) -> LabelSet {
+        let is_kept = |name: &str| kept.is_none_or(|kept| kept.iter().any(|label| label == name));
+
         match self {
-            Self::Built(labels) => labels,
-            Self::Indexed(index, series) => label_set(
-                index.metric().value(series).unwrap_or_default(),
-                index.labels(series),
-            ),
+            Self::Built(mut labels) => {
+                if kept.is_some() {
+                    labels.retain(|name, _| is_kept(name));
+                }
+
+                labels
+            }
+            Self::Indexed(index, series) => {
+                let metric = index.metric().value(series).unwrap_or_default();
+
+                std::iter::once((METRIC_NAME_LABEL, metric))
+                    .chain(index.labels(series))
+                    .filter(|(name, _)| is_kept(name))
+                    .map(owned)
+                    .collect()
+            }
         }
     }
 }
 
-fn label_set<'a>(metric: &'a str, labels: impl Iterator<Item = (&'a str, &'a str)>) -> LabelSet {
-    std::iter::once((METRIC_NAME_LABEL, metric))
-        .chain(labels)
-        .map(|(name, value)| (name.to_string(), value.to_string()))
-        .collect()
+fn owned((name, value): (&str, &str)) -> (String, String) {
+    (name.to_string(), value.to_string())
 }

@@ -48,20 +48,22 @@ impl PromQLEngine {
             Duration::from_micros(total_us as u64),
             req.time_range.end.0,
             req,
+            None,
         )
         .await
     }
 
     /// 从 `(at_us - range, at_us]` 拉一个 matrix（每个 series 的样本序列）。读到的行数超过
-    /// `max_scan_rows` 时停下并报错。
+    /// `max_scan_rows` 时停下并报错。`kept` is as for [`scan`](Self::scan).
     pub(super) async fn load_matrix(
         &self,
         vs: &VectorSelector,
         range: Duration,
         at_us: i64,
         req: &QueryRequest,
+        kept: Option<&[String]>,
     ) -> Result<Vec<Series>> {
-        let Some(scanned) = self.scan::<Series>(vs, range, at_us, req).await? else {
+        let Some(scanned) = self.scan::<Series>(vs, range, at_us, req, kept).await? else {
             return Err(Error::internal(
                 "a selector read that keeps its samples was given up",
             ));
@@ -75,14 +77,22 @@ impl PromQLEngine {
     /// 实现：按 QueryFile 裁剪时间窗，同时读几个文件（见 [`parallel`] 与 [`indexed`]）；没有 series
     /// 索引的文件只投影 timestamp/value/label 列，按 row group 统计与页索引跳过别的指标和窗口外的
     /// 部分。
+    ///
+    /// `kept` names the only labels of a series its caller looks at; the series may come without
+    /// the others, and then several come with the same labels. `None` keeps all of them.
     pub(super) async fn scan<S: SeriesSink + Send + 'static>(
         &self,
         vs: &VectorSelector,
         range: Duration,
         at_us: i64,
         req: &QueryRequest,
+        kept: Option<&[String]>,
     ) -> Result<Option<Vec<(LabelSet, S)>>> {
         let filter = MetricFilter::of(vs);
+
+        // Series of several metrics keep all their labels: dropping the name must still find the
+        // ones that differ in nothing else.
+        let kept = kept.filter(|_| filter.name().is_some());
 
         // 选择器上的 `@` / `offset` 修饰：先把求值时刻平移到生效时刻。
         let at_us = effective_eval_time(vs, at_us, req);
@@ -185,7 +195,7 @@ impl PromQLEngine {
             }
         }
 
-        Ok(Some(builder.finish()))
+        Ok(Some(builder.finish(kept)))
     }
 }
 

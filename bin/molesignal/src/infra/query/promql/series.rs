@@ -43,7 +43,7 @@ pub(super) fn batches_to_series(
         builder.push(batch)?;
     }
 
-    Ok(into_series(builder.finish()))
+    Ok(into_series(builder.finish(None)))
 }
 
 /// What a scan keeps of one series' samples: the samples themselves ([`Series`]), or what a
@@ -480,8 +480,8 @@ impl<'a, S: SeriesSink> SeriesBuilder<'a, S> {
         })
     }
 
-    /// The series by their labels, each finished.
-    pub(super) fn finish(self) -> Vec<(LabelSet, S)> {
+    /// The series by their labels, each finished, with only the labels `kept` names if it is given.
+    pub(super) fn finish(self, kept: Option<&[String]>) -> Vec<(LabelSet, S)> {
         let mut series = self
             .series
             .into_iter()
@@ -490,7 +490,7 @@ impl<'a, S: SeriesSink> SeriesBuilder<'a, S> {
                      labels, mut sink, ..
                  }| {
                     sink.finish();
-                    (labels.into_set(), sink)
+                    (labels.into_set(kept), sink)
                 },
             )
             .collect::<Vec<_>>();

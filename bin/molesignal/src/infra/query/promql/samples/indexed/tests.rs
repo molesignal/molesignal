@@ -6,9 +6,10 @@ use arrow::{
     datatypes::{Field, Schema as ArrowSchema},
 };
 use domain::{
+    metrics::{MemoryMetricDirectory, MetricDirectory, MetricObservation},
     storage::{
         DataSegment, DatasetState, IndexPolicy, PartitionPolicy, PhysicalDataset,
-        PhysicalDatasetId, StoragePolicy, primary_dataset_type, type_id,
+        PhysicalDatasetId, QueryFile, StoragePolicy, primary_dataset_type, type_id,
     },
     stream::{FieldDef, FieldType, Schema, StreamDefinition, StreamIndexType},
 };
@@ -249,7 +250,7 @@ async fn read<S: SeriesSink + Send + 'static>(
         .unwrap();
 
     assert!(joined);
-    builder.finish()
+    builder.finish(None)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -350,4 +351,122 @@ async fn an_index_is_used_only_when_it_says_enough() {
 
     assert_eq!(rows_read("load", labels, five_minutes), Some(7 * 20));
     assert_eq!(rows_read("load", labels, (0, HOUR - 1)), Some(0));
+}
+
+/// An aggregation reads its series with the labels it groups by and gets what it would from all of
+/// them, for a selector and for a function folded as it is read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_aggregation_groups_the_same_by_the_labels_it_asks_for() {
+    struct Written(Vec<DataSegment>);
+
+    #[async_trait]
+    impl QueryFileSource for Written {
+        async fn find(
+            &self,
+            org_id: &Id,
+            stream: &str,
+            stream_type: StreamType,
+            _range: TimeRange,
+        ) -> Result<Vec<QueryFile>> {
+            let files = self.0.iter().map(|segment| QueryFile {
+                id: Id::new(),
+                org_id: org_id.clone(),
+                stream: stream.into(),
+                stream_type,
+                dataset_type: primary_dataset_type(StreamType::METRICS).unwrap(),
+                object_key: segment.primary.object.key.as_str().to_owned(),
+                checksum: None,
+                etag: None,
+                time_range: segment.time_range,
+                rows: segment.row_count,
+                size_bytes: segment.primary.object.size_bytes,
+                min_values: Default::default(),
+                max_values: Default::default(),
+                value_sets: Default::default(),
+                address_ranges: Default::default(),
+                null_counts: Default::default(),
+                indexed_at_micros: None,
+                shard: None,
+                clustering: Default::default(),
+            });
+
+            Ok(files.collect())
+        }
+    }
+
+    let store: Arc<dyn ObjectStore> = Arc::new(InMemory::new());
+    let segments = written(store.clone(), true).await;
+    let directory = Arc::new(MemoryMetricDirectory::default());
+
+    let observed = ["requests", "load"].map(|metric| MetricObservation {
+        metric_name: metric.into(),
+        metric_kind: None,
+        labels: vec!["host".into(), "zone".into()],
+        first_seen: TimestampMicros(HOUR),
+        last_seen: TimestampMicros(HOUR + 7_200 * SECOND),
+    });
+
+    directory.record(&stream(), &observed).await.unwrap();
+
+    let engine =
+        PromQLEngine::new(Arc::new(Written(segments)), store).with_metric_directory(directory);
+    let at = HOUR + 4_000 * SECOND;
+
+    let request = QueryRequest {
+        org_id: Id::from_string("org"),
+        language: domain::query::QueryLanguage::Promql,
+        statement: String::new(),
+        time_range: TimeRange::new(TimestampMicros(at), TimestampMicros(at)),
+        stream: None,
+        limit: None,
+        step: None,
+        federation_clusters: Vec::new(),
+    };
+
+    let value = |query: String| {
+        let (engine, request) = (&engine, &request);
+
+        async move {
+            let expr = parser::parse(&query).unwrap();
+
+            engine.eval(&expr, request, at).await.map(|vector| {
+                vector
+                    .items
+                    .into_iter()
+                    .map(|(labels, value)| (labels, format!("{value:.9}")))
+                    .collect::<BTreeMap<_, _>>()
+            })
+        }
+    };
+
+    for operand in [
+        "requests",
+        "(load)",
+        "rate(requests[30m])",
+        "increase(load[30m])",
+        "irate(requests{host!=\"host-3\"}[10m])",
+        "max_over_time(load[10m])",
+    ] {
+        for by in [
+            "",
+            "by (zone)",
+            "by (zone, host)",
+            "by (__name__)",
+            "by (rack)",
+        ] {
+            let asked = value(format!("sum {by} ({operand})")).await.unwrap();
+            // `sort` keeps its operand as it is, and is not looked through.
+            let whole = value(format!("sum {by} (sort({operand}))")).await.unwrap();
+
+            assert!(!asked.is_empty(), "sum {by} ({operand})");
+            assert_eq!(asked, whole, "sum {by} ({operand})");
+        }
+    }
+
+    // Two metrics of the same host become one series once the name is dropped.
+    let error = value(r#"sum by (zone) (rate({__name__=~"requests|load"}[30m]))"#.into())
+        .await
+        .unwrap_err();
+
+    assert!(error.to_string().contains("same labelset"), "{error}");
 }

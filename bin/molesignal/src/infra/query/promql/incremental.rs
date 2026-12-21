@@ -321,6 +321,7 @@ impl PromQLEngine {
                     Duration::from_micros(total_us as u64),
                     req.time_range.end.0,
                     req,
+                    None,
                 )
                 .await?;
 

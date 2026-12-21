@@ -529,15 +529,20 @@ impl SeriesSink for RateFold {
 
 impl PromQLEngine {
     /// The instant `rate`, `increase` or `irate` of a range selector, folded as it is read; `None`
-    /// when its samples cannot be folded, and the caller reads them whole.
+    /// when its samples cannot be folded, and the caller reads them whole. `kept` is as for
+    /// [`scan`](Self::scan).
     pub(in crate::infra::query::promql) async fn fold_rate(
         &self,
         func: &str,
         ms: &MatrixSelector,
         at_us: i64,
         req: &QueryRequest,
+        kept: Option<&[String]>,
     ) -> Result<Option<InstantVector>> {
-        let Some(series) = self.scan::<RateFold>(&ms.vs, ms.range, at_us, req).await? else {
+        let Some(series) = self
+            .scan::<RateFold>(&ms.vs, ms.range, at_us, req, kept)
+            .await?
+        else {
             tracing::debug!(
                 func,
                 "promql samples out of time order; reading the window whole"

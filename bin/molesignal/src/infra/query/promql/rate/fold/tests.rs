@@ -442,7 +442,7 @@ fn a_selector_folds_rows_as_series_builder_reads_them() {
         assert_eq!(folds.seal(bound), Some(0));
     }
 
-    let folds = folds.finish();
+    let folds = folds.finish(None);
     let series = batches_to_series(&files, &matchers, &filter, 0, 45_000_000, usize::MAX).unwrap();
     let window = RangeWindow::new(45_000_000, Duration::from_secs(45));
 
