@@ -207,8 +207,12 @@ pub struct RecordBuilder {
     /// 当前 active generation 的 WAL namespace 与逐行 sequence sidecar。
     active_writer: Option<BufferWriter>,
     active_sequences: Vec<WalSequence>,
-    /// 发布失败后等待重试的 immutable generations（最旧优先）。
+    /// Immutable generations waiting for a flush, oldest first: full ones, and ones whose flush
+    /// failed.
     pending: VecDeque<BufferedRecordBatch>,
+    /// Bytes at which the active generation is sealed and a new one starts, see
+    /// [`Self::with_generation_limit`].
+    generation_limit: usize,
     /// 正在编码 / 上传 / Catalog commit 的 generation。发布期间查询仍必须看见它。
     inflight: Option<BufferedRecordBatch>,
 }
@@ -250,8 +254,18 @@ impl RecordBuilder {
             active_writer: None,
             active_sequences: Vec::new(),
             pending: VecDeque::new(),
+            generation_limit: usize::MAX,
             inflight: None,
         }
+    }
+
+    /// Seals the active generation once it holds `bytes`, even while an earlier one is being
+    /// flushed. A flush takes several times its generation in memory, so without a limit a stream
+    /// written faster than it is flushed makes each generation, and each flush, larger than the
+    /// one before.
+    pub fn with_generation_limit(mut self, bytes: usize) -> Self {
+        self.generation_limit = bytes.max(1);
+        self
     }
 
     pub fn row_count(&self) -> usize {
@@ -299,6 +313,33 @@ impl RecordBuilder {
             .unwrap_or_default()
     }
 
+    /// Seals the active generation when a batch of `writer` at `sequence` must start a new one.
+    /// Call it before accounting for the batch, so its bytes count for the generation it joins.
+    pub fn make_room(&mut self, writer: &BufferWriter, sequence: WalSequence) -> Result<()> {
+        // A generation has one writer. Rows of a new writer epoch (this process took a new one
+        // after being fenced) start a new generation; the old one waits for its flush, which
+        // the fence refuses, and is then dropped.
+        let writer_changed = self
+            .active_writer
+            .as_ref()
+            .is_some_and(|active_writer| active_writer != writer);
+
+        // Batches written in one WAL object share a sequence, and a generation covers a sequence
+        // whole, so a full one ends only where the next sequence starts.
+        let full = self.approx_size_bytes >= self.generation_limit
+            && self
+                .active_sequences
+                .last()
+                .is_some_and(|last| *last < sequence);
+
+        if self.row_count > 0 && (writer_changed || full) {
+            let sealed = self.finish_active()?;
+            self.pending.push_back(sealed);
+        }
+
+        Ok(())
+    }
+
     /// Appends a batch that is in the WAL at `sequence`.
     ///
     /// The batch's columns are matched to the buffer's by name: a buffer column the batch lacks is
@@ -311,18 +352,7 @@ impl RecordBuilder {
         writer: &BufferWriter,
         sequence: WalSequence,
     ) -> Result<()> {
-        // A generation has one writer. Rows of a new writer epoch (this process took a new one
-        // after being fenced) start a new generation; the old one waits for its flush, which
-        // the fence refuses, and is then dropped.
-        if self.row_count > 0
-            && self
-                .active_writer
-                .as_ref()
-                .is_some_and(|active_writer| active_writer != writer)
-        {
-            let sealed = self.finish_active()?;
-            self.pending.push_back(sealed);
-        }
+        self.make_room(writer, sequence)?;
 
         if let Some(previous) = self.active_sequences.last()
             && sequence < *previous
@@ -400,15 +430,23 @@ impl RecordBuilder {
         Ok(())
     }
 
-    /// 返回当前 generation 是否满足 rotation 条件；retry 优先于 size/age。
+    /// Generations a flush has not taken yet, the active one included.
+    pub fn waiting_generations(&self) -> usize {
+        self.pending.len() + usize::from(self.row_count > 0)
+    }
+
+    /// 返回当前 generation 是否满足 rotation 条件；等待中的 generation 优先于 size/age。
     pub fn rotation_due(
         &self,
         max_bytes: usize,
         max_age: Duration,
         now: Instant,
     ) -> Option<RotationReason> {
-        if !self.pending.is_empty() {
-            return Some(RotationReason::Retry);
+        if let Some(oldest) = self.pending.front() {
+            return Some(match oldest.failed() {
+                true => RotationReason::Retry,
+                false => RotationReason::Size,
+            });
         }
 
         if self.row_count == 0 {

@@ -173,6 +173,7 @@ impl DurableIntakeSink {
         } = batch;
 
         let apply: super::object_wal::ApplyToBuffer = Box::new(move |records, writer, sequence| {
+            records.make_room(writer, sequence)?;
             records.sync_schema(&projected);
             records.add_accounted_bytes(reservation.commit());
             records.add_collected_bytes(collected_bytes);
