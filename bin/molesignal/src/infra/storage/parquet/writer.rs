@@ -47,6 +47,13 @@ const ZSTD_LEVEL: i32 = 1;
 /// keeps the writer from splitting a block of long values into pages that cross blocks.
 const NGRAM_PAGE_BYTES: usize = 64 * 1024 * 1024;
 
+/// Most bytes of a column's dictionary, except in metrics files. A column with more values than fit
+/// gives its dictionary up part way through a row group, and any row read from the group then costs
+/// the dictionary first: at the default 1 MB, reading the last hundred rows of a file of 16 columns
+/// spent six times as long on dictionaries as on rows. A column that keeps its dictionary has few
+/// values, and the file as a whole is no larger.
+const DICTIONARY_BYTES: usize = 64 * 1024;
+
 /// The codec of every Parquet file written: data files and partition manifests.
 pub(crate) fn compression() -> Compression {
     Compression::ZSTD(ZstdLevel::try_new(ZSTD_LEVEL).expect("a valid zstd level"))
@@ -184,6 +191,8 @@ pub(crate) async fn upload_tantivy_archive(
 /// Times are stored as the differences between one row and the next, except in a metrics stream,
 /// whose rows start over with every series: hardly two rows of any other stream share a time, so a
 /// dictionary would hold all of them, and even a query for a few rows would decompress it.
+/// Integers with too many values for a dictionary (see [`DICTIONARY_BYTES`]) are stored the same
+/// way.
 pub(super) fn writer_properties(
     stream: &StreamDefinition,
     schema: &ArrowSchema,
@@ -204,15 +213,20 @@ pub(super) fn writer_properties(
     }
 
     if stream.stream_type != StreamType::METRICS {
-        for field in schema
-            .fields()
-            .iter()
-            .filter(|field| matches!(field.data_type(), DataType::Timestamp(..)))
-        {
+        properties = properties.set_dictionary_page_size_limit(DICTIONARY_BYTES);
+
+        for field in schema.fields() {
             let column = ColumnPath::from(field.name().clone());
-            properties = properties
-                .set_column_dictionary_enabled(column.clone(), false)
-                .set_column_encoding(column, Encoding::DELTA_BINARY_PACKED);
+
+            properties = match field.data_type() {
+                DataType::Timestamp(..) => properties
+                    .set_column_dictionary_enabled(column.clone(), false)
+                    .set_column_encoding(column, Encoding::DELTA_BINARY_PACKED),
+                DataType::Int64 => {
+                    properties.set_column_encoding(column, Encoding::DELTA_BINARY_PACKED)
+                }
+                _ => properties,
+            };
         }
     }
 
@@ -444,6 +458,57 @@ mod tests {
             let read = reader.build().unwrap().next().unwrap().unwrap();
             assert_eq!(read.column(0), batch.column(0));
         }
+    }
+
+    /// A column of few values keeps its dictionary; one of many gives it up once it is full, and
+    /// integers are differences from there on.
+    #[test]
+    fn a_dictionary_holds_only_few_values() {
+        use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+
+        const ROWS: i64 = 40_000;
+
+        let stream = sample_stream();
+        let batch = RecordBatch::try_new(
+            to_arrow(&stream.schema),
+            vec![
+                Arc::new(TimestampMicrosecondArray::from_iter_values(0..ROWS).with_timezone("UTC")),
+                Arc::new(StringArray::from_iter_values(
+                    (0..ROWS).map(|row| ["info", "error"][(row % 2) as usize]),
+                )),
+                Arc::new(Int64Array::from_iter_values(
+                    (0..ROWS).map(|row| row * 7_919 % 1_000_003),
+                )),
+            ],
+        )
+        .unwrap();
+
+        let encoded = encode_parquet(&stream, &batch).unwrap();
+        let reader = ParquetRecordBatchReaderBuilder::try_new(encoded).unwrap();
+        let group = reader.metadata().row_group(0);
+
+        let dictionary = |column: usize| {
+            let column = group.column(column);
+            column.data_page_offset() - column.dictionary_page_offset().unwrap()
+        };
+
+        assert!(dictionary(1) < 100);
+        assert!(dictionary(2) as usize <= DICTIONARY_BYTES + 8 * 1024);
+
+        assert!(
+            group
+                .column(2)
+                .encodings()
+                .any(|encoding| encoding == Encoding::DELTA_BINARY_PACKED)
+        );
+
+        let read: Vec<RecordBatch> = reader
+            .build()
+            .unwrap()
+            .map(|batch| batch.unwrap())
+            .collect();
+        let latency = arrow::compute::concat_batches(&read[0].schema(), &read).unwrap();
+        assert_eq!(latency.column(2), batch.column(2));
     }
 
     /// The pages of every column of a stream with an `ngram` field start on blocks, the `ngram`
