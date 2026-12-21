@@ -182,7 +182,7 @@ impl IamService {
             Err(error) => return Err(error),
         };
 
-        if let Some(reason) = user_access_denial(&user) {
+        if let Some(reason) = user_access_denial(user.disabled, user.status) {
             return Err(Error::unauthorized(reason));
         }
 

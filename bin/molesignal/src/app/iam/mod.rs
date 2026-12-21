@@ -9,7 +9,7 @@ use argon2::{
 };
 use domain::iam::{
     IamMembershipRepository, OrganizationRepository, User, UserRepository, UserStatus,
-    sessions_always_valid,
+    access::IamTokenOwner, refuse_disabled_organization, sessions_always_valid,
 };
 use kernel::{Error, Result, ids::Id};
 use parking_lot::RwLock;
@@ -98,7 +98,7 @@ impl IamService {
 
         check_password(password, &user.password_hash).await?;
 
-        if let Some(reason) = user_access_denial(&user) {
+        if let Some(reason) = user_access_denial(user.disabled, user.status) {
             return Err(Error::forbidden(reason));
         }
 
@@ -111,17 +111,11 @@ impl IamService {
     pub async fn ensure_user_access(&self, id: &Id) -> Result<()> {
         let user = match self.users.get(id).await {
             Ok(user) => user,
-            Err(Error::NotFound(_)) => {
-                return Err(Error::unauthorized("authenticated user no longer exists"));
-            }
+            Err(Error::NotFound(_)) => return Err(user_gone()),
             Err(error) => return Err(error),
         };
 
-        if let Some(reason) = user_access_denial(&user) {
-            return Err(Error::unauthorized(reason));
-        }
-
-        Ok(())
+        refuse_user(user.disabled, user.status)
     }
 
     /// Re-check the organization behind an already-issued credential so a
@@ -129,11 +123,7 @@ impl IamService {
     pub async fn ensure_organization_access(&self, id: &Id) -> Result<()> {
         let organization = match self.orgs.get(id).await {
             Ok(organization) => organization,
-            Err(Error::NotFound(_)) => {
-                return Err(Error::unauthorized(
-                    "authenticated organization no longer exists",
-                ));
-            }
+            Err(Error::NotFound(_)) => return Err(organization_gone()),
             Err(error) => return Err(error),
         };
 
@@ -339,12 +329,39 @@ impl IamService {
     }
 }
 
-fn user_access_denial(user: &User) -> Option<&'static str> {
-    if user.disabled {
+/// The checks of [`IamService::ensure_user_access`] on the owner of an API token, read with it.
+pub fn refuse_token_owner(owner: Option<IamTokenOwner>) -> Result<()> {
+    let owner = owner.ok_or_else(user_gone)?;
+    refuse_user(owner.disabled, owner.status)
+}
+
+/// The checks of [`IamService::ensure_organization_access`] on the organization of an API token,
+/// read with it: whether it is disabled, `None` once it is gone.
+pub fn refuse_token_organization(disabled: Option<bool>) -> Result<()> {
+    refuse_disabled_organization(disabled.ok_or_else(organization_gone)?)
+}
+
+fn user_gone() -> Error {
+    Error::unauthorized("authenticated user no longer exists")
+}
+
+fn organization_gone() -> Error {
+    Error::unauthorized("authenticated organization no longer exists")
+}
+
+fn refuse_user(disabled: bool, status: UserStatus) -> Result<()> {
+    match user_access_denial(disabled, status) {
+        Some(reason) => Err(Error::unauthorized(reason)),
+        None => Ok(()),
+    }
+}
+
+fn user_access_denial(disabled: bool, status: UserStatus) -> Option<&'static str> {
+    if disabled {
         return Some("user disabled");
     }
 
-    match user.status {
+    match status {
         UserStatus::Pending => Some("account pending approval"),
         UserStatus::Rejected => Some("account registration was rejected"),
         UserStatus::Active => None,
@@ -417,6 +434,38 @@ mod tests {
     use domain::iam::{IamAssignedRole, IamContext, IamScope};
 
     use super::*;
+
+    #[test]
+    fn a_token_is_refused_once_its_owner_or_its_organization_is() {
+        let refusal = |refused: Result<()>| match refused {
+            Ok(()) => (200, String::new()),
+            Err(error) => (error.http_status_code(), error.to_string()),
+        };
+
+        let owner = |disabled, status| Some(IamTokenOwner { disabled, status });
+
+        for (owner, status, reason) in [
+            (owner(false, UserStatus::Active), 200, ""),
+            (owner(true, UserStatus::Active), 401, "user disabled"),
+            (owner(false, UserStatus::Pending), 401, "pending approval"),
+            (owner(false, UserStatus::Rejected), 401, "rejected"),
+            (None, 401, "user no longer exists"),
+        ] {
+            let (code, message) = refusal(refuse_token_owner(owner));
+            assert_eq!(code, status, "{owner:?}");
+            assert!(message.contains(reason), "{owner:?}: {message}");
+        }
+
+        for (disabled, status, reason) in [
+            (Some(false), 200, ""),
+            (Some(true), 403, "organization is disabled"),
+            (None, 401, "organization no longer exists"),
+        ] {
+            let (code, message) = refusal(refuse_token_organization(disabled));
+            assert_eq!(code, status, "{disabled:?}");
+            assert!(message.contains(reason), "{disabled:?}: {message}");
+        }
+    }
 
     #[test]
     fn hash_verify_roundtrip() {

@@ -21,7 +21,7 @@ const RECOVERY_PATHS: &[&str] = &[
     "/api/v1/iam/capabilities",
 ];
 
-fn is_recovery_path(path: &str) -> bool {
+pub(super) fn is_recovery_path(path: &str) -> bool {
     let under = |parent: &str| {
         path.strip_prefix(parent)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))

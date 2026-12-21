@@ -28,15 +28,18 @@ use kernel::{Error, ids::Id, time::TimestampMicros};
 use postgres::repositories::audit_events::AuditEvent;
 use signals::trace_context::{TraceTrust, update_current_trace_context};
 
-use super::organization_status::refuse_closed;
-use crate::api::{AppState, http::session_cookie};
+use super::organization_status::{is_recovery_path, refuse_closed};
+use crate::{
+    api::{AppState, http::session_cookie},
+    app::iam::{refuse_token_organization, refuse_token_owner},
+};
 
 mod api_tokens;
 pub(crate) mod oauth;
 
 pub(crate) use api_tokens::authenticate_api_token_identity_with_metadata;
+use api_tokens::{acts_for_a_user, verify_api_token_with_metadata};
 pub use api_tokens::{authenticate_api_token, authenticate_bearer, verify_api_token};
-use api_tokens::{ensure_token_owner, verify_api_token_with_metadata};
 
 #[derive(Debug, Clone)]
 pub(crate) enum AuthenticatedCredential {
@@ -183,27 +186,42 @@ pub async fn auth_layer(
         (context, AuthenticatedCredential::UserJwt)
     };
 
-    // Whether the token's owner still has access, and whether the organization is open, are read
-    // next to what the token may do. A session was checked when it was admitted.
-    let token = matches!(credential, AuthenticatedCredential::ApiToken { .. }).then(|| ctx.clone());
+    // Everything a request rests on is read as it is now. Whether the organization is open comes
+    // last: a refusal of the credential itself says more.
+    let (capability_snapshot, open) = match &credential {
+        AuthenticatedCredential::ApiToken { .. } => {
+            let request = state.iam.access.token_context(&ctx).await?;
+            let organization_disabled = request.organization_disabled;
 
-    let owner = async {
-        match &token {
-            Some(token) => ensure_token_owner(token, state.iam.service.as_ref()).await,
-            None => Ok(()),
+            if acts_for_a_user(&ctx) {
+                refuse_token_owner(request.owner)?;
+            }
+
+            let snapshot = state
+                .iam
+                .access
+                .enrich_token_context(&mut ctx, request)
+                .await?;
+
+            let open = match is_recovery_path(&path) {
+                true => Ok(()),
+                false => refuse_token_organization(organization_disabled),
+            };
+
+            (snapshot, open)
+        }
+        // The user of a session was checked when the session was admitted.
+        AuthenticatedCredential::UserJwt | AuthenticatedCredential::OAuthAccess { .. } => {
+            let organization = ctx.org_id.clone();
+
+            let (snapshot, open) = futures::join!(
+                state.iam.access.enrich_context(&mut ctx),
+                refuse_closed(&organization, &path, state.iam.service.as_ref())
+            );
+
+            (snapshot?, open)
         }
     };
-
-    let organization = ctx.org_id.clone();
-
-    let (owner, capability_snapshot, open) = futures::join!(
-        owner,
-        state.iam.access.enrich_context(&mut ctx),
-        refuse_closed(&organization, &path, state.iam.service.as_ref())
-    );
-
-    owner?;
-    let capability_snapshot = capability_snapshot?;
 
     let debug_token = req
         .headers()

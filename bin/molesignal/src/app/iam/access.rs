@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use dashmap::DashMap;
 use domain::iam::{
     IamAssignedRole, IamContext, IamPlatformAdministratorRepository, IamScope,
-    access::{IamPlatformGrant, IamRepository},
+    access::{IamPlatformGrant, IamRepository, IamTokenRequest},
     navigation::IamRouteAccess,
 };
 use kernel::{Result, ids::Id, time::TimestampMicros};
@@ -229,12 +229,34 @@ impl IamAccessService {
     /// Resolve and attach the current server-side snapshot to a request context.
     pub async fn enrich_context(&self, context: &mut IamContext) -> Result<IamCapabilitySnapshot> {
         let snapshot = self.capabilities(&IamSubject::from(&*context)).await?;
-        context.permissions = snapshot.permissions.iter().cloned().collect();
-        context.display_role = snapshot.display_role.clone();
-        context.roles = snapshot.roles.clone();
-        context.policy_version = snapshot.version;
+        attach(&snapshot, context);
         Ok(snapshot)
     }
+
+    /// What the API token of `context` rests on, as of now: its owner and its organization, for the
+    /// caller to check, and what [`Self::enrich_token_context`] makes the snapshot from.
+    pub async fn token_context(&self, context: &IamContext) -> Result<IamTokenRequest> {
+        self.token_request(&IamSubject::from(context)).await
+    }
+
+    /// [`Self::enrich_context`] for an API token of which `request` was read already.
+    pub async fn enrich_token_context(
+        &self,
+        context: &mut IamContext,
+        request: IamTokenRequest,
+    ) -> Result<IamCapabilitySnapshot> {
+        let subject = IamSubject::from(&*context);
+        let snapshot = self.token_capabilities(&subject, request).await?;
+        attach(&snapshot, context);
+        Ok(snapshot)
+    }
+}
+
+fn attach(snapshot: &IamCapabilitySnapshot, context: &mut IamContext) {
+    context.permissions = snapshot.permissions.iter().cloned().collect();
+    context.display_role = snapshot.display_role.clone();
+    context.roles = snapshot.roles.clone();
+    context.policy_version = snapshot.version;
 }
 
 #[cfg(test)]

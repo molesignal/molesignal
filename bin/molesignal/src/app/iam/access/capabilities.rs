@@ -10,7 +10,7 @@ use std::{
 
 use domain::iam::{
     IamAssignedRole, IamScope,
-    access::{IamPlatformGrant, IamPrincipalType, IamTokenGrant},
+    access::{IamPlatformGrant, IamPrincipalType, IamTokenGrant, IamTokenRequest, IamVersions},
     catalog::IamPermissionScope,
     super_administrator,
 };
@@ -20,12 +20,15 @@ use super::{IamAccessService, IamAttributes, IamCapabilitySnapshot, IamSubject, 
 
 impl IamAccessService {
     pub async fn capabilities(&self, subject: &IamSubject) -> Result<IamCapabilitySnapshot> {
-        // A token is not root's session: see `token_access` for what root's own tokens hold.
-        let root = subject.scope != IamScope::ApiToken
-            && self
-                .iam_platform_administrators
-                .is_active(&subject.user_id)
-                .await?;
+        if subject.scope == IamScope::ApiToken {
+            let request = self.token_request(subject).await?;
+            return self.token_capabilities(subject, request).await;
+        }
+
+        let root = self
+            .iam_platform_administrators
+            .is_active(&subject.user_id)
+            .await?;
 
         // A platform session is open to the configured root, and to whoever was granted platform
         // permissions in the platform organization. The grant is read again on every request.
@@ -43,22 +46,59 @@ impl IamAccessService {
             Ok(Some(grant))
         };
 
-        // An API token is read again on every request too: revoking it, or disabling its service
-        // account, takes effect at once even while a snapshot of it is cached.
-        let token_grant = async {
-            if subject.scope != IamScope::ApiToken {
-                return Ok(None);
-            }
-
-            self.token_grant(subject).await.map(Some)
-        };
-
-        let (platform_grant, token_grant, versions) = futures::try_join!(
+        let (platform_grant, versions) = futures::try_join!(
             platform_grant,
-            token_grant,
             self.repository.versions(&subject.organization_id)
         )?;
 
+        self.resolved(subject, root, platform_grant, None, versions)
+            .await
+    }
+
+    /// What the subject's API token rests on, as of now. It is read again on every request:
+    /// revoking the token, or disabling its service account, takes effect at once even while a
+    /// snapshot of it is cached.
+    pub(super) async fn token_request(&self, subject: &IamSubject) -> Result<IamTokenRequest> {
+        let token_id = subject
+            .credential_token_id
+            .as_ref()
+            .ok_or_else(|| Error::unauthorized("API token request names no token"))?;
+
+        self.repository
+            .token_request(
+                &subject.organization_id,
+                token_id,
+                &subject.user_id,
+                TimestampMicros::now(),
+            )
+            .await
+    }
+
+    /// What the subject's API token may still do.
+    pub(super) async fn token_grant(&self, subject: &IamSubject) -> Result<IamTokenGrant> {
+        still_granted(self.token_request(subject).await?.grant)
+    }
+
+    pub(super) async fn token_capabilities(
+        &self,
+        subject: &IamSubject,
+        request: IamTokenRequest,
+    ) -> Result<IamCapabilitySnapshot> {
+        let grant = still_granted(request.grant)?;
+
+        // A token is not root's session: see `token_access` for what root's own tokens hold.
+        self.resolved(subject, false, None, Some(grant), request.versions)
+            .await
+    }
+
+    async fn resolved(
+        &self,
+        subject: &IamSubject,
+        root: bool,
+        platform_grant: Option<IamPlatformGrant>,
+        token_grant: Option<IamTokenGrant>,
+        versions: IamVersions,
+    ) -> Result<IamCapabilitySnapshot> {
         let version = versions.policy;
 
         let mut cache_key = SnapshotCacheKey {
@@ -190,19 +230,6 @@ impl IamAccessService {
         Ok(snapshot)
     }
 
-    /// What the subject's API token may still do.
-    pub(super) async fn token_grant(&self, subject: &IamSubject) -> Result<IamTokenGrant> {
-        let token_id = subject
-            .credential_token_id
-            .as_ref()
-            .ok_or_else(|| Error::unauthorized("API token request names no token"))?;
-
-        self.repository
-            .api_token_grant(&subject.organization_id, token_id, TimestampMicros::now())
-            .await?
-            .ok_or_else(|| Error::unauthorized("API token revoked or expired"))
-    }
-
     /// A token's access: what its principal holds, narrowed to the token's ceiling. A public RUM
     /// credential belongs to its application, which holds nothing beyond the ceiling. Root's own
     /// tokens hold what root holds in the organization they belong to; only a platform session
@@ -316,6 +343,10 @@ impl IamAccessService {
 
         Ok((permissions, roles))
     }
+}
+
+fn still_granted(grant: Option<IamTokenGrant>) -> Result<IamTokenGrant> {
+    grant.ok_or_else(|| Error::unauthorized("API token revoked or expired"))
 }
 
 fn platform_grant_key(grant: &IamPlatformGrant) -> String {

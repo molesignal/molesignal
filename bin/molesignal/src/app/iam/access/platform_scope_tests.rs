@@ -15,8 +15,8 @@ use domain::iam::{
     access::{
         IamCrossOrgGrant, IamCrossOrgGrantQuery, IamCrossOrgGrantStatus, IamPlatformGrant,
         IamPrincipalType, IamRelationshipQuery, IamRepository, IamResourceRelationship,
-        IamRoleBinding, IamTokenGrant, IamVersions, ResolvedIamResourceRelationship,
-        ResolvedIamRoleBinding,
+        IamRoleBinding, IamTokenGrant, IamTokenRequest, IamVersions,
+        ResolvedIamResourceRelationship, ResolvedIamRoleBinding,
     },
     catalog::{IamPermissionCatalog, IamPermissionDefinition, IamPermissionScope},
     navigation::{IamRouteCatalog, IamRouteDefinition, IamRoutePermissionMode, IamRouteScope},
@@ -166,16 +166,22 @@ impl IamRepository for FakeIam {
         Ok(user_id.0 == MEMBER)
     }
 
-    async fn api_token_grant(
+    async fn token_request(
         &self,
+        organization_id: &Id,
         _: &Id,
         _: &Id,
         _: TimestampMicros,
-    ) -> Result<Option<IamTokenGrant>> {
-        Ok(Some(IamTokenGrant {
-            ceiling: None,
-            service_account_role_id: None,
-        }))
+    ) -> Result<IamTokenRequest> {
+        Ok(IamTokenRequest {
+            versions: self.versions(organization_id).await?,
+            grant: Some(IamTokenGrant {
+                ceiling: None,
+                service_account_role_id: None,
+            }),
+            owner: None,
+            organization_disabled: Some(false),
+        })
     }
 
     /// A role that still lists a platform permission, as one could in a database not yet

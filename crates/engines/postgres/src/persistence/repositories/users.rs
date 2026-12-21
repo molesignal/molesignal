@@ -20,6 +20,14 @@ impl PgUserRepository {
     }
 }
 
+pub(super) fn user_status(stored: &str) -> UserStatus {
+    match stored {
+        "pending" => UserStatus::Pending,
+        "rejected" => UserStatus::Rejected,
+        _ => UserStatus::Active,
+    }
+}
+
 fn row_to_user(row: sqlx::postgres::PgRow) -> Result<User> {
     Ok(User {
         id: Id::from_string(row.try_get::<String, _>("id").map_err(sqlx_err)?),
@@ -29,15 +37,11 @@ fn row_to_user(row: sqlx::postgres::PgRow) -> Result<User> {
         bio: row.try_get("bio").map_err(sqlx_err)?,
         password_hash: row.try_get("password_hash").map_err(sqlx_err)?,
         disabled: row.try_get("disabled").map_err(sqlx_err)?,
-        status: match row
-            .try_get::<String, _>("status")
-            .map_err(sqlx_err)?
-            .as_str()
-        {
-            "pending" => UserStatus::Pending,
-            "rejected" => UserStatus::Rejected,
-            _ => UserStatus::Active,
-        },
+        status: user_status(
+            row.try_get::<String, _>("status")
+                .map_err(sqlx_err)?
+                .as_str(),
+        ),
         created_at: row
             .try_get::<TimestampMicros, _>("created_at")
             .map_err(sqlx_err)?,
