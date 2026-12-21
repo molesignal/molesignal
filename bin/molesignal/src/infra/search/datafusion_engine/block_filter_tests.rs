@@ -326,3 +326,47 @@ async fn counts_on_pages_are_what_datafusion_counts() {
         assert!(!counted.rows.is_empty(), "{statement}");
     }
 }
+
+#[tokio::test]
+async fn a_page_found_on_encoded_pages_is_what_datafusion_reads() {
+    let engine = engine().await;
+    let window = "CAST(_timestamp AS BIGINT) >= 500 AND CAST(_timestamp AS BIGINT) < 1002000";
+    let mut statements = Vec::new();
+
+    for condition in [
+        "",
+        " AND message LIKE '%code=3%'",
+        " AND message ILIKE '%NEEDLE0001%'",
+        " AND message = 'request processed code=5'",
+        " AND message LIKE '%absent%'",
+    ] {
+        for order in ["DESC", "ASC"] {
+            for (rows, then) in [(1, ""), (100, ", message ASC"), (1_500, ", message DESC")] {
+                statements.push(format!(
+                    "SELECT _timestamp, message FROM logs WHERE {window}{condition} \
+                     ORDER BY _timestamp {order}{then} LIMIT {rows}"
+                ));
+            }
+        }
+    }
+
+    let mut from_rows = Vec::new();
+
+    for statement in &statements {
+        from_rows.push(run(&engine, statement).await);
+    }
+
+    let engine = engine.with_parquet_metadata_cache(parquet_metadata_cache(1024 * 1024));
+
+    for (statement, expected) in statements.iter().zip(from_rows) {
+        let found = run(&engine, statement).await;
+
+        assert_eq!(found.rows, expected.rows, "{statement}");
+        assert_eq!(found.scanned_rows, expected.scanned_rows, "{statement}");
+        assert_eq!(
+            found.rows.is_empty(),
+            statement.contains("absent"),
+            "{statement}"
+        );
+    }
+}

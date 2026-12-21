@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! The conditions of a statement that reads the rows of one table one by one, when they are only
-//! equalities and bounds of the row time: counts kept by field and minute then tell where its
-//! newest or oldest rows lie.
+//! The conditions of a statement that reads the rows of one table one by one. When they are only
+//! equalities and bounds of the row time, counts kept by field and minute tell where its newest or
+//! oldest rows lie; when a scan can test all of them, it finds those rows itself.
 
 use sqlparser::ast::{GroupByExpr, SetExpr};
 
 use super::{
+    NumberRange,
     conditions::{Conditions, TimeWindow, collect_conditions},
     plain, reads_only, single_query,
 };
@@ -22,10 +23,76 @@ pub struct RowFilters {
     pub to: Option<i64>,
 }
 
+/// The whole WHERE of a statement: every condition a scan tests, all of which a row meets.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RowConditions {
+    /// Equality conditions `(column, literal)`.
+    pub filters: Vec<(String, String)>,
+    /// `column ILIKE '%text%'`: `(column, text in lower case)`.
+    pub contains: Vec<(String, String)>,
+    /// `column LIKE '%text%'`: `(column, text as written)`.
+    pub holding: Vec<(String, String)>,
+    /// Comparisons of a column other than the row time with a number.
+    pub ranges: Vec<(String, NumberRange)>,
+    /// The row time window `[from, to)` in microseconds; `None` on a side without a bound.
+    pub from: Option<i64>,
+    pub to: Option<i64>,
+}
+
 /// The conditions of `sql` when it reads `table` alone, ungrouped, and its WHERE, if any, is a
 /// conjunction of `column = 'literal'` and bounds of the row time. What it selects, how it orders
 /// and how many rows it takes are not looked at.
 pub fn row_filters(sql: &str, table: &str) -> Option<RowFilters> {
+    let conditions = of_rows(
+        sql,
+        table,
+        Conditions {
+            window: Some(TimeWindow::default()),
+            ..Conditions::default()
+        },
+    )?;
+
+    if !conditions.contains.is_empty() {
+        return None;
+    }
+
+    let window = conditions.window.unwrap_or_default();
+
+    Some(RowFilters {
+        filters: conditions.filters,
+        from: window.from,
+        to: window.to,
+    })
+}
+
+/// As [`row_filters`], with texts a column holds and comparisons with numbers among the
+/// conditions.
+pub fn row_conditions(sql: &str, table: &str) -> Option<RowConditions> {
+    let conditions = of_rows(
+        sql,
+        table,
+        Conditions {
+            window: Some(TimeWindow::default()),
+            holding: Some(Vec::new()),
+            ranges: Some(Vec::new()),
+            ..Conditions::default()
+        },
+    )?;
+
+    let window = conditions.window.unwrap_or_default();
+
+    Some(RowConditions {
+        filters: conditions.filters,
+        contains: conditions.contains,
+        holding: conditions.holding.unwrap_or_default(),
+        ranges: conditions.ranges.unwrap_or_default(),
+        from: window.from,
+        to: window.to,
+    })
+}
+
+/// The conditions of a statement that reads `table` alone, ungrouped: those `allowed` has room for.
+fn of_rows(sql: &str, table: &str, mut allowed: Conditions) -> Option<Conditions> {
     let query = single_query(sql)?;
 
     let SetExpr::Select(select) = query.body.as_ref() else {
@@ -41,26 +108,11 @@ pub fn row_filters(sql: &str, table: &str) -> Option<RowFilters> {
         return None;
     }
 
-    let mut conditions = Conditions {
-        window: Some(TimeWindow::default()),
-        ..Conditions::default()
-    };
-
     if let Some(selection) = &select.selection {
-        collect_conditions(selection, &mut conditions)?;
+        collect_conditions(selection, &mut allowed)?;
     }
 
-    if !conditions.contains.is_empty() {
-        return None;
-    }
-
-    let window = conditions.window.unwrap_or_default();
-
-    Some(RowFilters {
-        filters: conditions.filters,
-        from: window.from,
-        to: window.to,
-    })
+    Some(allowed)
 }
 
 #[cfg(test)]
@@ -105,5 +157,26 @@ mod tests {
         ] {
             assert_eq!(row_filters(sql, "logs"), None, "{sql}");
         }
+    }
+
+    #[test]
+    fn a_scan_takes_texts_and_numbers_too() {
+        let sql = "SELECT _timestamp FROM logs WHERE level = 'ERROR' AND message LIKE '%Slow%' \
+                   AND route ILIKE '%Cart%' AND duration >= 1000 AND _timestamp < 9000 \
+                   ORDER BY _timestamp DESC LIMIT 100";
+
+        let conditions = row_conditions(sql, "logs").unwrap();
+
+        assert_eq!(conditions.filters, [pair("level", "ERROR")]);
+        assert_eq!(conditions.holding, [pair("message", "Slow")]);
+        assert_eq!(conditions.contains, [pair("route", "cart")]);
+        assert_eq!(conditions.ranges[0].0, "duration");
+        assert_eq!((conditions.from, conditions.to), (None, Some(9000)));
+
+        assert_eq!(row_filters(sql, "logs"), None);
+        assert_eq!(
+            row_conditions("SELECT a FROM logs WHERE a = 'x' OR b = 'y'", "logs"),
+            None
+        );
     }
 }

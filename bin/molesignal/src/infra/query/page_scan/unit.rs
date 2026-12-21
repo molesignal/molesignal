@@ -1,244 +1,30 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! A file opened for a scan, and the runs of its rows that are counted one at a time.
+//! A run of a file's rows that is scanned on its own: which of them still pass, and what those that
+//! do are counted by.
 
 use std::{ops::Range, sync::Arc};
 
+use bytes::Bytes;
 use datafusion::error::Result;
-use object_store::{ObjectStore, path::Path};
-use parquet::{basic::Type as PhysicalType, file::metadata::ParquetMetaData};
+use object_store::ObjectStore;
+use parquet::column::page::Page;
 
 use super::{
-    Scan, ScannedFile, Tally,
-    column::Column,
+    column::{Column, Pages},
     condition::{Proof, Test, by_value},
-    cut,
     encoding::{Encoded, corrupt, values},
+    file::{By, File, Run},
     tally::{Bars, ByValue, Counted, times, value_of_page},
 };
-use crate::infra::{query::parquet_table::timestamp_column, storage::arrow_schema::TS_COL};
-
-/// A condition on a column of a file.
-struct Condition {
-    column: usize,
-    test: Test,
-}
-
-/// What the rows of a file are counted by, its columns found.
-enum By {
-    Rows,
-    /// `None`: the file has no such column, so no row of it holds a value.
-    Values(Option<usize>),
-    Bars {
-        bars: Bars,
-        time: usize,
-        /// The level of a row, for the errors of a bar.
-        level: Option<usize>,
-    },
-}
-
-pub(super) struct File {
-    path: Path,
-    footer: Arc<ParquetMetaData>,
-    /// Ordered as they are tested.
-    conditions: Vec<Condition>,
-    by: By,
-    /// The rows that may pass, one flag each, when only some may.
-    selected: Option<Vec<u8>>,
-    /// No row can pass: a condition names a column the file does not have.
-    barren: bool,
-}
-
-impl File {
-    /// `None` when a column that `scan` names cannot be read here.
-    pub(super) fn open(
-        file: ScannedFile,
-        footer: Arc<ParquetMetaData>,
-        scan: &Scan,
-    ) -> Option<Self> {
-        let columns = footer.file_metadata().schema_descr().columns();
-
-        let position = |name: &str| {
-            columns
-                .iter()
-                .position(|column| column.path().parts() == [name])
-        };
-
-        // A file without rows has no column to look at.
-        let groups = 0..footer.num_row_groups();
-
-        let readable = |column: usize, physical_type: PhysicalType| {
-            groups.clone().all(|group| {
-                Column::new(&footer, group, column)
-                    .is_some_and(|column| column.physical_type() == physical_type)
-            })
-        };
-
-        let mut barren = false;
-        let mut conditions = Vec::new();
-
-        let equal = scan
-            .equal
-            .iter()
-            .map(|(column, text)| (column, Test::Equal(text.as_str().into())));
-        let contains = scan
-            .contains
-            .iter()
-            .map(|(column, search)| (column, Test::Contains(search.clone())));
-        let integers = scan
-            .integers
-            .iter()
-            .map(|(column, range)| (column, Test::Within(range.clone())));
-
-        for (name, test) in equal.chain(contains).chain(integers) {
-            // Rows written before a column existed hold no value of it: they pass no test.
-            let Some(column) = position(name) else {
-                barren = true;
-                continue;
-            };
-
-            if !readable(column, test.physical_type()) {
-                return None;
-            }
-
-            conditions.push(Condition { column, test });
-        }
-
-        if !file.inside {
-            conditions.push(Condition {
-                column: timestamp_column(&footer)?,
-                test: Test::Within(scan.window.start.0..=scan.window.end.0.checked_sub(1)?),
-            });
-        }
-
-        let size = |column: usize| -> i64 {
-            groups
-                .clone()
-                .filter_map(|group| Column::new(&footer, group, column))
-                .map(|column| column.compressed_bytes())
-                .sum()
-        };
-
-        // The page index settles most pages of the row time. A search reads the largest column.
-        conditions.sort_by_cached_key(|condition| {
-            let of_time = columns[condition.column].name() == TS_COL;
-            (!of_time, condition.test.searches(), size(condition.column))
-        });
-
-        let text = |name: &str| match position(name) {
-            Some(column) => readable(column, PhysicalType::BYTE_ARRAY).then_some(Some(column)),
-            None => Some(None),
-        };
-
-        let by = match &scan.tally {
-            Tally::Rows => By::Rows,
-            Tally::Values(name) => {
-                let column = text(name)?;
-
-                let countable = column.is_none_or(|column| {
-                    groups.clone().all(|group| {
-                        Column::new(&footer, group, column)
-                            .is_some_and(|column| column.only_codes())
-                    })
-                });
-
-                if !countable {
-                    return None;
-                }
-
-                By::Values(column)
-            }
-            Tally::Bars(bars, level) => By::Bars {
-                bars: *bars,
-                time: timestamp_column(&footer)
-                    .filter(|column| readable(*column, PhysicalType::INT64))?,
-                level: match level {
-                    Some(level) => text(level)?,
-                    None => None,
-                },
-            },
-        };
-
-        let selected = file.selection.map(|selection| {
-            selection
-                .iter()
-                .flat_map(|run| std::iter::repeat_n(u8::from(!run.skip), run.row_count))
-                .collect()
-        });
-
-        Some(Self {
-            path: file.object.location,
-            footer,
-            conditions,
-            by,
-            selected,
-            barren,
-        })
-    }
-
-    pub(super) fn rows_left(&self) -> usize {
-        match &self.selected {
-            _ if self.barren => 0,
-            Some(selected) => selected.iter().map(|flag| usize::from(*flag)).sum(),
-            None => usize::try_from(self.footer.file_metadata().num_rows()).unwrap_or(0),
-        }
-    }
-
-    /// The rows of the file in units of about `unit_rows`, without those that the page index or
-    /// the selection already rules out.
-    pub(super) fn units(file: &Arc<Self>, unit_rows: usize) -> Vec<Unit> {
-        if file.barren {
-            return Vec::new();
-        }
-
-        let mut units = Vec::new();
-        let mut first = 0;
-
-        for (group, row_group) in file.footer.row_groups().iter().enumerate() {
-            let rows = usize::try_from(row_group.num_rows()).unwrap_or(0);
-
-            // The last condition reads the most: units that start where its pages do share none.
-            let widest = file
-                .conditions
-                .last()
-                .and_then(|condition| Column::new(&file.footer, group, condition.column));
-
-            let runs = match &widest {
-                Some(column) => cut(0..rows, unit_rows, column.page_starts(&(0..rows))),
-                None => cut(0..rows, unit_rows, (0..rows).step_by(unit_rows)),
-            };
-
-            units.extend(runs.into_iter().filter_map(|run| {
-                let mut unit = Unit {
-                    wanted: match &file.selected {
-                        Some(selected) => selected
-                            .get(first + run.start..first + run.end)
-                            .unwrap_or_default()
-                            .to_vec(),
-                        None => vec![1; run.len()],
-                    },
-                    file: file.clone(),
-                    group,
-                    rows: run,
-                };
-                unit.wanted.resize(unit.rows.len(), 0);
-                unit.rule_out();
-
-                unit.any().then_some(unit)
-            }));
-
-            first += rows;
-        }
-
-        units
-    }
-}
 
 /// A run of rows of one row group.
 pub(super) struct Unit {
     file: Arc<File>,
     group: usize,
+    /// Rows of the file before the row group.
+    first: usize,
     /// Counted in the row group.
     rows: Range<usize>,
     /// The rows that may still pass, one flag each.
@@ -246,6 +32,32 @@ pub(super) struct Unit {
 }
 
 impl Unit {
+    /// The rows of `run` that the page index and the selection leave; `None` when they leave none.
+    pub(super) fn of(file: &Arc<File>, run: Run) -> Option<Self> {
+        let Run { group, first, rows } = run;
+
+        let wanted = match &file.selected {
+            Some(selected) => selected
+                .get(first + rows.start..first + rows.end)
+                .unwrap_or_default()
+                .to_vec(),
+            None => vec![1; rows.len()],
+        };
+
+        let mut unit = Self {
+            file: file.clone(),
+            group,
+            first,
+            rows,
+            wanted,
+        };
+
+        unit.wanted.resize(unit.rows.len(), 0);
+        unit.rule_out();
+
+        unit.any().then_some(unit)
+    }
+
     fn any(&self) -> bool {
         memchr::memchr(1, &self.wanted).is_some()
     }
@@ -291,20 +103,71 @@ impl Unit {
         pages
     }
 
-    /// The rows of the unit that pass, counted.
-    pub(super) async fn count(mut self, store: &dyn ObjectStore) -> Result<Counted> {
+    /// Keeps only the rows that meet every condition; `false` when none does.
+    async fn meet(&mut self, store: &dyn ObjectStore) -> Result<bool> {
         let file = self.file.clone();
-        let mut counted = Counted::default();
 
         for condition in &file.conditions {
             self.retain(store, condition.column, &condition.test)
                 .await?;
 
             if !self.any() {
-                return Ok(counted);
+                return Ok(false);
             }
         }
 
+        Ok(true)
+    }
+
+    /// The rows of the unit that pass, each with its time and its place in the file.
+    pub(super) async fn timed(
+        mut self,
+        store: &dyn ObjectStore,
+        time: usize,
+    ) -> Result<Vec<(i64, u64)>> {
+        let mut timed = Vec::new();
+
+        if !self.meet(store).await? {
+            return Ok(timed);
+        }
+
+        let file = self.file.clone();
+        let Some(column) = Column::new(&file.footer, self.group, time) else {
+            return Ok(timed);
+        };
+
+        let pages = self.pages(&column, |_, _| false);
+        let mut pages = column.read(store, &file.path, pages).await?;
+        let mut dictionary = None;
+        let mut flags = Vec::new();
+
+        while let Some((rows, page)) = pages.next_page()? {
+            let times = page_times(&page, rows.len(), &mut pages, &mut dictionary)?;
+            self.widen(&rows, &mut flags);
+
+            let first = self.first + rows.start;
+            timed.extend(
+                times
+                    .into_iter()
+                    .zip(&flags)
+                    .enumerate()
+                    .filter(|(_, (_, flag))| **flag == 1)
+                    .map(|(row, (time, _))| (time, (first + row) as u64)),
+            );
+        }
+
+        Ok(timed)
+    }
+
+    /// The rows of the unit that pass, counted.
+    pub(super) async fn count(mut self, store: &dyn ObjectStore) -> Result<Counted> {
+        let mut counted = Counted::default();
+
+        if !self.meet(store).await? {
+            return Ok(counted);
+        }
+
+        let file = self.file.clone();
         counted.rows = flagged(&self.wanted);
 
         match &file.by {
@@ -426,6 +289,7 @@ impl Unit {
                 let mut errors = Unit {
                     file: file.clone(),
                     group: self.group,
+                    first: self.first,
                     rows: self.rows.clone(),
                     wanted: self.wanted.clone(),
                 };
@@ -467,25 +331,15 @@ impl Unit {
         let mut of_errors = Vec::new();
 
         while let Some((rows, page)) = pages.next_page()? {
-            let values = values(&page, rows.len(), pages.nullable)?;
-
-            if matches!(values.encoded, Encoded::Codes(_)) && dictionary.is_none() {
-                dictionary = Some(pages.dictionary()?);
-            }
-
-            if values.rows.is_some() {
-                return Err(corrupt("a row without a time").into());
-            }
-
+            let times = page_times(&page, rows.len(), &mut pages, &mut dictionary)?;
             self.widen(&rows, &mut flags);
 
             if let Some(errors) = &mut errors {
                 errors.widen(&rows, &mut of_errors);
             }
 
-            // Every row has a time: a value is its row's.
             bars.count(
-                times(values.encoded, dictionary.as_deref())?.into_iter(),
+                times.into_iter(),
                 &flags,
                 errors.is_some().then_some(of_errors.as_slice()),
                 counted,
@@ -494,6 +348,27 @@ impl Unit {
 
         Ok(())
     }
+}
+
+/// The time of every row of a page of the row time.
+fn page_times(
+    page: &Page,
+    rows: usize,
+    pages: &mut Pages,
+    dictionary: &mut Option<Bytes>,
+) -> Result<Vec<i64>> {
+    let values = values(page, rows, pages.nullable)?;
+
+    if matches!(values.encoded, Encoded::Codes(_)) && dictionary.is_none() {
+        *dictionary = Some(pages.dictionary()?);
+    }
+
+    // Every row has a time: a value is its row's.
+    if values.rows.is_some() {
+        return Err(corrupt("a row without a time").into());
+    }
+
+    times(values.encoded, dictionary.as_deref())
 }
 
 fn flagged(flags: &[u8]) -> u64 {

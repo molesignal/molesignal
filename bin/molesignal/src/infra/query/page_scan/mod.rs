@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! Counting the rows of Parquet files on their encoded pages.
+//! Counting the rows of Parquet files on their encoded pages, and finding the first of them in
+//! time.
 //!
 //! A count needs no rows, only which of them pass. So nothing is decoded into Arrow arrays: a
 //! condition is tested once for each value of a column's dictionary and then looked up by code, a
@@ -20,6 +21,8 @@ mod column;
 mod condition;
 mod delta;
 mod encoding;
+mod file;
+mod first;
 mod tally;
 #[cfg(test)]
 mod tests;
@@ -31,12 +34,14 @@ use datafusion::{
     datasource::physical_plan::parquet::metadata::DFParquetMetadata,
     error::{DataFusionError, Result},
 };
+use file::File;
+pub(crate) use first::{First, first_rows};
 use futures::{StreamExt, TryStreamExt, future::try_join_all, stream};
 use kernel::time::TimeRange;
 use object_store::{ObjectMeta, ObjectStore};
 use parquet::{arrow::arrow_reader::RowSelection, file::metadata::ParquetMetaData};
 pub(crate) use tally::{Bars, Counted};
-use unit::{File, Unit};
+use unit::Unit;
 
 use super::{
     contains::Search,
@@ -93,35 +98,20 @@ pub(crate) async fn count(
     scan: &Scan,
     width: usize,
 ) -> Result<(Counted, Vec<bool>)> {
-    let footers: Vec<Arc<ParquetMetaData>> = try_join_all(files.iter().map(|file| {
-        let store = store.clone();
-
-        async move {
-            DFParquetMetadata::new(store.as_ref(), &file.object)
-                .with_file_metadata_cache(Some(cache.clone()))
-                .with_metadata_size_hint(Some(FOOTER_READ_BYTES))
-                .fetch_metadata()
-                .await
-        }
-    }))
-    .await?;
-
     let width = width.max(1);
-    let mut taken = Vec::with_capacity(files.len());
-    let mut opened = Vec::with_capacity(files.len());
-
-    for (file, footer) in files.into_iter().zip(footers) {
-        let file = File::open(file, footer, scan).map(Arc::new);
-        taken.push(file.is_some());
-        opened.extend(file);
-    }
+    let opened = open(store.clone(), cache, files, scan).await?;
+    let taken = opened.iter().map(Option::is_some).collect();
+    let opened: Vec<Arc<File>> = opened.into_iter().flatten().collect();
 
     let rows: usize = opened.iter().map(|file| file.rows_left()).sum();
     let unit_rows = (rows / (width * 4)).clamp(MIN_UNIT_ROWS, UNIT_ROWS);
-    let units: Vec<Unit> = opened
-        .iter()
-        .flat_map(|file| File::units(file, unit_rows))
-        .collect();
+
+    // A unit holds a flag for each of its rows: only those being counted exist.
+    let units = opened.into_iter().flat_map(move |file| {
+        file.runs(unit_rows)
+            .into_iter()
+            .filter_map(move |run| Unit::of(&file, run))
+    });
 
     let counted = stream::iter(units)
         .map(|unit| {
@@ -141,6 +131,33 @@ pub(crate) async fn count(
         .await?;
 
     Ok((counted, taken))
+}
+
+/// The files with their footers read; `None` for one with a column that is not read here.
+async fn open(
+    store: Arc<dyn ObjectStore>,
+    cache: &ParquetMetadataCache,
+    files: Vec<ScannedFile>,
+    scan: &Scan,
+) -> Result<Vec<Option<Arc<File>>>> {
+    let footers: Vec<Arc<ParquetMetaData>> = try_join_all(files.iter().map(|file| {
+        let store = store.clone();
+
+        async move {
+            DFParquetMetadata::new(store.as_ref(), &file.object)
+                .with_file_metadata_cache(Some(cache.clone()))
+                .with_metadata_size_hint(Some(FOOTER_READ_BYTES))
+                .fetch_metadata()
+                .await
+        }
+    }))
+    .await?;
+
+    Ok(files
+        .into_iter()
+        .zip(footers)
+        .map(|(file, footer)| File::open(file, footer, scan).map(Arc::new))
+        .collect())
 }
 
 /// `rows` cut after about `unit_rows` rows each, only at `starts`, which are in ascending order.

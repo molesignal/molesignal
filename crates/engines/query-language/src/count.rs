@@ -31,7 +31,7 @@ mod values;
 use conditions::{Conditions, TimeWindow, collect_conditions};
 pub use conditions::{Number, NumberRange};
 pub use groups::{GroupKey, GroupOrder, GroupedCounts, grouped_counts};
-pub use rows::{RowFilters, row_filters};
+pub use rows::{RowConditions, RowFilters, row_conditions, row_filters};
 pub use summary::{FieldSummary, field_summary};
 pub use values::{TopValues, top_values};
 

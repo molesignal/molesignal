@@ -49,7 +49,8 @@ use dictionary::count_values;
 use fields::{contained, exact, text_exact};
 use groups::{add_groups, missing_rows};
 use merge::{add_bars, add_rows, add_summary, add_values};
-use scanned::{Conditions, by_bars};
+use scanned::by_bars;
+pub(super) use scanned::{Conditions, scanned_files};
 use window::{fits, narrowed, overlaps, within};
 
 pub(super) enum Counted {

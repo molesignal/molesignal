@@ -425,7 +425,7 @@ async fn plan(
         table.register(
             &ctx,
             engine,
-            &table.files,
+            (&table.files, &table.selections),
             &object_store_url,
             req.time_range,
         )?;
@@ -443,11 +443,13 @@ async fn plan(
         .flatten();
 
     let rows = match (order, main_table) {
-        (Some(order), Some(table)) if table.files.len() > 1 || !table.minute_keys.is_empty() => {
+        (Some(order), Some(table)) if paging::applies(order, &table) => {
             let page = Page {
                 engine,
                 ctx: &ctx,
                 object_store_url: &object_store_url,
+                store: &store,
+                definition,
                 time_range: req.time_range,
                 limit: req.limit,
                 sql: &rewritten_sql,
@@ -522,7 +524,7 @@ async fn plan(
                     table.register(
                         &ctx,
                         engine,
-                        &table.files,
+                        (&table.files, &table.selections),
                         &object_store_url,
                         req.time_range,
                     )?;

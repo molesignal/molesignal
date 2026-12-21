@@ -87,7 +87,8 @@ const LAYOUTS: [Layout; 3] = [
     },
 ];
 
-async fn stored(rows: &[Row], layout: &Layout) -> (Arc<dyn ObjectStore>, ObjectMeta) {
+/// The bytes of a file of `rows`.
+fn encoded(rows: &[Row], layout: &Layout) -> Vec<u8> {
     let schema = Arc::new(Schema::new(vec![
         Field::new(
             TS_COL,
@@ -141,6 +142,11 @@ async fn stored(rows: &[Row], layout: &Layout) -> (Arc<dyn ObjectStore>, ObjectM
         .unwrap();
     writer.close().unwrap();
 
+    bytes
+}
+
+async fn stored(rows: &[Row], layout: &Layout) -> (Arc<dyn ObjectStore>, ObjectMeta) {
+    let bytes = encoded(rows, layout);
     let store = InMemory::new();
     let path = Path::from("scanned.parquet");
     store.put(&path, bytes.into()).await.unwrap();
@@ -363,6 +369,93 @@ async fn a_file_with_a_column_of_another_kind_is_not_counted() {
 
         assert_eq!((counted, taken), (Counted::default(), vec![false]));
     }
+}
+
+#[tokio::test]
+async fn the_first_rows_are_found_with_those_of_the_same_time() {
+    for nulls in [false, true] {
+        let mut newer = rows(60_000, nulls);
+
+        // Several rows share a time, and the two files overlap.
+        newer
+            .iter_mut()
+            .for_each(|row| row.time = row.time / 40 * 40);
+        let older: Vec<Row> = newer
+            .iter()
+            .map(|row| Row {
+                time: row.time - 300_000,
+                ..row.clone()
+            })
+            .collect();
+
+        for layout in &LAYOUTS {
+            let cache = parquet_metadata_cache(16 << 20).unwrap();
+            let store = InMemory::new();
+            let mut files = Vec::new();
+
+            for (name, rows) in [("newer", &newer), ("older", &older)] {
+                let bytes = encoded(rows, layout);
+                let path = Path::from(name);
+                store.put(&path, bytes.into()).await.unwrap();
+                files.push(store.head(&path).await.unwrap());
+            }
+
+            let store: Arc<dyn ObjectStore> = Arc::new(store);
+
+            for scan in scans(&Tally::Rows, newer[0].time) {
+                for newest in [true, false] {
+                    let first = First { newest, rows: 100 };
+
+                    let scanned = files
+                        .iter()
+                        .map(|object| ScannedFile {
+                            object: object.clone(),
+                            inside: scan.window == window(i64::MIN, i64::MAX),
+                            selection: None,
+                        })
+                        .collect();
+
+                    let found = first_rows(store.clone(), &cache, scanned, &scan, first, 3)
+                        .await
+                        .unwrap()
+                        .unwrap();
+
+                    assert_eq!(found, first_of(&[&newer, &older], &scan, first));
+                }
+            }
+        }
+    }
+}
+
+/// The places of the first rows of `files`, as they come one by one.
+fn first_of(files: &[&Vec<Row>], scan: &Scan, first: First) -> Vec<Vec<u64>> {
+    let mut passing: Vec<(i64, usize, u64)> = Vec::new();
+
+    for (file, rows) in files.iter().enumerate() {
+        for (place, row) in rows.iter().enumerate() {
+            let one = std::slice::from_ref(row);
+
+            if one_by_one(one, scan, |_| true).rows == 1 {
+                let key = if first.newest { -row.time } else { row.time };
+                passing.push((key, file, place as u64));
+            }
+        }
+    }
+
+    passing.sort_unstable();
+
+    if let Some((last, ..)) = passing.get(first.rows - 1).copied() {
+        passing.retain(|(key, ..)| *key <= last);
+    }
+
+    let mut places = vec![Vec::new(); files.len()];
+
+    for (_, file, place) in passing {
+        places[file].push(place);
+    }
+
+    places.iter_mut().for_each(|places| places.sort_unstable());
+    places
 }
 
 #[test]

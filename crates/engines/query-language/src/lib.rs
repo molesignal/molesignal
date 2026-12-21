@@ -43,8 +43,8 @@ pub use conjuncts::{
 };
 pub use count::{
     BarCounts, BarKey, FieldSummary, GroupKey, GroupOrder, GroupedCounts, Number, NumberRange,
-    PlainCount, RowFilters, TopValues, bar_counts, column_name, field_summary, grouped_counts,
-    plain_count, row_filters, top_values,
+    PlainCount, RowConditions, RowFilters, TopValues, bar_counts, column_name, field_summary,
+    grouped_counts, plain_count, row_conditions, row_filters, top_values,
 };
 pub use key_value::{
     KEY_VALUE_SUFFIX, json_member, key_term, key_value_field, key_value_term, key_value_terms,

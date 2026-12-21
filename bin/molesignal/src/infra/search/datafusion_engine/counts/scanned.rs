@@ -13,7 +13,7 @@ use domain::{
 };
 use kernel::{Result, time::TimeRange};
 use object_store::{ObjectStore, path::Path};
-use query_language::{Number, NumberRange};
+use query_language::{Number, NumberRange, RowConditions};
 
 use super::{Counted, window::within};
 use crate::infra::{
@@ -25,14 +25,25 @@ use crate::infra::{
     search::datafusion_engine::tables::collect_error,
 };
 
-/// The conditions of a count, as the statement gives them.
-pub(super) struct Conditions<'a> {
+/// The conditions of a statement, as it gives them.
+pub(in crate::infra::search::datafusion_engine) struct Conditions<'a> {
     pub(super) filters: &'a [(String, String)],
     /// Texts a column holds in any case, in lower case.
     pub(super) contains: &'a [(String, String)],
     /// Texts a column holds as they are written.
     pub(super) holding: &'a [(String, String)],
     pub(super) ranges: &'a [(String, NumberRange)],
+}
+
+impl<'a> From<&'a RowConditions> for Conditions<'a> {
+    fn from(conditions: &'a RowConditions) -> Self {
+        Self {
+            filters: &conditions.filters,
+            contains: &conditions.contains,
+            holding: &conditions.holding,
+            ranges: &conditions.ranges,
+        }
+    }
 }
 
 impl Conditions<'_> {
@@ -48,7 +59,7 @@ impl Conditions<'_> {
 
     /// The scan that counts the rows in `window` meeting the conditions by `tally`; `None` when a
     /// column is not one that pages can be read for.
-    pub(super) fn scan(
+    pub(in crate::infra::search::datafusion_engine) fn scan(
         &self,
         window: TimeRange,
         tally: Tally,
@@ -167,22 +178,7 @@ impl Counted {
             return Ok(files);
         }
 
-        let scanned = files
-            .iter()
-            .map(|file| ScannedFile {
-                object: object_store::ObjectMeta {
-                    location: Path::from(file.object_key.as_str()),
-                    last_modified: Default::default(),
-                    size: file.size_bytes,
-                    e_tag: None,
-                    version: None,
-                },
-                inside: within(scan.window, file.time_range),
-                selection: selections
-                    .get(&file.object_key)
-                    .map(|selection| selection.selection().clone()),
-            })
-            .collect();
+        let scanned = scanned_files(&files, scan.window, selections);
 
         let (found, taken) = page_scan::count(store.clone(), footers, scanned, &scan, width)
             .await
@@ -231,6 +227,31 @@ impl Counted {
             Self::Values { .. } | Self::Summary { .. } => {}
         }
     }
+}
+
+/// `files` as a scan of `window` takes them; of the files in `selections` it looks only at the rows
+/// selected there.
+pub(in crate::infra::search::datafusion_engine) fn scanned_files(
+    files: &[QueryFile],
+    window: TimeRange,
+    selections: &HashMap<String, ParquetRowSelection>,
+) -> Vec<ScannedFile> {
+    files
+        .iter()
+        .map(|file| ScannedFile {
+            object: object_store::ObjectMeta {
+                location: Path::from(file.object_key.as_str()),
+                last_modified: Default::default(),
+                size: file.size_bytes,
+                e_tag: None,
+                version: None,
+            },
+            inside: within(window, file.time_range),
+            selection: selections
+                .get(&file.object_key)
+                .map(|selection| selection.selection().clone()),
+        })
+        .collect()
 }
 
 /// The bars of a histogram, as a scan counts them.
