@@ -75,6 +75,7 @@ use crate::infra::{
     storage::{
         org_scoped_store::scoped_to_org,
         parquet::reader::{ParquetReader, ReadOptions},
+        series_index::SeriesIndexCache,
     },
 };
 
@@ -207,6 +208,8 @@ pub struct PromQLEngine {
     budget: Option<Arc<SampleBudget>>,
     /// Parsed Parquet footers, shared with the SQL engine; `None` reads each footer every time.
     metadata_cache: Option<ParquetMetadataCache>,
+    /// Decoded series indexes of the sample files read lately.
+    series_indexes: SeriesIndexCache,
 }
 
 impl PromQLEngine {
@@ -221,6 +224,7 @@ impl PromQLEngine {
             max_scan_rows: 0,
             budget: None,
             metadata_cache: None,
+            series_indexes: SeriesIndexCache::default(),
         }
     }
 
@@ -489,11 +493,7 @@ impl PromQLEngine {
         let func_name = call.func.name;
 
         match func_name {
-            name if capabilities::is_function_category(
-                name,
-                capabilities::FunctionCategory::Rate,
-            ) =>
-            {
+            name if is_rate_function(name) => {
                 let arg = expr_arg(&call.args, 0, func_name)?;
 
                 if let Some(ms) = self.cacheable_matrix(arg) {
@@ -677,7 +677,7 @@ impl PromQLEngine {
                 .eval_call(call, req, at_us)
                 .await
                 .and_then(|vector| after_function_instant(call.func.name, vector)),
-            Expr::VectorSelector(vs) => self.eval_instant_vector(vs, req, at_us).await,
+            Expr::VectorSelector(vs) => self.eval_instant_vector(vs, req, at_us, None).await,
             Expr::MatrixSelector(_) => Err(Error::invalid(
                 "MatrixSelector cannot appear standalone; wrap with rate()/increase()/...",
             )),
@@ -712,37 +712,13 @@ impl PromQLEngine {
         apply_binary_instant(binary, lhs, rhs, lhs_is_scalar, rhs_is_scalar)
     }
 
-    /// instant vector selector：取 (at_us - 5min, at_us] 内每个 series 的最新一个样本。
-    async fn eval_instant_vector(
-        &self,
-        vs: &VectorSelector,
-        req: &QueryRequest,
-        at_us: i64,
-    ) -> Result<InstantVector> {
-        let series = self
-            .load_matrix(
-                vs,
-                Duration::from_micros(STALENESS_LOOKBACK_US as u64),
-                at_us,
-                req,
-            )
-            .await?;
-
-        let items: Vec<_> = series
-            .into_iter()
-            .filter_map(|s| s.samples.last().map(|&(_, v)| (s.labels, v)))
-            .collect();
-
-        Ok(InstantVector { items })
-    }
-
     async fn eval_aggregate(
         &self,
         agg: &AggregateExpr,
         req: &QueryRequest,
         at_us: i64,
     ) -> Result<InstantVector> {
-        let inner = Box::pin(self.eval(&agg.expr, req, at_us)).await?;
+        let inner = self.aggregate_input(agg, req, at_us).await?;
         let op_name = agg.op.to_string();
         let modifier = agg.modifier.clone();
 
@@ -808,22 +784,7 @@ impl PromQLEngine {
         let func_name = call.func.name;
 
         match func_name {
-            name if capabilities::is_function_category(
-                name,
-                capabilities::FunctionCategory::Rate,
-            ) =>
-            {
-                let arg = expr_arg(&call.args, 0, func_name)?;
-
-                if let Expr::MatrixSelector(ms) = arg
-                    && let Some(vector) = self.fold_rate(func_name, ms, at_us, req).await?
-                {
-                    return Ok(vector);
-                }
-
-                let (series, window) = self.eval_matrix_input(arg, at_us, req).await?;
-                Ok(apply_rate_like(func_name, series, window))
-            }
+            name if is_rate_function(name) => self.eval_rate(call, req, at_us, None).await,
             name if is_over_time_function(name) => {
                 let (quantile, matrix_idx) = over_time_args(name, &call.args)?;
                 let arg = expr_arg(&call.args, matrix_idx, name)?;
@@ -892,7 +853,7 @@ impl PromQLEngine {
             "absent_over_time" => {
                 ensure_arg_count("absent_over_time", &call.args, 1)?;
                 let ms = matrix_arg(&call.args)?;
-                let series = self.load_matrix(&ms.vs, ms.range, at_us, req).await?;
+                let series = self.load_matrix(&ms.vs, ms.range, at_us, req, None).await?;
                 let present = series.iter().any(|s| !s.samples.is_empty());
                 Ok(absent_over_time_vector(&ms, present))
             }
@@ -1034,7 +995,7 @@ impl PromQLEngine {
     ) -> Result<(Vec<Series>, RangeWindow)> {
         match arg {
             Expr::MatrixSelector(ms) => {
-                let series = self.load_matrix(&ms.vs, ms.range, at_us, req).await?;
+                let series = self.load_matrix(&ms.vs, ms.range, at_us, req, None).await?;
                 let end_us = effective_eval_time(&ms.vs, at_us, req);
                 Ok((series, RangeWindow::new(end_us, ms.range)))
             }

@@ -146,7 +146,7 @@ pub(crate) fn storage_sort_column_names<'a>(
     names
 }
 
-fn is_metric_dataset(dataset_type: &DatasetTypeId) -> bool {
+pub(crate) fn is_metric_dataset(dataset_type: &DatasetTypeId) -> bool {
     matches!(
         dataset_type.as_str(),
         builtin::DATASET_METRIC_SAMPLES | builtin::DATASET_METRIC_ROLLUP
@@ -154,7 +154,7 @@ fn is_metric_dataset(dataset_type: &DatasetTypeId) -> bool {
 }
 
 /// The columns that tell a metric's series apart, in storage order: its name, then its labels.
-fn metric_series_columns(schema: &arrow::datatypes::Schema) -> Vec<&str> {
+pub(crate) fn metric_series_columns(schema: &arrow::datatypes::Schema) -> Vec<&str> {
     let mut names = vec![METRIC_NAME_FIELD];
     names.extend(metric_label_columns(schema));
     names

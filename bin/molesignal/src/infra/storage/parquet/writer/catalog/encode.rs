@@ -2,14 +2,14 @@
 // Copyright (c) 2026 MoleSignal Authors
 
 //! The CPU half of writing a segment: sorting its rows, encoding the Parquet file, building the
-//! index archive, the filters, the column statistics and the minute counts. It runs on a blocking thread, so a flush
-//! or a compaction does not hold an async worker while it works; the uploads that follow stay on
-//! the runtime.
+//! index archive, the filters, the column statistics, the minute counts and the series index. It
+//! runs on a blocking thread, so a flush or a compaction does not hold an async worker while it
+//! works; the uploads that follow stay on the runtime.
 //!
 //! Once the rows are sorted, the Parquet file, the index archive and the filters with the column
-//! statistics and the minute counts each read them on their own and are made at the same time. One stream's flushes run
-//! one at a time: with the stages taken one after another, a busy stream would be flushed only as
-//! fast as one thread encodes.
+//! statistics, the minute counts and the series index each read them on their own and are made at
+//! the same time. One stream's flushes run one at a time: with the stages taken one after another,
+//! a busy stream would be flushed only as fast as one thread encodes.
 
 use std::thread::{self, ScopedJoinHandle};
 
@@ -39,6 +39,7 @@ use crate::infra::storage::{
     layout::StorageLayout,
     minute_counts::{MinuteCounts, MinuteCountsBuilder},
     parquet::clustering::{applied, sort_for_storage_clustered},
+    series_index::{SeriesIndex, SeriesIndexBuilder},
     write_metrics::{EncodeStep, timed},
 };
 
@@ -72,6 +73,7 @@ pub(super) struct EncodedPiece {
     pub(super) index: Option<IndexBuild>,
     pub(super) filters: Option<SegmentFilters>,
     pub(super) minute_counts: Option<MinuteCounts>,
+    pub(super) series_index: Option<SeriesIndex>,
     pub(super) column_stats: ColumnStats,
     pub(super) row_count: u64,
 }
@@ -147,7 +149,7 @@ fn encode(
         .iter()
         .any(|index| index == &IndexTypeId::builtin(type_id::builtin::INDEX_TANTIVY));
 
-    let (parquet, archive, (filters, mut column_stats, minute_counts)) = thread::scope(|scope| {
+    let (parquet, archive, summary) = thread::scope(|scope| {
         let parquet = scope.spawn(|| timed(EncodeStep::Parquet, || encode_parquet(stream, &batch)));
 
         let archive = scope.spawn(|| {
@@ -161,11 +163,18 @@ fn encode(
         });
 
         let summary = timed(EncodeStep::Filters, || {
-            summarize(stream, &batch, clustering.as_ref())
+            summarize(stream, dataset, &batch, clustering.as_ref())
         });
 
         (joined(parquet), joined(archive), summary)
     });
+
+    let Summary {
+        filters,
+        mut column_stats,
+        minute_counts,
+        series_index,
+    } = summary;
 
     let parquet = parquet?;
     let parquet_checksum = checksum(&parquet);
@@ -217,17 +226,26 @@ fn encode(
         index,
         filters,
         minute_counts,
+        series_index,
         column_stats,
         row_count: batch.num_rows() as u64,
     })
 }
 
-/// The filters, the column statistics and the minute counts of a segment's sorted rows.
+/// What is gathered from a segment's sorted rows besides its file and its index archive.
+struct Summary {
+    filters: Option<SegmentFilters>,
+    column_stats: ColumnStats,
+    minute_counts: Option<MinuteCounts>,
+    series_index: Option<SeriesIndex>,
+}
+
 fn summarize(
     stream: &StreamDefinition,
+    dataset: &PhysicalDataset,
     batch: &RecordBatch,
     clustering: Option<&Clustering>,
-) -> (Option<SegmentFilters>, ColumnStats, Option<MinuteCounts>) {
+) -> Summary {
     let filters = SegmentFilters::new(stream).map(|mut filters| {
         filters.add(batch);
         filters
@@ -241,7 +259,17 @@ fn summarize(
         counts.finish()
     });
 
-    (filters, column_stats.finish(), minute_counts)
+    let series_index = SeriesIndexBuilder::new(&dataset.dataset_type).and_then(|mut series| {
+        series.add(batch);
+        series.finish()
+    });
+
+    Summary {
+        filters,
+        column_stats: column_stats.finish(),
+        minute_counts,
+        series_index,
+    }
 }
 
 /// What the thread of `handle` made. Its panic goes on here, and from here to the blocking task.

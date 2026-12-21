@@ -189,18 +189,18 @@ fn match_row(
     matcher_matches_value(m, actual)
 }
 
-/// Whether two rows carry the same series: the same metric name (when the key keeps it) and, for
-/// every label column, both absent or both the same value — exactly what the series key compares,
-/// column by column instead of built into a string. Both rows have passed the metric and matcher
+/// Whether two rows carry the same series: the same metric name (unless every row has the same) and,
+/// for every label column, both absent or both the same value — exactly what the series key tells
+/// apart, column by column instead of hashed. Both rows have passed the metric and matcher
 /// tests, so their metric name is present.
 pub(super) fn same_series_columns(
     previous: usize,
     row: usize,
-    key_has_name: bool,
+    names_differ: bool,
     metric_name_arr: &StringArray,
     label_cols: &[(&str, LabelColumn<'_>)],
 ) -> bool {
-    if key_has_name && metric_name_arr.value(previous) != metric_name_arr.value(row) {
+    if names_differ && metric_name_arr.value(previous) != metric_name_arr.value(row) {
         return false;
     }
 

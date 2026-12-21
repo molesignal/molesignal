@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! 读一个选择器的样本：持有其指标的流里，时间窗内的样本文件同时读几个，只读该指标及其等值
-//! label 所在的页；再在内存里按指标名与 matchers 过滤、按 label 分组成 series。
+//! 读一个选择器的样本：持有其指标的流里，时间窗内的样本文件同时读几个。带 series 索引的文件先在
+//! 索引上选出 series，只解码它们那些行的时间与值；其余文件只读该指标及其等值 label 所在的页，再在
+//! 内存里按指标名与 matchers 过滤、按 label 分组成 series。
 
 use std::collections::VecDeque;
 
@@ -14,8 +15,11 @@ use tokio_util::task::AbortOnDropHandle;
 use tracing::Instrument;
 
 use super::*;
-use crate::infra::query::scan_limit::ensure_within_scan_limit;
+use crate::infra::{
+    query::scan_limit::ensure_within_scan_limit, storage::series_index::SeriesIndexCache,
+};
 
+mod indexed;
 mod parallel;
 
 /// 同时读的样本文件数。对象存储上每个文件至少一次往返，一个接一个读时延迟随文件数相加。
@@ -44,20 +48,22 @@ impl PromQLEngine {
             Duration::from_micros(total_us as u64),
             req.time_range.end.0,
             req,
+            None,
         )
         .await
     }
 
     /// 从 `(at_us - range, at_us]` 拉一个 matrix（每个 series 的样本序列）。读到的行数超过
-    /// `max_scan_rows` 时停下并报错。
+    /// `max_scan_rows` 时停下并报错。`kept` is as for [`scan`](Self::scan).
     pub(super) async fn load_matrix(
         &self,
         vs: &VectorSelector,
         range: Duration,
         at_us: i64,
         req: &QueryRequest,
+        kept: Option<&[String]>,
     ) -> Result<Vec<Series>> {
-        let Some(scanned) = self.scan::<Series>(vs, range, at_us, req).await? else {
+        let Some(scanned) = self.scan::<Series>(vs, range, at_us, req, kept).await? else {
             return Err(Error::internal(
                 "a selector read that keeps its samples was given up",
             ));
@@ -68,17 +74,25 @@ impl PromQLEngine {
 
     /// Reads a selector's samples in `(at_us - range, at_us]` into one sink per series, or `None`
     /// when a sink gave up because the samples came out of time order.
-    /// 实现：按 QueryFile 裁剪时间窗，同时读几个文件；Parquet 只投影 timestamp/value/label 列，
-    /// 按 row group 统计与页索引跳过别的指标和窗口外的部分，再在内存按指标名与 matchers 过滤、
-    /// 按 labels 分组。
+    /// 实现：按 QueryFile 裁剪时间窗，同时读几个文件（见 [`parallel`] 与 [`indexed`]）；没有 series
+    /// 索引的文件只投影 timestamp/value/label 列，按 row group 统计与页索引跳过别的指标和窗口外的
+    /// 部分。
+    ///
+    /// `kept` names the only labels of a series its caller looks at; the series may come without
+    /// the others, and then several come with the same labels. `None` keeps all of them.
     pub(super) async fn scan<S: SeriesSink + Send + 'static>(
         &self,
         vs: &VectorSelector,
         range: Duration,
         at_us: i64,
         req: &QueryRequest,
+        kept: Option<&[String]>,
     ) -> Result<Option<Vec<(LabelSet, S)>>> {
         let filter = MetricFilter::of(vs);
+
+        // Series of several metrics keep all their labels: dropping the name must still find the
+        // ones that differ in nothing else.
+        let kept = kept.filter(|_| filter.name().is_some());
 
         // 选择器上的 `@` / `offset` 修饰：先把求值时刻平移到生效时刻。
         let at_us = effective_eval_time(vs, at_us, req);
@@ -94,6 +108,12 @@ impl PromQLEngine {
         );
         let lease = budget::current();
         let max_samples = selector_sample_cap(lease.as_deref());
+
+        let selector = Selector {
+            matchers: Arc::new(vs.matchers.clone()),
+            filter: Arc::new(filter.clone()),
+        };
+
         let mut builder =
             SeriesBuilder::<S>::new(&vs.matchers, &filter, start_us, at_us, max_samples);
         let mut rows = 0_u64;
@@ -104,13 +124,14 @@ impl PromQLEngine {
                 .await?;
 
             // 流里放拥有所有权的 key：future 借用 `storage.files` 的元素会让 `Send` 推断失败。
-            let files = storage
+            let mut files = storage
                 .files
                 .iter()
                 .map(|fm| SampleFile {
                     object_key: fm.object_key.clone(),
                     size_bytes: fm.size_bytes,
                     first_us: fm.time_range.start.0,
+                    series_key: storage.series_keys.get(&fm.id.0).cloned(),
                     cut: S::MATERIALIZES
                         && (fm.time_range.start.0 <= start_us || fm.time_range.end.0 > at_us),
                 })
@@ -122,29 +143,47 @@ impl PromQLEngine {
                 window: (start_us, at_us),
                 projection: source.sample_columns.clone().map(Arc::<[String]>::from),
                 equals: Arc::from(page_equals(&filter, &vs.matchers)),
+                series: self.series_indexes.clone(),
             };
+
+            // A fold needs each series' samples in time order. Files that follow each other are
+            // read on their own and joined; from the first that overlaps the next, which are the
+            // files of an hour still being written, they are read together in time order.
+            let overlapping = files.split_off(if S::MATERIALIZES {
+                files.len()
+            } else {
+                parallel::following_each_other(&storage.files)
+            });
+
+            let joined = read
+                .joined_files(
+                    files,
+                    &selector,
+                    &mut builder,
+                    lease.as_deref(),
+                    |read_rows| {
+                        rows += read_rows;
+
+                        if S::MATERIALIZES {
+                            ensure_within_scan_limit(rows, self.max_scan_rows)?;
+                        }
+
+                        Ok(())
+                    },
+                )
+                .await?;
+
+            if !joined {
+                return Ok(None);
+            }
 
             // The batches not yet written to a file come after the files and may hold any time.
             let after_files = earliest_time(&storage.buffered_batches).unwrap_or(i64::MAX);
 
-            let folded = if S::MATERIALIZES {
-                read.whole_files(files, &mut builder, lease.as_deref(), |read_rows| {
-                    rows += read_rows;
-                    ensure_within_scan_limit(rows, self.max_scan_rows)
-                })
+            if !read
+                .streamed_files(overlapping, after_files, &mut builder, lease.as_deref())
                 .await?
-            } else if S::MERGES && parallel::follow_each_other(&storage.files) {
-                let (matchers, selected) =
-                    (Arc::new(vs.matchers.clone()), Arc::new(filter.clone()));
-
-                read.folded_files(files, matchers, selected, &mut builder, lease.as_deref())
-                    .await?
-            } else {
-                read.streamed_files(files, after_files, &mut builder, lease.as_deref())
-                    .await?
-            };
-
-            if !folded {
+            {
                 return Ok(None);
             }
 
@@ -156,7 +195,7 @@ impl PromQLEngine {
             }
         }
 
-        Ok(Some(builder.finish()))
+        Ok(Some(builder.finish(kept)))
     }
 }
 
@@ -198,10 +237,20 @@ const STREAMED_BATCHES: usize = 4;
 /// The fewest rows a file's kept pages must hold for a cut file to be read through a time filter.
 const TIME_FILTER_MIN_ROWS: usize = 64 * 1024;
 
+/// What a selector selects, shared by the tasks that read for it.
+#[derive(Clone)]
+struct Selector {
+    matchers: Arc<Matchers>,
+    filter: Arc<MetricFilter>,
+}
+
 /// A sample file a selector reads, with what the read needs of its catalog row.
+#[derive(Clone)]
 struct SampleFile {
     object_key: String,
     size_bytes: u64,
+    /// The object of its series index, if it has one.
+    series_key: Option<String>,
     /// The time of its first sample: no file read after it starts before it.
     first_us: i64,
     /// Whether the selector's window cuts it and the scan keeps the samples it reads, so that only
@@ -212,66 +261,17 @@ struct SampleFile {
 
 /// How a selector reads its sample files: only the row groups and pages that may hold the window
 /// and the rows `equals` asks for, and only the columns of the projection.
+#[derive(Clone)]
 struct FileRead {
     reader: Arc<ParquetReader>,
     store: Arc<dyn ObjectStore>,
     window: (i64, i64),
     projection: Option<Arc<[String]>>,
     equals: Arc<[(String, String)]>,
+    series: SeriesIndexCache,
 }
 
 impl FileRead {
-    /// Reads each file whole, several at once, and folds them in file order; `count` is told the
-    /// rows of each file before it is folded. False when a series can no longer be folded.
-    async fn whole_files<S: SeriesSink>(
-        &self,
-        files: Vec<SampleFile>,
-        builder: &mut SeriesBuilder<'_, S>,
-        lease: Option<&budget::Lease>,
-        mut count: impl FnMut(u64) -> Result<()>,
-    ) -> Result<bool> {
-        // Each read runs as its own task, so it finishes and hands its storage permit back
-        // while this query waits for its sample budget: a read held paused inside the stream
-        // kept its permit, and eight such reads held every permit of the store.
-        let reads = files.into_iter().map(|file| {
-            let open = self.read(file);
-
-            let read = async move {
-                let mut stream = open.await?;
-                let mut batches = Vec::new();
-
-                while let Some(batch) = stream.next().await {
-                    batches.push(batch?);
-                }
-
-                Ok::<_, Error>(batches)
-            };
-
-            let task = AbortOnDropHandle::new(tokio::spawn(read.in_current_span()));
-            async move { joined(task.await)? }
-        });
-
-        // 按文件的顺序收齐：同一 series 同一时刻的重复样本仍以后面的文件为准。
-        let mut read = stream::iter(reads).buffered(CONCURRENT_FILE_READS);
-
-        while let Some(file_batches) = read.try_next().await? {
-            count(
-                file_batches
-                    .iter()
-                    .map(|batch| batch.num_rows() as u64)
-                    .sum(),
-            )?;
-
-            // Each file is folded into series as soon as it is read and its batches dropped:
-            // holding every batch of the window as well as the series doubled the peak.
-            if !fold(builder, lease, &file_batches).await? {
-                return Ok(false);
-            }
-        }
-
-        Ok(true)
-    }
-
     /// Reads the files a few batches at a time, several files ahead, and folds them batch by batch
     /// in the order of their first times: a fold keeps a few numbers per series, so what a read
     /// holds decides its memory, and a whole file decoded is a large share of a day of one metric.

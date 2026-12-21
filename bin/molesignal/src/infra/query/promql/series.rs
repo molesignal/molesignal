@@ -10,13 +10,20 @@ use domain::metrics::{
 use super::*;
 
 mod columns;
+mod labels;
 mod merge;
+mod runs;
+
+use std::hash::{BuildHasherDefault, Hasher};
 
 use columns::{MatcherColumns, label_columns, same_series_columns};
+use labels::SeriesLabels;
+
+use crate::infra::storage::series_index::{SeriesKey, series_key};
 
 /// 把 record batches 按 (指标名 + matchers 过滤) + (labels 分组) 转 Vec<Series>。
 ///
-/// 热路径：每行只做「时间裁剪 → 指标名与 matcher 直读列值 → series key 查表」三件事，
+/// 逐行读的路径（文件没有 series 索引，或样本还在内存里）：每行只做「时间裁剪 → 指标名与 matcher 直读列值 → series key 查表」三件事，
 /// 被过滤掉的行不构建 LabelSet；命中行也只在首次见到该 label 组合时构建一次。选择器的 series
 /// 一律带上 `__name__`；函数、算术与聚合在各自求值处按 PromQL 语义去掉它（见 `metric_name`）。
 /// 物化样本总数超过 `max_samples` 时直接报错（matrix 上限），提示收窄窗口。
@@ -36,7 +43,7 @@ pub(super) fn batches_to_series(
         builder.push(batch)?;
     }
 
-    Ok(into_series(builder.finish()))
+    Ok(into_series(builder.finish(None)))
 }
 
 /// What a scan keeps of one series' samples: the samples themselves ([`Series`]), or what a
@@ -54,6 +61,27 @@ pub(super) trait SeriesSink: Default {
     /// has still to read after this file.
     fn push(&mut self, sample: (i64, f64), metadata: MetricSampleMetadata, bound: i64) -> usize;
 
+    /// Takes the next samples read for the series, which share `metadata`, as [`push`](Self::push)
+    /// takes each.
+    fn push_run(
+        &mut self,
+        times: &[i64],
+        values: &[f64],
+        metadata: MetricSampleMetadata,
+        bound: i64,
+    ) -> usize {
+        times
+            .iter()
+            .zip(values)
+            .map(|(time, value)| self.push((*time, *value), metadata, bound))
+            .sum()
+    }
+
+    /// The samples' worth of memory the sink holds besides [`SERIES_COST`](Self::SERIES_COST).
+    fn held(&self) -> usize {
+        0
+    }
+
     /// Closes what one file, or the buffered batches, gave the series; `bound` is as for `push`.
     /// Returns how many samples' worth of memory it gave back, or `None` when the series can no
     /// longer be folded: a sample came before what was folded.
@@ -64,15 +92,10 @@ pub(super) trait SeriesSink: Default {
     /// Called once the scan has read everything.
     fn finish(&mut self) {}
 
-    /// Whether a file can be folded on its own and then joined to what came before it
-    /// ([`then`](Self::then)), so that files are folded in parallel.
-    const MERGES: bool = false;
-
-    /// Joins `later`, what files whose samples all come after this one's gave the series, each
-    /// sealed. False when the series can no longer be folded.
-    fn then(&mut self, _later: Self) -> bool {
-        false
-    }
+    /// Joins `later`, what the files read next gave the series, sealed. A sink that folds is only
+    /// given files whose samples all come after this one's. False when the series can no longer be
+    /// folded.
+    fn then(&mut self, later: Self) -> bool;
 }
 
 impl SeriesSink for Series {
@@ -82,6 +105,54 @@ impl SeriesSink for Series {
     fn push(&mut self, sample: (i64, f64), metadata: MetricSampleMetadata, _bound: i64) -> usize {
         self.push_sample(sample, metadata);
         1
+    }
+
+    fn push_run(
+        &mut self,
+        times: &[i64],
+        values: &[f64],
+        metadata: MetricSampleMetadata,
+        _bound: i64,
+    ) -> usize {
+        let run = times.iter().copied().zip(values.iter().copied());
+
+        if self.sample_metadata.is_empty() && metadata == MetricSampleMetadata::default() {
+            self.samples.extend(run);
+        } else {
+            self.samples.reserve(times.len());
+
+            for sample in run {
+                self.push_sample(sample, metadata);
+            }
+        }
+
+        times.len()
+    }
+
+    fn held(&self) -> usize {
+        self.samples.len()
+    }
+
+    /// Later samples follow the earlier ones: a time read twice keeps the value read last once
+    /// the samples are sorted.
+    fn then(&mut self, mut later: Self) -> bool {
+        if self.samples.is_empty() {
+            self.samples = later.samples;
+            self.sample_metadata = later.sample_metadata;
+            return true;
+        }
+
+        if !self.sample_metadata.is_empty() || !later.sample_metadata.is_empty() {
+            self.sample_metadata
+                .resize(self.samples.len(), MetricSampleMetadata::default());
+            later
+                .sample_metadata
+                .resize(later.samples.len(), MetricSampleMetadata::default());
+            self.sample_metadata.append(&mut later.sample_metadata);
+        }
+
+        self.samples.append(&mut later.samples);
+        true
     }
 
     /// Sorts the samples by time, keeping the value read last for a repeated timestamp.
@@ -143,6 +214,33 @@ pub(super) fn into_series(scanned: Vec<(LabelSet, Series)>) -> Vec<Series> {
         .collect()
 }
 
+/// One series of a scan: its key, its labels and what is kept of its samples.
+pub(super) struct Keyed<S> {
+    key: SeriesKey,
+    labels: SeriesLabels,
+    sink: S,
+}
+
+/// The hash of a [`SeriesKey`], which is a hash already.
+#[derive(Default)]
+struct KeyHasher(u64);
+
+impl Hasher for KeyHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.0 = self.0.rotate_left(8) ^ u64::from(*byte);
+        }
+    }
+
+    fn write_u128(&mut self, key: u128) {
+        self.0 = key as u64;
+    }
+}
+
 /// Groups a selector's samples into series one batch at a time, so that a scan can drop each
 /// batch once it is folded in instead of holding every batch it read until the end.
 pub(super) struct SeriesBuilder<'a, S> {
@@ -151,16 +249,15 @@ pub(super) struct SeriesBuilder<'a, S> {
     start_us: i64,
     end_us: i64,
     max_samples: usize,
-    // 固定指标名的选择器每行指标名都一样，series key 里不必再放它。
-    key_has_name: bool,
-    by_key: HashMap<String, usize>,
-    series: Vec<(LabelSet, S)>,
+    // 固定指标名的选择器每行指标名都一样，相邻两行不必再比它。
+    names_differ: bool,
+    by_key: HashMap<SeriesKey, usize, BuildHasherDefault<KeyHasher>>,
+    series: Vec<Keyed<S>>,
     total: usize,
-    key_buf: String,
-    // The series of the row before: a file keeps each series' rows together, so most rows find
-    // their series here without hashing the key.
-    last_key: String,
-    last_index: Option<usize>,
+    // The series of the samples taken last and its place: a file keeps each series' rows
+    // together, so most samples find their series here.
+    last: Option<(SeriesKey, usize)>,
+    key_buffer: Vec<u8>,
     // At or before every sample still to be read after the current file (see `read_until`).
     bound: i64,
 }
@@ -179,13 +276,12 @@ impl<'a, S: SeriesSink> SeriesBuilder<'a, S> {
             start_us,
             end_us,
             max_samples,
-            key_has_name: filter.name().is_none(),
-            by_key: HashMap::new(),
+            names_differ: filter.name().is_none(),
+            by_key: HashMap::default(),
             series: Vec::new(),
             total: 0,
-            key_buf: String::new(),
-            last_key: String::new(),
-            last_index: None,
+            last: None,
+            key_buffer: Vec::new(),
             bound: i64::MAX,
         }
     }
@@ -197,29 +293,47 @@ impl<'a, S: SeriesSink> SeriesBuilder<'a, S> {
         self.bound = bound;
     }
 
+    /// The place of the series of `key`, added with `labels` when it is new.
+    fn place_of(&mut self, key: SeriesKey, labels: impl FnOnce() -> SeriesLabels) -> usize {
+        *self.by_key.entry(key).or_insert_with(|| {
+            self.series.push(Keyed {
+                key,
+                labels: labels(),
+                sink: S::default(),
+            });
+
+            self.total += S::SERIES_COST;
+            self.series.len() - 1
+        })
+    }
+
+    /// Counts `samples` more samples' worth of memory, up to the most the scan may take.
+    fn added(&mut self, samples: usize) -> Result<()> {
+        self.total += samples;
+
+        if self.total > self.max_samples {
+            return Err(Error::invalid(format!(
+                "promql selector matched more than {} samples; \
+                 narrow the time window or add label matchers",
+                self.max_samples
+            )));
+        }
+
+        Ok(())
+    }
+
     /// Folds one batch into the series and returns how many samples' worth of memory it added.
     pub(super) fn push(&mut self, b: &RecordBatch) -> Result<usize> {
-        let (matchers, filter, start_us, end_us, max_samples, key_has_name, bound) = (
+        let (matchers, filter, start_us, end_us, names_differ, bound) = (
             self.matchers,
             self.filter,
             self.start_us,
             self.end_us,
-            self.max_samples,
-            self.key_has_name,
+            self.names_differ,
             self.bound,
         );
 
-        let Self {
-            by_key,
-            series,
-            total,
-            key_buf,
-            last_key,
-            last_index,
-            ..
-        } = self;
-
-        let before = *total;
+        let before = self.total;
 
         let schema = b.schema();
 
@@ -302,62 +416,31 @@ impl<'a, S: SeriesSink> SeriesBuilder<'a, S> {
 
             // Most rows repeat the series of the row before, so compare the series columns to it
             // first: equal means the same series as the last accepted row, built and keyed already.
-            let idx = if let (Some(previous), Some(index)) = (prev_row, *last_index)
-                && same_series_columns(previous, row, key_has_name, metric_name_arr, &label_cols)
-            {
-                index
-            } else {
-                key_buf.clear();
-
-                if key_has_name {
-                    key_buf.push_str(metric_name_arr.value(row));
-                    key_buf.push('\u{2}');
+            let place = match (prev_row, self.last) {
+                (Some(previous), Some((_, place)))
+                    if same_series_columns(
+                        previous,
+                        row,
+                        names_differ,
+                        metric_name_arr,
+                        &label_cols,
+                    ) =>
+                {
+                    place
                 }
+                _ => {
+                    let name = metric_name_arr.value(row);
 
-                for (name, arr) in &label_cols {
-                    if arr.is_null(row) {
-                        continue;
-                    }
+                    let labels = label_cols
+                        .iter()
+                        .filter(|(_, column)| !column.is_null(row))
+                        .map(|(label, column)| (*label, column.value(row)));
 
-                    key_buf.push_str(name);
-                    key_buf.push('\u{1}');
-                    key_buf.push_str(arr.value(row));
-                    key_buf.push('\u{2}');
-                }
+                    let key = series_key(name, labels.clone(), &mut self.key_buffer);
+                    let place = self.place_of(key, || SeriesLabels::built(name, labels));
 
-                match *last_index {
-                    Some(i) if *last_key == *key_buf => i,
-                    _ => {
-                        let idx = match by_key.get(key_buf.as_str()) {
-                            Some(&i) => i,
-                            None => {
-                                let mut labels = LabelSet::new();
-
-                                labels.insert(
-                                    METRIC_NAME_LABEL.into(),
-                                    metric_name_arr.value(row).to_string(),
-                                );
-
-                                for (name, arr) in &label_cols {
-                                    if !arr.is_null(row) {
-                                        labels.insert(
-                                            (*name).to_string(),
-                                            arr.value(row).to_string(),
-                                        );
-                                    }
-                                }
-
-                                series.push((labels, S::default()));
-                                *total += S::SERIES_COST;
-                                by_key.insert(key_buf.clone(), series.len() - 1);
-                                series.len() - 1
-                            }
-                        };
-
-                        last_key.clone_from(key_buf);
-                        *last_index = Some(idx);
-                        idx
-                    }
+                    self.last = Some((key, place));
+                    place
                 }
             };
 
@@ -376,41 +459,45 @@ impl<'a, S: SeriesSink> SeriesBuilder<'a, S> {
                 .filter(|array| !array.is_null(row))
                 .map(|array| array.value(row) / 1_000);
 
-            *total += series[idx].1.push(
+            let held = self.series[place].sink.push(
                 (ts, val_arr.value(row)),
                 MetricSampleMetadata::new(temporality, monotonic, start_time_us),
                 bound,
             );
 
-            if *total > max_samples {
-                return Err(Error::invalid(format!(
-                    "promql selector matched more than {max_samples} samples; \
-                     narrow the time window or add label matchers"
-                )));
-            }
+            self.added(held)?;
         }
 
-        Ok(*total - before)
+        Ok(self.total - before)
     }
 
     /// Closes what one file, or the buffered batches, gave every series; every sample still to be
     /// read comes at or after `bound`. Returns how many samples' worth of memory they gave back, or
     /// `None` when a series can no longer be folded.
     pub(super) fn seal(&mut self, bound: i64) -> Option<usize> {
-        self.series
-            .iter_mut()
-            .try_fold(0, |released, (_, sink)| Some(released + sink.seal(bound)?))
+        self.series.iter_mut().try_fold(0, |released, series| {
+            Some(released + series.sink.seal(bound)?)
+        })
     }
 
-    /// The series by their labels, each finished.
-    pub(super) fn finish(mut self) -> Vec<(LabelSet, S)> {
-        for (_, sink) in &mut self.series {
-            sink.finish();
-        }
+    /// The series by their labels, each finished, with only the labels `kept` names if it is given.
+    pub(super) fn finish(self, kept: Option<&[String]>) -> Vec<(LabelSet, S)> {
+        let mut series = self
+            .series
+            .into_iter()
+            .map(
+                |Keyed {
+                     labels, mut sink, ..
+                 }| {
+                    sink.finish();
+                    (labels.into_set(kept), sink)
+                },
+            )
+            .collect::<Vec<_>>();
 
         // 稳定排序：series 间按 label 字典序
-        self.series.sort_by(|a, b| a.0.cmp(&b.0));
-        self.series
+        series.sort_by(|a, b| a.0.cmp(&b.0));
+        series
     }
 }
 

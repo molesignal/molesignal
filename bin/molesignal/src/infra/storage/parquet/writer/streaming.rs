@@ -41,6 +41,7 @@ use crate::infra::{
         layout::StorageLayout,
         minute_counts::MinuteCountsBuilder,
         parquet::stored_text::{stored_batch, stored_schema},
+        series_index::SeriesIndexBuilder,
     },
 };
 
@@ -109,6 +110,7 @@ impl ParquetWriter {
         let mut stats = SegmentStats::new(stream);
         let mut filters = SegmentFilters::new(stream);
         let mut minute_counts = MinuteCountsBuilder::new(stream, clustering);
+        let mut series = SeriesIndexBuilder::new(&dataset.dataset_type);
 
         let written = async {
             let mut batches = std::pin::pin!(batches);
@@ -129,6 +131,10 @@ impl ParquetWriter {
 
                 if let Some(minute_counts) = minute_counts.as_mut() {
                     minute_counts.add(&batch);
+                }
+
+                if let Some(series) = series.as_mut() {
+                    series.add(&batch);
                 }
 
                 let Some(blocks) = whole_blocks.as_mut() else {
@@ -220,6 +226,10 @@ impl ParquetWriter {
 
         if let Some(counts) = minute_counts.and_then(MinuteCountsBuilder::finish) {
             auxiliaries.extend(objects.publish_minute_counts(counts).await);
+        }
+
+        if let Some(series) = series.and_then(SeriesIndexBuilder::finish) {
+            auxiliaries.extend(objects.publish_series_index(series).await);
         }
 
         let mut column_stats = stats.columns.finish();
