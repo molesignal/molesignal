@@ -11,7 +11,13 @@ use parquet::{
     file::{metadata::ParquetMetaData, page_index::column_index::ColumnIndexMetaData},
 };
 
-use super::{Scan, ScannedFile, Tally, column::Column, condition::Test, cut, tally::Bars};
+use super::{
+    MIN_UNIT_ROWS, Scan, ScannedFile, Tally,
+    column::Column,
+    condition::{Proof, Test},
+    cut,
+    tally::Bars,
+};
 use crate::infra::{query::parquet_table::timestamp_column, storage::arrow_schema::TS_COL};
 
 /// A condition on a column of a file.
@@ -39,8 +45,8 @@ pub(super) struct File {
     /// Ordered as they are tested.
     pub(super) conditions: Vec<Condition>,
     pub(super) by: By,
-    /// The rows that may pass, one flag each, when only some may.
-    pub(super) selected: Option<Vec<u8>>,
+    /// The only rows that may pass, when something else has told already, in ascending order.
+    selected: Option<Vec<Range<usize>>>,
     /// No row can pass: a condition names a column the file does not have.
     barren: bool,
 }
@@ -156,10 +162,19 @@ impl File {
         };
 
         let selected = file.selection.map(|selection| {
-            selection
-                .iter()
-                .flat_map(|run| std::iter::repeat_n(u8::from(!run.skip), run.row_count))
-                .collect()
+            let mut next = 0;
+            let mut selected = Vec::new();
+
+            for run in selection.iter() {
+                let rows = next..next + run.row_count;
+                next = rows.end;
+
+                if !run.skip {
+                    selected.push(rows);
+                }
+            }
+
+            selected
         });
 
         Some(Self {
@@ -172,16 +187,9 @@ impl File {
         })
     }
 
-    pub(super) fn rows_left(&self) -> usize {
-        match &self.selected {
-            _ if self.barren => 0,
-            Some(selected) => selected.iter().map(|flag| usize::from(*flag)).sum(),
-            None => usize::try_from(self.footer.file_metadata().num_rows()).unwrap_or(0),
-        }
-    }
-
-    /// The rows of the file in runs of about `unit_rows`.
-    pub(super) fn runs(&self, unit_rows: usize) -> Vec<Run> {
+    /// The rows of the file in runs of about [`MIN_UNIT_ROWS`], without the runs that the page index
+    /// or the selection rules out as a whole.
+    pub(super) fn runs(&self) -> Vec<Run> {
         if self.barren {
             return Vec::new();
         }
@@ -192,22 +200,66 @@ impl File {
         for (group, row_group) in self.footer.row_groups().iter().enumerate() {
             let rows = usize::try_from(row_group.num_rows()).unwrap_or(0);
 
-            // The last condition reads the most: units that start where its pages do share none.
-            let widest = self
+            let tested: Vec<(Column<'_>, &Test)> = self
                 .conditions
-                .last()
-                .and_then(|condition| Column::new(&self.footer, group, condition.column));
+                .iter()
+                .filter_map(|condition| {
+                    let column = Column::new(&self.footer, group, condition.column)?;
+                    Some((column, &condition.test))
+                })
+                .collect();
 
-            let cut = match &widest {
-                Some(column) => cut(0..rows, unit_rows, column.page_starts(&(0..rows))),
-                None => cut(0..rows, unit_rows, (0..rows).step_by(unit_rows)),
+            // The last condition reads the most: units that start where its pages do share none.
+            let cut = match tested.last() {
+                Some((column, _)) => cut(0..rows, MIN_UNIT_ROWS, column.page_starts(&(0..rows))),
+                None => cut(0..rows, MIN_UNIT_ROWS, (0..rows).step_by(MIN_UNIT_ROWS)),
             };
 
-            runs.extend(cut.into_iter().map(|rows| Run { group, first, rows }));
+            // No page index says what a text holds.
+            let refuted = |rows: &Range<usize>| {
+                tested
+                    .iter()
+                    .filter(|(_, test)| !test.searches())
+                    .any(|(column, test)| {
+                        column
+                            .pages_of(rows)
+                            .into_iter()
+                            .all(|(page, _)| test.proof(column, page) == Proof::None)
+                    })
+            };
+
+            runs.extend(
+                cut.into_iter()
+                    .filter(|rows| {
+                        self.selects(first + rows.start..first + rows.end) && !refuted(rows)
+                    })
+                    .map(|rows| Run { group, first, rows }),
+            );
             first += rows;
         }
 
         runs
+    }
+
+    /// Only some rows may pass, see [`Self::selected_in`].
+    pub(super) fn selective(&self) -> bool {
+        self.selected.is_some()
+    }
+
+    /// Some of `rows`, counted in the file, may pass as far as the selection says.
+    fn selects(&self, rows: Range<usize>) -> bool {
+        !self.selective() || self.selected_in(rows).next().is_some()
+    }
+
+    /// The runs of the selection that reach into `rows`, all counted in the file; none without a
+    /// selection.
+    pub(super) fn selected_in(&self, rows: Range<usize>) -> impl Iterator<Item = &Range<usize>> {
+        let selected = self.selected.as_deref().unwrap_or_default();
+        let next = selected.partition_point(|run| run.end <= rows.start);
+
+        selected[next..]
+            .iter()
+            .take_while(move |run| run.start < rows.end)
     }
 
     /// The latest time a row of `run` may have, or the earliest one when not `latest`, as the page
@@ -251,4 +303,24 @@ pub(super) struct Run {
     pub(super) first: usize,
     /// Counted in the row group.
     pub(super) rows: Range<usize>,
+}
+
+/// `runs` of one file with neighbours put together, as long as no run gets more than `most` rows.
+pub(super) fn joined(runs: Vec<Run>, most: usize) -> Vec<Run> {
+    let mut joined: Vec<Run> = Vec::new();
+
+    for run in runs {
+        match joined.last_mut() {
+            Some(last)
+                if last.group == run.group
+                    && last.rows.end == run.rows.start
+                    && last.rows.len() + run.rows.len() <= most =>
+            {
+                last.rows.end = run.rows.end;
+            }
+            _ => joined.push(run),
+        }
+    }
+
+    joined
 }

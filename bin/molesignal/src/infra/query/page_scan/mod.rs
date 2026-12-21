@@ -34,7 +34,7 @@ use datafusion::{
     datasource::physical_plan::parquet::metadata::DFParquetMetadata,
     error::{DataFusionError, Result},
 };
-use file::File;
+use file::{File, Run, joined};
 pub(crate) use first::{First, first_rows};
 use futures::{StreamExt, TryStreamExt, future::try_join_all, stream};
 use kernel::time::TimeRange;
@@ -54,7 +54,7 @@ use super::{
 const UNIT_ROWS: usize = 256 * 1024;
 
 /// The fewest rows worth a unit of their own.
-const MIN_UNIT_ROWS: usize = 32 * 1024;
+const MIN_UNIT_ROWS: usize = 16 * 1024;
 
 /// Which rows to count, and by what.
 #[derive(Clone)]
@@ -101,14 +101,27 @@ pub(crate) async fn count(
     let width = width.max(1);
     let opened = open(store.clone(), cache, files, scan).await?;
     let taken = opened.iter().map(Option::is_some).collect();
-    let opened: Vec<Arc<File>> = opened.into_iter().flatten().collect();
 
-    let rows: usize = opened.iter().map(|file| file.rows_left()).sum();
+    // Only what the page index leaves is shared out, so a window that cuts a large file is too.
+    let left: Vec<(Arc<File>, Vec<Run>)> = opened
+        .into_iter()
+        .flatten()
+        .map(|file| {
+            let runs = file.runs();
+            (file, runs)
+        })
+        .collect();
+
+    let rows: usize = left
+        .iter()
+        .flat_map(|(_, runs)| runs)
+        .map(|run| run.rows.len())
+        .sum();
     let unit_rows = (rows / (width * 4)).clamp(MIN_UNIT_ROWS, UNIT_ROWS);
 
     // A unit holds a flag for each of its rows: only those being counted exist.
-    let units = opened.into_iter().flat_map(move |file| {
-        file.runs(unit_rows)
+    let units = left.into_iter().flat_map(move |(file, runs)| {
+        joined(runs, unit_rows)
             .into_iter()
             .filter_map(move |run| Unit::of(&file, run))
     });

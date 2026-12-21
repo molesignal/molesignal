@@ -469,3 +469,73 @@ fn units_are_cut_only_where_pages_start() {
     assert_eq!(cut(0..3_500, 3_000, starts()).len(), 1);
     assert_eq!(cut(0..0, 3_000, starts()), Vec::<Range<usize>>::new());
 }
+
+#[test]
+fn only_neighbours_are_joined() {
+    let run = |group, first, rows| Run { group, first, rows };
+    let runs = vec![
+        run(0, 0, 0..100),
+        run(0, 0, 100..200),
+        run(0, 0, 200..300),
+        run(0, 0, 400..500),
+        run(1, 500, 0..100),
+        run(1, 500, 100..250),
+    ];
+
+    let joined: Vec<_> = joined(runs, 200)
+        .into_iter()
+        .map(|run| (run.group, run.first, run.rows))
+        .collect();
+
+    assert_eq!(
+        joined,
+        [
+            (0, 0, 0..200),
+            (0, 0, 200..300),
+            (0, 0, 400..500),
+            (1, 500, 0..100),
+            (1, 500, 100..250),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn runs_that_cannot_pass_are_left_out() {
+    let rows = rows(60_000, false);
+    let (store, object) = stored(&rows, &LAYOUTS[1]).await;
+    let cache = parquet_metadata_cache(16 << 20).unwrap();
+
+    let file = |inside, selection| ScannedFile {
+        object: object.clone(),
+        inside,
+        selection,
+    };
+
+    // Newest first: the window holds the rows from 10,000 to 11,000.
+    let scan = Scan {
+        window: window(490_010, 500_010),
+        ..every(Tally::Rows)
+    };
+    let opened = open(store.clone(), &cache, vec![file(false, None)], &scan)
+        .await
+        .unwrap();
+    let runs = opened[0].as_ref().unwrap().runs();
+
+    assert_eq!(runs.len(), 1);
+    assert!(runs[0].rows.contains(&10_000));
+
+    let selection = RowSelection::from(vec![RowSelector::skip(59_000), RowSelector::select(10)]);
+    let scan = every(Tally::Rows);
+    let opened = open(
+        store.clone(),
+        &cache,
+        vec![file(true, Some(selection))],
+        &scan,
+    )
+    .await
+    .unwrap();
+    let runs = opened[0].as_ref().unwrap().runs();
+
+    assert_eq!(runs.len(), 1);
+    assert_eq!((runs[0].group, runs[0].first), (1, 30_000));
+}

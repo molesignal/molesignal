@@ -36,23 +36,22 @@ impl Unit {
     pub(super) fn of(file: &Arc<File>, run: Run) -> Option<Self> {
         let Run { group, first, rows } = run;
 
-        let wanted = match &file.selected {
-            Some(selected) => selected
-                .get(first + rows.start..first + rows.end)
-                .unwrap_or_default()
-                .to_vec(),
-            None => vec![1; rows.len()],
-        };
-
         let mut unit = Self {
             file: file.clone(),
             group,
             first,
+            wanted: vec![u8::from(!file.selective()); rows.len()],
             rows,
-            wanted,
         };
 
-        unit.wanted.resize(unit.rows.len(), 0);
+        let place = first + unit.rows.start;
+
+        for selected in file.selected_in(place..first + unit.rows.end) {
+            let start = selected.start.max(place) - place;
+            let end = selected.end.min(first + unit.rows.end) - place;
+            unit.wanted[start..end].fill(1);
+        }
+
         unit.rule_out();
 
         unit.any().then_some(unit)

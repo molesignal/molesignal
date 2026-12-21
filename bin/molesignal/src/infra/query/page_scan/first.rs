@@ -11,7 +11,7 @@ use datafusion::error::{DataFusionError, Result};
 use futures::{StreamExt, TryStreamExt, stream};
 use object_store::ObjectStore;
 
-use super::{MIN_UNIT_ROWS, Scan, ScannedFile, open, unit::Unit};
+use super::{Scan, ScannedFile, open, unit::Unit};
 use crate::infra::query::{executor, parquet_table::ParquetMetadataCache};
 
 /// Most units looked at in one round, for each partition of the query.
@@ -59,7 +59,7 @@ pub(crate) async fn first_rows(
     let mut units = Vec::new();
 
     for (index, (file, time)) in opened.iter().enumerate() {
-        for run in file.runs(MIN_UNIT_ROWS) {
+        for run in file.runs() {
             let bound = file.bound(&run, *time, first.newest);
             units.push((bound, index, run));
         }
