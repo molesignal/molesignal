@@ -16,6 +16,8 @@ use tracing::Instrument;
 use super::*;
 use crate::infra::query::scan_limit::ensure_within_scan_limit;
 
+mod parallel;
+
 /// 同时读的样本文件数。对象存储上每个文件至少一次往返，一个接一个读时延迟随文件数相加。
 const CONCURRENT_FILE_READS: usize = 8;
 
@@ -69,7 +71,7 @@ impl PromQLEngine {
     /// 实现：按 QueryFile 裁剪时间窗，同时读几个文件；Parquet 只投影 timestamp/value/label 列，
     /// 按 row group 统计与页索引跳过别的指标和窗口外的部分，再在内存按指标名与 matchers 过滤、
     /// 按 labels 分组。
-    pub(super) async fn scan<S: SeriesSink>(
+    pub(super) async fn scan<S: SeriesSink + Send + 'static>(
         &self,
         vs: &VectorSelector,
         range: Duration,
@@ -87,7 +89,9 @@ impl PromQLEngine {
 
         // 样本文件只能从请求组织自己的对象前缀读取。
         let store = scoped_to_org(self.object_store.clone(), &req.org_id);
-        let reader = Arc::new(ParquetReader::new(store.clone()));
+        let reader = Arc::new(
+            ParquetReader::new(store.clone()).with_metadata_cache(self.metadata_cache.clone()),
+        );
         let lease = budget::current();
         let max_samples = selector_sample_cap(lease.as_deref());
         let mut builder =
@@ -103,7 +107,13 @@ impl PromQLEngine {
             let files = storage
                 .files
                 .iter()
-                .map(|fm| (fm.object_key.clone(), fm.size_bytes, fm.time_range.start.0))
+                .map(|fm| SampleFile {
+                    object_key: fm.object_key.clone(),
+                    size_bytes: fm.size_bytes,
+                    first_us: fm.time_range.start.0,
+                    cut: S::MATERIALIZES
+                        && (fm.time_range.start.0 <= start_us || fm.time_range.end.0 > at_us),
+                })
                 .collect::<Vec<_>>();
 
             let read = FileRead {
@@ -123,6 +133,12 @@ impl PromQLEngine {
                     ensure_within_scan_limit(rows, self.max_scan_rows)
                 })
                 .await?
+            } else if S::MERGES && parallel::follow_each_other(&storage.files) {
+                let (matchers, selected) =
+                    (Arc::new(vs.matchers.clone()), Arc::new(filter.clone()));
+
+                read.folded_files(files, matchers, selected, &mut builder, lease.as_deref())
+                    .await?
             } else {
                 read.streamed_files(files, after_files, &mut builder, lease.as_deref())
                     .await?
@@ -179,6 +195,21 @@ fn page_equals(filter: &MetricFilter, matchers: &Matchers) -> Vec<(String, Strin
 /// Batches of one file a streamed read holds before the fold takes them.
 const STREAMED_BATCHES: usize = 4;
 
+/// The fewest rows a file's kept pages must hold for a cut file to be read through a time filter.
+const TIME_FILTER_MIN_ROWS: usize = 64 * 1024;
+
+/// A sample file a selector reads, with what the read needs of its catalog row.
+struct SampleFile {
+    object_key: String,
+    size_bytes: u64,
+    /// The time of its first sample: no file read after it starts before it.
+    first_us: i64,
+    /// Whether the selector's window cuts it and the scan keeps the samples it reads, so that only
+    /// its rows inside the window are decoded. A fold reads labels as dictionary keys and drops a
+    /// row outside the window for little; a scan that keeps samples sorts every one it takes.
+    cut: bool,
+}
+
 /// How a selector reads its sample files: only the row groups and pages that may hold the window
 /// and the rows `equals` asks for, and only the columns of the projection.
 struct FileRead {
@@ -194,7 +225,7 @@ impl FileRead {
     /// rows of each file before it is folded. False when a series can no longer be folded.
     async fn whole_files<S: SeriesSink>(
         &self,
-        files: Vec<(String, u64, i64)>,
+        files: Vec<SampleFile>,
         builder: &mut SeriesBuilder<'_, S>,
         lease: Option<&budget::Lease>,
         mut count: impl FnMut(u64) -> Result<()>,
@@ -202,8 +233,8 @@ impl FileRead {
         // Each read runs as its own task, so it finishes and hands its storage permit back
         // while this query waits for its sample budget: a read held paused inside the stream
         // kept its permit, and eight such reads held every permit of the store.
-        let reads = files.into_iter().map(|(object_key, size_bytes, _)| {
-            let open = self.read(object_key, size_bytes);
+        let reads = files.into_iter().map(|file| {
+            let open = self.read(file);
 
             let read = async move {
                 let mut stream = open.await?;
@@ -247,7 +278,7 @@ impl FileRead {
     /// Each file is read knowing the first time of the next one, `after_files` past the last.
     async fn streamed_files<S: SeriesSink>(
         &self,
-        files: Vec<(String, u64, i64)>,
+        files: Vec<SampleFile>,
         after_files: i64,
         builder: &mut SeriesBuilder<'_, S>,
         lease: Option<&budget::Lease>,
@@ -255,7 +286,7 @@ impl FileRead {
         let bounds = files
             .iter()
             .skip(1)
-            .map(|(_, _, first)| *first)
+            .map(|file| file.first_us)
             .chain([after_files])
             .collect::<Vec<_>>();
 
@@ -264,9 +295,9 @@ impl FileRead {
 
         for bound in bounds {
             while ahead.len() < CONCURRENT_FILE_READS
-                && let Some((object_key, size_bytes, _)) = files.next()
+                && let Some(file) = files.next()
             {
-                ahead.push_back(self.stream(object_key, size_bytes));
+                ahead.push_back(self.stream(file));
             }
 
             let Some((task, mut batches)) = ahead.pop_front() else {
@@ -305,13 +336,18 @@ impl FileRead {
     /// Opens one file as a stream of its batches.
     fn read(
         &self,
-        object_key: String,
-        size_bytes: u64,
+        file: SampleFile,
     ) -> impl Future<Output = Result<BoxStream<'static, Result<RecordBatch>>>> + Send + 'static
     {
         let (reader, store) = (self.reader.clone(), self.store.clone());
         let (start_us, at_us) = self.window;
         let (projection, equals) = (self.projection.clone(), self.equals.clone());
+        let SampleFile {
+            object_key,
+            size_bytes,
+            cut,
+            ..
+        } = file;
 
         async move {
             // 时间窗口下推：边界文件只解码与窗口相交的 row group 与页（裁剪的窗口左闭右开，样本窗口含
@@ -334,6 +370,24 @@ impl FileRead {
                 options = options.with_columns(columns);
             }
 
+            // A label repeats row after row: read as a dictionary, each distinct value is decoded
+            // once per column chunk and rows compare by key.
+            let labels = columns
+                .iter()
+                .flatten()
+                .copied()
+                .filter(|name| is_metric_label_name(name))
+                .collect::<Vec<_>>();
+
+            options = options.with_dictionary(&labels);
+
+            // A window that cuts the file: decode the time of every row and the rest only of the
+            // rows inside it. Pages mix a few series over the file's whole span, so a short window
+            // rules no page out. A few pages, those of one series, are cheaper read whole.
+            if cut {
+                options = options.with_time_rows(TIME_FILTER_MIN_ROWS);
+            }
+
             reader.stream_from_store(store, &object_key, options).await
         }
     }
@@ -341,14 +395,13 @@ impl FileRead {
     /// Reads one file in a task of its own that passes its batches on, a few at a time.
     fn stream(
         &self,
-        object_key: String,
-        size_bytes: u64,
+        file: SampleFile,
     ) -> (
         AbortOnDropHandle<Result<()>>,
         mpsc::Receiver<Result<RecordBatch>>,
     ) {
         let (sender, receiver) = mpsc::channel(STREAMED_BATCHES);
-        let open = self.read(object_key, size_bytes);
+        let open = self.read(file);
 
         let read = async move {
             let mut stream = open.await?;

@@ -35,7 +35,7 @@ use object_store::{Error as OsError, ObjectStore, ObjectStoreExt, path::Path};
 use parquet::{
     arrow::{
         ParquetRecordBatchStreamBuilder, ProjectionMask,
-        arrow_reader::{ArrowReaderMetadata, ArrowReaderOptions, RowSelection, RowSelector},
+        arrow_reader::{ArrowReaderOptions, RowSelection, RowSelector},
         async_reader::AsyncFileReader,
     },
     errors::ParquetError,
@@ -43,8 +43,10 @@ use parquet::{
 };
 
 mod failure;
+mod metadata;
 mod pages;
 
+use datafusion::execution::cache::cache_manager::FileMetadataCache;
 use failure::read_error;
 use pages::RowTest;
 
@@ -147,6 +149,11 @@ pub struct ReadOptions<'a> {
     /// 唯一可信来源是 Catalog `Artifact.object.size_bytes`（过渡查询投影里的
     /// `QueryFile.size_bytes` 来自同一字段）。别的来源一律别传，让它 head。
     size_bytes: Option<u64>,
+    /// Text columns to read as dictionaries of their stored bytes (`Dictionary(Int32, Binary)`).
+    dictionary: &'a [&'a str],
+    /// Drops the rows outside `time_range` while reading, not only the row groups and pages, when
+    /// the row groups and pages kept hold at least this many rows.
+    time_rows: Option<usize>,
 }
 
 impl<'a> ReadOptions<'a> {
@@ -171,6 +178,25 @@ impl<'a> ReadOptions<'a> {
         self
     }
 
+    /// Reads these text columns as dictionaries of their stored bytes (`Dictionary(Int32,
+    /// Binary)`; data files store text as plain bytes, see `stored_text`): a dictionary-encoded
+    /// column then decodes each distinct value once per column chunk instead of copying a string
+    /// for every row, and two rows compare by their keys. The caller takes the values as text.
+    /// Columns that are not text are read as they are.
+    pub fn with_dictionary(mut self, columns: &'a [&'a str]) -> Self {
+        self.dictionary = columns;
+        self
+    }
+
+    /// Reads only the rows inside the time range when the row groups and pages kept hold at least
+    /// `min_rows`: the `_timestamp` column is decoded for every row kept, the other columns only
+    /// for the rows in the window. Worth it when the window cuts many rows away; a few rows, or
+    /// rows that all fall inside, only pay for the filter.
+    pub fn with_time_rows(mut self, min_rows: usize) -> Self {
+        self.time_rows = Some(min_rows);
+        self
+    }
+
     /// 见 [`ReadOptions::size_bytes`] 的契约：只传 Catalog 记录的对象大小。
     pub fn with_known_size(mut self, size_bytes: u64) -> Self {
         self.size_bytes = Some(size_bytes);
@@ -180,11 +206,23 @@ impl<'a> ReadOptions<'a> {
 
 pub struct ParquetReader {
     object_store: Arc<dyn ObjectStore>,
+    /// Parsed footers shared with the SQL engine; `None` reads every footer from its object.
+    metadata_cache: Option<Arc<FileMetadataCache>>,
 }
 
 impl ParquetReader {
     pub fn new(object_store: Arc<dyn ObjectStore>) -> Self {
-        Self { object_store }
+        Self {
+            object_store,
+            metadata_cache: None,
+        }
+    }
+
+    /// Takes the footers [`stream_from_store`](Self::stream_from_store) opens from `cache`, and
+    /// keeps there the ones it reads.
+    pub fn with_metadata_cache(mut self, cache: Option<Arc<FileMetadataCache>>) -> Self {
+        self.metadata_cache = cache;
+        self
     }
 
     /// 默认 store 走 bootstrap 阶段注入的 fallback；显式 store 路径调 `read_all_from_store`。
@@ -295,8 +333,6 @@ impl ParquetReader {
             }
         };
 
-        let mut reader = ObjectFileReader::new(store.clone(), location, size);
-
         // 页索引说明哪些页可能含要找的值；它通常和 footer 在同一次读里。
         let options = if !opts.equals.is_empty() {
             ArrowReaderOptions::new().with_page_index_policy(PageIndexPolicy::Optional)
@@ -304,7 +340,17 @@ impl ParquetReader {
             ArrowReaderOptions::new()
         };
 
-        let metadata = text_metadata(&mut reader, options).await?;
+        let mut reader = ObjectFileReader::new(store.clone(), location.clone(), size);
+
+        let metadata = match &self.metadata_cache {
+            Some(cache) => {
+                metadata::cached(cache, store.as_ref(), &location, size, options.clone()).await?
+            }
+            None => metadata::read(&mut reader, options.clone()).await?,
+        };
+
+        let metadata = metadata::with_dictionaries(metadata, options, opts.dictionary)?;
+
         let mut builder = ParquetRecordBatchStreamBuilder::new_with_metadata(reader, metadata);
 
         // arrow field 下标 == parquet leaf 下标仅对平铺 schema 成立（molesignal 的流 schema 均为
@@ -327,8 +373,21 @@ impl ParquetReader {
             }
         }
 
+        let mut kept_rows =
+            usize::try_from(builder.metadata().file_metadata().num_rows()).unwrap_or(usize::MAX);
+
         if !tests.is_empty() {
             let (row_groups, selection) = pages::select(builder.metadata(), &tests);
+
+            kept_rows = match &selection {
+                Some(selection) => selection.row_count(),
+                None => row_groups
+                    .iter()
+                    .map(|&group| builder.metadata().row_group(group).num_rows())
+                    .sum::<i64>()
+                    .try_into()
+                    .unwrap_or(usize::MAX),
+            };
 
             if row_groups.is_empty() {
                 return Ok(futures::stream::empty().boxed());
@@ -341,6 +400,15 @@ impl ParquetReader {
             if let Some(selection) = selection {
                 builder = builder.with_row_selection(selection);
             }
+        }
+
+        if flat
+            && opts.time_rows.is_some_and(|min_rows| kept_rows >= min_rows)
+            && let Some((start_us, end_us)) = opts.time_range
+            && let Ok(column) = builder.schema().index_of("_timestamp")
+        {
+            let filter = pages::rows_within(builder.parquet_schema(), column, start_us, end_us);
+            builder = builder.with_row_filter(filter);
         }
 
         if let Some(column_names) = opts.columns {
@@ -382,7 +450,7 @@ impl ParquetReader {
 
         let mut reader = ObjectFileReader::new(store, meta.location, meta.size);
         let options = ArrowReaderOptions::new().with_offset_index_policy(PageIndexPolicy::Optional);
-        let metadata = text_metadata(&mut reader, options).await?;
+        let metadata = metadata::read(&mut reader, options).await?;
 
         let windows = row_windows(metadata.metadata(), window_bytes);
 
@@ -406,25 +474,6 @@ impl ParquetReader {
             .try_flatten();
 
         Ok(batches.boxed())
-    }
-}
-
-/// The file's metadata, read so that its stored text columns decode as text, without the UTF-8
-/// validation a text annotation would cost (see [`stored_text`](super::stored_text)).
-async fn text_metadata(
-    reader: &mut ObjectFileReader,
-    options: ArrowReaderOptions,
-) -> Result<ArrowReaderMetadata> {
-    let metadata = ArrowReaderMetadata::load_async(reader, options.clone())
-        .await
-        .map_err(|e| read_error("parquet metadata", e))?;
-
-    match read_schema(metadata.schema()) {
-        Some(schema) => {
-            ArrowReaderMetadata::try_new(metadata.metadata().clone(), options.with_schema(schema))
-                .map_err(|e| Error::internal(format!("parquet text columns: {e}")))
-        }
-        None => Ok(metadata),
     }
 }
 
@@ -567,6 +616,138 @@ mod tests {
         // [0, 5_000)：min=10_000 不小于 end → 裁掉
         let before = reader.read_time_range(object_key, 0, 5_000).await.unwrap();
         assert!(before.is_empty());
+    }
+
+    /// A footer parsed once is kept in the cache, with its page index when a read asked for one,
+    /// and a later open of the file reads the same rows from it.
+    #[tokio::test]
+    async fn an_opened_footer_is_kept_for_the_next_open() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store: Arc<dyn ObjectStore> =
+            Arc::new(LocalFileSystem::new_with_prefix(tmp.path()).unwrap());
+        let object_key = "tests/reader-cached";
+        write_sample(store.as_ref(), object_key).await;
+
+        let size = store.head(&Path::from(object_key)).await.unwrap().size;
+        let cache = crate::infra::query::parquet_table::parquet_metadata_cache(16 << 20).unwrap();
+        let reader = ParquetReader::new(store.clone()).with_metadata_cache(Some(cache.clone()));
+
+        let read = || async {
+            let equals = [("msg", "world")];
+
+            let options = ReadOptions::new()
+                .with_known_size(size)
+                .with_equals(&equals);
+
+            reader
+                .stream_from_store(store.clone(), object_key, options)
+                .await
+                .unwrap()
+                .try_collect::<Vec<_>>()
+                .await
+                .unwrap()
+                .iter()
+                .map(RecordBatch::num_rows)
+                .sum::<usize>()
+        };
+
+        let first = read().await;
+        let cached = cache.get(&Path::from(object_key)).expect("footer kept");
+        let extra = cached.file_metadata.extra_info();
+
+        assert_eq!(extra.get("page_index").map(String::as_str), Some("true"));
+        assert_eq!(read().await, first);
+        assert!(first > 0);
+    }
+
+    /// Rows outside the window are dropped while reading when asked: page statistics keep the
+    /// file's one page, the row filter keeps only the row inside.
+    #[tokio::test]
+    async fn time_rows_drop_the_rows_outside_the_window() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store: Arc<dyn ObjectStore> =
+            Arc::new(LocalFileSystem::new_with_prefix(tmp.path()).unwrap());
+        let object_key = "tests/reader-time-rows";
+        write_sample(store.as_ref(), object_key).await;
+
+        let reader = ParquetReader::new(store.clone());
+
+        let rows = |options: ReadOptions<'static>| {
+            let (reader, store) = (&reader, store.clone());
+
+            async move {
+                reader
+                    .stream_from_store(store, object_key, options)
+                    .await
+                    .unwrap()
+                    .try_collect::<Vec<_>>()
+                    .await
+                    .unwrap()
+                    .iter()
+                    .map(RecordBatch::num_rows)
+                    .sum::<usize>()
+            }
+        };
+
+        // sample() holds 10_000 and 20_000.
+        let window = ReadOptions::new().with_time_range(15_000, 30_000);
+
+        assert_eq!(rows(window).await, 2);
+        assert_eq!(rows(window.with_time_rows(0)).await, 1);
+        // Two rows kept are under the floor asked for: the filter is not worth it.
+        assert_eq!(rows(window.with_time_rows(3)).await, 2);
+    }
+
+    /// A text column asked for as a dictionary reads as one, keys over its stored bytes.
+    #[tokio::test]
+    async fn a_dictionary_column_reads_as_keys_over_its_values() {
+        use arrow::{
+            array::{AsArray, DictionaryArray},
+            datatypes::{DataType, Int32Type},
+        };
+
+        let tmp = tempfile::tempdir().unwrap();
+        let store: Arc<dyn ObjectStore> =
+            Arc::new(LocalFileSystem::new_with_prefix(tmp.path()).unwrap());
+        let object_key = "tests/reader-dictionary";
+        write_sample(store.as_ref(), object_key).await;
+
+        let reader = ParquetReader::new(store.clone());
+        let columns = ["msg"];
+
+        let batches = reader
+            .stream_from_store(
+                store.clone(),
+                object_key,
+                ReadOptions::new().with_dictionary(&columns),
+            )
+            .await
+            .unwrap()
+            .try_collect::<Vec<_>>()
+            .await
+            .unwrap();
+
+        let msg = batches[0].column_by_name("msg").unwrap();
+
+        assert_eq!(
+            msg.data_type(),
+            &DataType::Dictionary(Box::new(DataType::Int32), Box::new(DataType::Binary)),
+            "{:?}",
+            batches[0].schema()
+        );
+
+        let dictionary = msg
+            .as_any()
+            .downcast_ref::<DictionaryArray<Int32Type>>()
+            .unwrap();
+        let values = dictionary.values().as_binary::<i32>();
+        let read = dictionary
+            .keys()
+            .iter()
+            .map(|key| values.value(key.unwrap() as usize))
+            .collect::<Vec<_>>();
+
+        assert_eq!(read, [b"hello".as_slice(), b"world"]);
     }
 
     /// 按名字排过序、页很小的文件：只读名字可能相等的页，时间窗也按页裁剪。

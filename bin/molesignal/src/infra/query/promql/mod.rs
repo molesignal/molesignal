@@ -71,7 +71,7 @@ use promql_parser::{
 use regex::{Captures, Regex};
 
 use crate::infra::{
-    query::catalog_source::CatalogQuerySource,
+    query::{catalog_source::CatalogQuerySource, parquet_table::ParquetMetadataCache},
     storage::{
         org_scoped_store::scoped_to_org,
         parquet::reader::{ParquetReader, ReadOptions},
@@ -205,6 +205,8 @@ pub struct PromQLEngine {
     max_scan_rows: u64,
     /// Memory all running queries may hold in samples; `None` leaves it unbounded.
     budget: Option<Arc<SampleBudget>>,
+    /// Parsed Parquet footers, shared with the SQL engine; `None` reads each footer every time.
+    metadata_cache: Option<ParquetMetadataCache>,
 }
 
 impl PromQLEngine {
@@ -218,7 +220,15 @@ impl PromQLEngine {
             metric_sources: None,
             max_scan_rows: 0,
             budget: None,
+            metadata_cache: None,
         }
+    }
+
+    /// Opens sample files with the footers kept in `cache`: a file a query opened is not read and
+    /// parsed again by the next query that opens it.
+    pub fn with_parquet_metadata_cache(mut self, cache: Option<ParquetMetadataCache>) -> Self {
+        self.metadata_cache = cache;
+        self
     }
 
     /// Bounds the samples all running queries hold in memory together (see [`SampleBudget`]).
@@ -453,17 +463,7 @@ impl PromQLEngine {
             _ => None,
         };
 
-        let mut grouped: HashMap<(i64, LabelSet), Vec<f64>> = HashMap::new();
-
-        for point in inner.points {
-            let key = project_labels(&point.labels, modifier.as_ref());
-
-            grouped
-                .entry((point.ts_us, key))
-                .or_default()
-                .push(point.value);
-        }
-
+        let grouped = group_range_points(&inner.points, modifier.as_ref());
         let mut points = Vec::with_capacity(grouped.len());
 
         for ((ts_us, labels), values) in grouped {
@@ -472,7 +472,7 @@ impl PromQLEngine {
             {
                 points.push(RangePoint {
                     ts_us,
-                    labels,
+                    labels: Arc::new(labels),
                     value,
                 });
             }

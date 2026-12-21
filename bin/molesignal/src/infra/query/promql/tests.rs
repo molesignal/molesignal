@@ -47,6 +47,103 @@ fn call_expr(query: &str) -> Call {
     }
 }
 
+/// Labels read as dictionaries of bytes, as data files give them, group and match exactly as
+/// labels read as text do, a dictionary that holds a value twice, absent labels and matchers
+/// included.
+#[test]
+fn dictionary_labels_give_the_series_text_labels_give() {
+    use arrow::{
+        array::{ArrayRef, BinaryArray, DictionaryArray, Int32Array},
+        datatypes::{Field, Int32Type, Schema, TimeUnit},
+    };
+
+    // Rows of a series sit together; "b" sits in the dictionary twice (keys 1 and 3).
+    let hosts = [
+        Some("a"),
+        Some("a"),
+        Some("b"),
+        Some("b"),
+        None,
+        Some("b"),
+        Some("c"),
+    ];
+    let keys = [Some(0), Some(0), Some(1), Some(3), None, Some(1), Some(2)];
+    let routes = ["/x", "/x", "/x", "/x", "/y", "/x", "/x"];
+    let rows = hosts.len();
+
+    let batch = |dictionary: bool| {
+        let host_type = if dictionary {
+            DataType::Dictionary(Box::new(DataType::Int32), Box::new(DataType::Binary))
+        } else {
+            DataType::Utf8
+        };
+
+        let schema = Arc::new(Schema::new(vec![
+            Field::new(
+                "_timestamp",
+                DataType::Timestamp(TimeUnit::Microsecond, None),
+                false,
+            ),
+            Field::new("value", DataType::Float64, false),
+            Field::new("host", host_type, true),
+            Field::new("route", DataType::Utf8, true),
+        ]));
+
+        let host: ArrayRef = if dictionary {
+            // As a data file gives it: a dictionary of the stored bytes.
+            let values = BinaryArray::from(vec![b"a".as_slice(), b"b", b"c", b"b"]);
+
+            Arc::new(
+                DictionaryArray::<Int32Type>::try_new(
+                    Int32Array::from(keys.to_vec()),
+                    Arc::new(values),
+                )
+                .unwrap(),
+            )
+        } else {
+            Arc::new(StringArray::from(hosts.to_vec()))
+        };
+
+        let ts = (0..rows)
+            .map(|row| 1_000_000 * (row as i64 + 1))
+            .collect::<Vec<_>>();
+
+        let columns: Vec<ArrayRef> = vec![
+            Arc::new(TimestampMicrosecondArray::from(ts)),
+            Arc::new(Float64Array::from(
+                (0..rows).map(|row| row as f64).collect::<Vec<_>>(),
+            )),
+            host,
+            Arc::new(StringArray::from(routes.to_vec())),
+        ];
+
+        named(RecordBatch::try_new(schema, columns).unwrap(), "m")
+    };
+
+    for query in ["m", "m{host=\"b\"}", "m{host=~\"a|c\"}", "m{host=\"\"}"] {
+        let Expr::VectorSelector(selector) = parser::parse(query).unwrap() else {
+            panic!("{query} is a selector");
+        };
+
+        let read = |dictionary| {
+            batches_to_series(
+                &[batch(dictionary)],
+                &selector.matchers,
+                &metric("m"),
+                0,
+                i64::MAX,
+                usize::MAX,
+            )
+            .unwrap()
+            .into_iter()
+            .map(|series| (series.labels, series.samples))
+            .collect::<Vec<_>>()
+        };
+
+        assert_eq!(read(true), read(false), "{query}");
+    }
+}
+
 #[test]
 fn batches_to_series_accepts_int64_value_column() {
     use std::sync::Arc;
@@ -969,12 +1066,12 @@ fn trigonometric_and_unit_math_functions_map_samples() {
         points: vec![
             RangePoint {
                 ts_us: 1,
-                labels: ls(&[("instance", "a")]),
+                labels: ls(&[("instance", "a")]).into(),
                 value: 4.0,
             },
             RangePoint {
                 ts_us: 2,
-                labels: ls(&[("instance", "a")]),
+                labels: ls(&[("instance", "a")]).into(),
                 value: 9.0,
             },
         ],
@@ -1059,22 +1156,22 @@ fn bottomk_range_selects_per_timestamp() {
         points: vec![
             RangePoint {
                 ts_us: 10,
-                labels: ls(&[("host", "a")]),
+                labels: ls(&[("host", "a")]).into(),
                 value: 3.0,
             },
             RangePoint {
                 ts_us: 10,
-                labels: ls(&[("host", "b")]),
+                labels: ls(&[("host", "b")]).into(),
                 value: 1.0,
             },
             RangePoint {
                 ts_us: 20,
-                labels: ls(&[("host", "a")]),
+                labels: ls(&[("host", "a")]).into(),
                 value: 2.0,
             },
             RangePoint {
                 ts_us: 20,
-                labels: ls(&[("host", "b")]),
+                labels: ls(&[("host", "b")]).into(),
                 value: 4.0,
             },
         ],
@@ -1082,10 +1179,10 @@ fn bottomk_range_selects_per_timestamp() {
     let out = apply_topk_bottomk_range("bottomk", 1.0, input, None).unwrap();
     assert_eq!(out.points.len(), 2);
     assert_eq!(out.points[0].ts_us, 10);
-    assert_eq!(out.points[0].labels, ls(&[("host", "b")]));
+    assert_eq!(*out.points[0].labels, ls(&[("host", "b")]));
     assert_eq!(out.points[0].value, 1.0);
     assert_eq!(out.points[1].ts_us, 20);
-    assert_eq!(out.points[1].labels, ls(&[("host", "a")]));
+    assert_eq!(*out.points[1].labels, ls(&[("host", "a")]));
     assert_eq!(out.points[1].value, 2.0);
 }
 
@@ -1143,7 +1240,7 @@ fn label_join_updates_range_labels() {
     let input = RangeVector {
         points: vec![RangePoint {
             ts_us: 10,
-            labels: ls(&[("service", "api"), ("host", "h1")]),
+            labels: ls(&[("service", "api"), ("host", "h1")]).into(),
             value: 42.0,
         }],
     };
@@ -1253,12 +1350,12 @@ fn binary_range_scalar_arithmetic_updates_each_point() {
         points: vec![
             RangePoint {
                 ts_us: 10,
-                labels: ls(&[("host", "a")]),
+                labels: ls(&[("host", "a")]).into(),
                 value: 0.42,
             },
             RangePoint {
                 ts_us: 20,
-                labels: ls(&[("host", "a")]),
+                labels: ls(&[("host", "a")]).into(),
                 value: 0.81,
             },
         ],
@@ -1319,12 +1416,12 @@ fn range_result_keeps_the_full_window_for_every_series() {
     let mut points = Vec::new();
     for ts_us in [0, 60_000_000, 120_000_000] {
         points.push(RangePoint {
-            labels: ls(&[("service", "checkout")]),
+            labels: ls(&[("service", "checkout")]).into(),
             ts_us,
             value: 10.0,
         });
         points.push(RangePoint {
-            labels: ls(&[("service", "gateway")]),
+            labels: ls(&[("service", "gateway")]).into(),
             ts_us,
             value: 20.0,
         });
@@ -1347,12 +1444,12 @@ fn range_result_applies_global_limit_without_losing_series_time_coverage() {
     let mut points = Vec::new();
     for ts_us in 0..99 {
         points.push(RangePoint {
-            labels: ls(&[("service", "checkout")]),
+            labels: ls(&[("service", "checkout")]).into(),
             ts_us,
             value: 10.0,
         });
         points.push(RangePoint {
-            labels: ls(&[("service", "gateway")]),
+            labels: ls(&[("service", "gateway")]).into(),
             ts_us,
             value: 20.0,
         });
@@ -1764,7 +1861,7 @@ fn timestamp_returns_seconds_for_instant_and_range() {
     let rv = RangeVector {
         points: vec![RangePoint {
             ts_us: 7_000_000,
-            labels: ls(&[("a", "b")]),
+            labels: ls(&[("a", "b")]).into(),
             value: 42.0,
         }],
     };
@@ -1828,7 +1925,7 @@ fn binary_range_or_unions_points_per_timestamp() {
     let lhs = RangeVector {
         points: vec![RangePoint {
             ts_us: 10,
-            labels: ls(&[("h", "a")]),
+            labels: ls(&[("h", "a")]).into(),
             value: 1.0,
         }],
     };
@@ -1836,12 +1933,12 @@ fn binary_range_or_unions_points_per_timestamp() {
         points: vec![
             RangePoint {
                 ts_us: 10,
-                labels: ls(&[("h", "b")]),
+                labels: ls(&[("h", "b")]).into(),
                 value: 2.0,
             },
             RangePoint {
                 ts_us: 20,
-                labels: ls(&[("h", "a")]),
+                labels: ls(&[("h", "a")]).into(),
                 value: 3.0,
             },
         ],

@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-use arrow::{
-    array::{BooleanArray, Int64Array},
-    datatypes::Field,
-};
+use arrow::array::{BooleanArray, Int64Array};
 use domain::metrics::{
     METRIC_MONOTONIC_FIELD, METRIC_NAME_FIELD, METRIC_START_TIME_UNIX_NANO_FIELD,
-    METRIC_TEMPORALITY_FIELD, is_metric_identity_storage_field,
+    METRIC_TEMPORALITY_FIELD,
 };
 
 use super::*;
+
+mod columns;
+mod merge;
+
+use columns::{MatcherColumns, label_columns, same_series_columns};
 
 /// 把 record batches 按 (指标名 + matchers 过滤) + (labels 分组) 转 Vec<Series>。
 ///
@@ -61,6 +63,16 @@ pub(super) trait SeriesSink: Default {
 
     /// Called once the scan has read everything.
     fn finish(&mut self) {}
+
+    /// Whether a file can be folded on its own and then joined to what came before it
+    /// ([`then`](Self::then)), so that files are folded in parallel.
+    const MERGES: bool = false;
+
+    /// Joins `later`, what files whose samples all come after this one's gave the series, each
+    /// sealed. False when the series can no longer be folded.
+    fn then(&mut self, _later: Self) -> bool {
+        false
+    }
 }
 
 impl SeriesSink for Series {
@@ -402,69 +414,6 @@ impl<'a, S: SeriesSink> SeriesBuilder<'a, S> {
     }
 }
 
-/// matchers 与 label 列的预解析绑定：每个 matcher 解析一次列下标（缺列＝label
-/// 视为空串），行循环里直接读列值判断，避免先构建 LabelSet 再匹配。
-struct MatcherColumns<'m> {
-    plain: Vec<(Option<usize>, &'m Matcher)>,
-    or_groups: Vec<Vec<(Option<usize>, &'m Matcher)>>,
-}
-
-impl<'m> MatcherColumns<'m> {
-    fn resolve(matchers: &'m Matchers, label_cols: &[(&str, &StringArray)]) -> Self {
-        let col_of = |m: &Matcher| label_cols.iter().position(|(name, _)| *name == m.name);
-
-        Self {
-            plain: matchers.matchers.iter().map(|m| (col_of(m), m)).collect(),
-            or_groups: matchers
-                .or_matchers
-                .iter()
-                .map(|g| g.iter().map(|m| (col_of(m), m)).collect())
-                .collect(),
-        }
-    }
-
-    /// PromQL 选择器匹配语义：plain matchers 全部命中，且（若有 or 组）任一
-    /// or 组整组命中。直接读列值，不构建 LabelSet。
-    fn matches(&self, label_cols: &[(&str, &StringArray)], row: usize) -> bool {
-        for (col, m) in &self.plain {
-            if !match_row(*col, m, label_cols, row) {
-                return false;
-            }
-        }
-
-        for group in &self.or_groups {
-            if group
-                .iter()
-                .all(|(col, m)| match_row(*col, m, label_cols, row))
-            {
-                return true;
-            }
-        }
-
-        self.or_groups.is_empty() || !self.plain.is_empty()
-    }
-}
-
-fn match_row(
-    col: Option<usize>,
-    m: &Matcher,
-    label_cols: &[(&str, &StringArray)],
-    row: usize,
-) -> bool {
-    if m.name == "__name__" {
-        return true;
-    }
-
-    let actual = col
-        .map(|i| {
-            let arr = label_cols[i].1;
-            if arr.is_null(row) { "" } else { arr.value(row) }
-        })
-        .unwrap_or("");
-
-    matcher_matches_value(m, actual)
-}
-
 pub(super) fn matcher_matches_value(m: &Matcher, actual: &str) -> bool {
     match &m.op {
         MatchOp::Equal => actual == m.value,
@@ -472,55 +421,4 @@ pub(super) fn matcher_matches_value(m: &Matcher, actual: &str) -> bool {
         MatchOp::Re(r) => r.is_match(actual),
         MatchOp::NotRe(r) => !r.is_match(actual),
     }
-}
-
-/// Whether two rows carry the same series: the same metric name (when the key keeps it) and, for
-/// every label column, both absent or both the same value — exactly what the series key compares,
-/// column by column instead of built into a string. Both rows have passed the metric and matcher
-/// tests, so their metric name is present.
-fn same_series_columns(
-    previous: usize,
-    row: usize,
-    key_has_name: bool,
-    metric_name_arr: &StringArray,
-    label_cols: &[(&str, &StringArray)],
-) -> bool {
-    if key_has_name && metric_name_arr.value(previous) != metric_name_arr.value(row) {
-        return false;
-    }
-
-    label_cols.iter().all(|(_, arr)| {
-        let (previous_null, row_null) = (arr.is_null(previous), arr.is_null(row));
-        previous_null == row_null && (previous_null || arr.value(previous) == arr.value(row))
-    })
-}
-
-/// 一个 batch 里当作 label 的列，按列名排序：series key 不受 schema 演进带来的列序差异影响。
-fn label_columns(batch: &RecordBatch) -> Vec<(&str, &StringArray)> {
-    let mut columns = batch
-        .schema_ref()
-        .fields()
-        .iter()
-        .zip(batch.columns())
-        .filter(|(field, _)| is_label_column(field))
-        .filter_map(|(field, column)| {
-            column
-                .as_any()
-                .downcast_ref::<StringArray>()
-                .map(|array| (field.name().as_str(), array))
-        })
-        .collect::<Vec<_>>();
-
-    columns.sort_by_key(|(name, _)| *name);
-    columns
-}
-
-/// 当作 label 的列：`_timestamp`、`value` 与存储身份列以外的 Utf8 列。
-fn is_label_column(field: &Field) -> bool {
-    let name = field.name().as_str();
-
-    name != "_timestamp"
-        && name != "value"
-        && !is_metric_identity_storage_field(name)
-        && matches!(field.data_type(), DataType::Utf8)
 }
