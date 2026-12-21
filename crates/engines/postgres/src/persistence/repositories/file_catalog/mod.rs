@@ -41,11 +41,15 @@ pub use purge::{DatasetPurgeRepository, PgDatasetPurge};
 
 pub struct PgFileCatalog {
     pool: PgPool,
+    known: snapshot::KnownDatasets,
 }
 
 impl PgFileCatalog {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            known: snapshot::KnownDatasets::new(),
+        }
     }
 }
 
@@ -80,7 +84,7 @@ impl FileCatalog for PgFileCatalog {
         scope: &OrganizationScope,
         selection: DatasetSelection,
     ) -> Result<CatalogSnapshot> {
-        snapshot::snapshot(&self.pool, scope, selection).await
+        snapshot::snapshot(&self.pool, &self.known, scope, selection).await
     }
 
     async fn commit_flush(

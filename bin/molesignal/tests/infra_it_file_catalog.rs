@@ -501,7 +501,8 @@ async fn flush_publish_replace_and_tombstone_lifecycle() {
         )
         .await
         .expect("replace");
-    assert_eq!(new_version, 3);
+    // Two flushes, the index made ready and then replaced, and this merge.
+    assert_eq!(new_version, 5);
     let segments = snapshot_segments(&h).await;
     assert_eq!(segments.len(), 1);
     assert_eq!(segments[0].id, merged.id);
@@ -534,7 +535,7 @@ async fn flush_publish_replace_and_tombstone_lifecycle() {
         )
         .await
         .expect("tombstone");
-    assert_eq!(after_tombstone, 4);
+    assert_eq!(after_tombstone, 6);
     assert!(snapshot_segments(&h).await.is_empty());
     let repeat = h
         .catalog
@@ -548,7 +549,131 @@ async fn flush_publish_replace_and_tombstone_lifecycle() {
         )
         .await
         .expect("tombstone repeat");
-    assert_eq!(repeat, 4, "idempotent tombstone must not bump version");
+    assert_eq!(repeat, 6, "idempotent tombstone must not bump version");
+}
+
+/// A node keeps a dataset's files by version, so what another node commits, an index made ready
+/// included, shows in its next snapshot, and one range never answers for a wider one.
+#[tokio::test]
+async fn a_node_sees_what_others_commit_after_it_has_read_a_dataset() {
+    if skip_unless_enabled() {
+        eprintln!("skipped (set MS_RUN_IT=1 to enable)");
+        return;
+    }
+
+    let h = harness().await;
+    open_stream(&h, "node-a", 1).await;
+    let writer = PgFileCatalog::new(h.pool.clone());
+
+    let commit = |hour: i64, start: u64, with_index: bool| {
+        let flush = provenance("node-a", 1, start, start + 9);
+        let segment = segment(&h, &flush, hour, with_index);
+        let (writer, scope, dataset_id) = (&writer, &h.scope, h.dataset_id.clone());
+
+        async move {
+            writer
+                .commit_flush(
+                    scope,
+                    CommitFlush {
+                        dataset_id,
+                        publisher_epoch: flush.writer_epoch,
+                        provenance: flush,
+                        segments: vec![segment.clone()],
+                    },
+                )
+                .await
+                .expect("commit flush");
+
+            segment
+        }
+    };
+
+    let ids = |segments: Vec<DataSegment>| {
+        segments
+            .into_iter()
+            .map(|segment| segment.id)
+            .collect::<Vec<_>>()
+    };
+
+    let within = |hour: i64| {
+        let (h, dataset_ids) = (&h, vec![h.dataset_id.clone()]);
+
+        async move {
+            h.catalog
+                .snapshot(
+                    &h.scope,
+                    DatasetSelection {
+                        dataset_ids,
+                        time_range: TimeRange::new(
+                            TimestampMicros(hour * HOUR_MICROS),
+                            TimestampMicros((hour + 1) * HOUR_MICROS - 1),
+                        ),
+                        partition_shard: None,
+                    },
+                )
+                .await
+                .expect("snapshot")
+                .datasets
+                .remove(0)
+        }
+    };
+
+    assert!(snapshot_segments(&h).await.is_empty());
+
+    let first = commit(1, 1, true).await;
+    let second = commit(2, 11, false).await;
+
+    // The hours one after another, then the whole day: each at the version read before.
+    for (hour, expected) in [(1, &first), (2, &second)] {
+        let dataset = within(hour).await;
+        assert_eq!(
+            dataset.wal_checkpoints[0].committed_sequence,
+            WalSequence(20)
+        );
+        assert_eq!(ids(dataset.segments), vec![expected.id.clone()]);
+    }
+
+    assert_eq!(
+        ids(snapshot_segments(&h).await),
+        vec![first.id.clone(), second.id.clone()]
+    );
+
+    let mut object = first.auxiliaries[0].object.clone();
+    object.size_bytes = 512;
+    object.checksum = ObjectChecksum::from_string("b3:index");
+
+    writer
+        .update_artifact(
+            &h.scope,
+            UpdateArtifact {
+                dataset_id: h.dataset_id.clone(),
+                segment_id: first.id.clone(),
+                artifact_id: first.auxiliaries[0].id.clone(),
+                update: ArtifactUpdate::MarkReady { object },
+            },
+        )
+        .await
+        .expect("index ready");
+
+    let seen = within(1).await.segments.remove(0);
+    assert_eq!(seen.auxiliaries[0].state, ArtifactState::Ready);
+
+    let third = commit(3, 21, false).await;
+    assert_eq!(ids(within(3).await.segments), vec![third.id.clone()]);
+
+    writer
+        .tombstone_segments(
+            &h.scope,
+            TombstoneSegments {
+                dataset_id: h.dataset_id.clone(),
+                segment_ids: vec![second.id],
+                gc_not_before_micros: TimestampMicros::now().0 + HOUR_MICROS,
+            },
+        )
+        .await
+        .expect("tombstone");
+
+    assert_eq!(ids(snapshot_segments(&h).await), vec![first.id, third.id]);
 }
 
 #[tokio::test]
