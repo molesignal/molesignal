@@ -90,12 +90,8 @@ pub(crate) fn build_router_with_limits(
 
     let gzip = state.platform.http_gzip;
 
-    // 认证层注入 IamContext，供路由执行组织隔离与权限校验。
+    // 认证层注入 IamContext，供路由执行组织隔离与权限校验，并拒绝已停用组织的请求。
     let api = r
-        .layer(from_fn_with_state(
-            state.clone(),
-            middleware::organization_status_layer,
-        ))
         .layer(from_fn_with_state(state.clone(), middleware::auth_layer))
         .layer(from_fn(middleware::trace_context_layer))
         .layer(Extension(client_ip))

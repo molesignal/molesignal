@@ -28,6 +28,7 @@ use kernel::{Error, ids::Id, time::TimestampMicros};
 use postgres::repositories::audit_events::AuditEvent;
 use signals::trace_context::{TraceTrust, update_current_trace_context};
 
+use super::organization_status::refuse_closed;
 use crate::api::{AppState, http::session_cookie};
 
 mod api_tokens;
@@ -139,8 +140,6 @@ pub async fn auth_layer(
         return Ok(next.run(req).await);
     }
 
-    // Organization state is enforced by the inner `organization_status_layer`,
-    // so a disabled tenant can still reach the narrowly-scoped recovery routes.
     let (mut ctx, credential) = if let Some(token) = authorization_token(req.headers()) {
         let token = token.as_str();
 
@@ -184,8 +183,8 @@ pub async fn auth_layer(
         (context, AuthenticatedCredential::UserJwt)
     };
 
-    // Whether the token's owner still has access is read next to what the token may do. A session
-    // was checked when it was admitted.
+    // Whether the token's owner still has access, and whether the organization is open, are read
+    // next to what the token may do. A session was checked when it was admitted.
     let token = matches!(credential, AuthenticatedCredential::ApiToken { .. }).then(|| ctx.clone());
 
     let owner = async {
@@ -195,8 +194,13 @@ pub async fn auth_layer(
         }
     };
 
-    let (owner, capability_snapshot) =
-        futures::join!(owner, state.iam.access.enrich_context(&mut ctx));
+    let organization = ctx.org_id.clone();
+
+    let (owner, capability_snapshot, open) = futures::join!(
+        owner,
+        state.iam.access.enrich_context(&mut ctx),
+        refuse_closed(&organization, &path, state.iam.service.as_ref())
+    );
 
     owner?;
     let capability_snapshot = capability_snapshot?;
@@ -275,6 +279,8 @@ pub async fn auth_layer(
     req.extensions_mut().insert(capability_snapshot);
     req.extensions_mut().insert(credential);
     req.extensions_mut().insert(ctx);
+
+    open?;
     Ok(next.run(req).await)
 }
 
