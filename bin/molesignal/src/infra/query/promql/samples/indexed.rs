@@ -2,9 +2,10 @@
 // Copyright (c) 2026 MoleSignal Authors
 
 //! Reading a sample file by its series index (see [`SeriesIndex`]): the selector is matched
-//! against the labels of each series the file holds, and only the time and value of the rows of
-//! the series it selects are decoded. A run of rows is one series, so its samples go to the
-//! series' sink together, with nothing to compare from one row to the next.
+//! against the labels of each series the file holds, and only the rows of the series it selects are
+//! decoded: of those, only the values of the rows in the query's window when the index has their
+//! times, and otherwise the time and value of each. A run of rows is one series, so its samples go
+//! to the series' sink together, with nothing to compare from one row to the next.
 
 use std::ops::Range;
 
@@ -19,30 +20,42 @@ use crate::infra::storage::series_index::{SeriesColumn, SeriesIndex, SeriesSeman
 
 /// Rows one task decodes: a file with more selected rows is cut into pieces between two series,
 /// so that a metric of many series is decoded on several threads.
-const PIECE_ROWS: u64 = 512 * 1024;
+const PIECE_ROWS: usize = 512 * 1024;
 
-/// Some of the series a selector selects in one file, in file order.
+/// Series one task reads. A short window takes a few rows of each series, but each still costs a
+/// place to find in its page and a label set to build: without this, a metric of many series would
+/// be too few rows to be read on more than one thread.
+const PIECE_SERIES: usize = 2048;
+
+/// The rows of a file to read of one series.
+#[derive(Debug, Clone)]
+struct Run {
+    /// The place of the series in the index.
+    series: usize,
+    rows: Range<u64>,
+}
+
+impl Run {
+    fn len(&self) -> usize {
+        (self.rows.end - self.rows.start) as usize
+    }
+}
+
+/// Some of what a selector selects in one file, in file order.
 #[derive(Debug, Clone)]
 pub(super) struct Piece {
-    pub(super) index: Arc<SeriesIndex>,
-    pub(super) series: Range<usize>,
-    /// The places of the selected series in the index; `series` is the part of it to read.
-    pub(super) selected: Arc<[u32]>,
+    index: Arc<SeriesIndex>,
+    runs: Vec<Run>,
 }
 
 impl Piece {
-    fn series(&self) -> &[u32] {
-        &self.selected[self.series.clone()]
-    }
-
-    /// The rows of the piece's series, as the reader wants them.
+    /// The rows of the piece, as the reader wants them.
     fn selection(&self) -> RowSelection {
         let mut selectors: Vec<RowSelector> = Vec::new();
         let mut at = 0;
 
-        for &series in self.series() {
-            let rows = self.index.rows(series as usize);
-            let count = (rows.end - rows.start) as usize;
+        for run in &self.runs {
+            let (rows, count) = (&run.rows, run.len());
 
             match selectors.last_mut() {
                 Some(last) if rows.start == at => last.row_count += count,
@@ -68,15 +81,15 @@ impl Piece {
     }
 }
 
-/// The pieces of a file to read for the selector, none when it selects no series of the file.
-/// `None` when the index does not say all the query needs, and the file is read by its label
-/// columns: a selected series has a meaning of its own on every row, or the index has a label the
-/// query does not read (`columns`).
+/// The pieces of a file to read for the selector in `window`, none when it selects no series of the
+/// file or no row of one. `None` when the index does not say all the query needs, and the file is
+/// read by its label columns: a selected series has a meaning of its own on every row, or the index
+/// has a label the query does not read (`columns`).
 pub(super) fn pieces(
     index: &Arc<SeriesIndex>,
-    filter: &MetricFilter,
-    matchers: &Matchers,
+    selector: &Selector,
     columns: Option<&[String]>,
+    window: (i64, i64),
 ) -> Option<Vec<Piece>> {
     let known = columns.is_none_or(|columns| {
         index
@@ -89,34 +102,48 @@ pub(super) fn pieces(
         return None;
     }
 
-    let selected = selected(index, filter, matchers);
-
-    if selected
-        .iter()
-        .any(|series| index.semantics(*series as usize) == SeriesSemantics::PerRow)
-    {
-        return None;
-    }
-
-    let selected = Arc::<[u32]>::from(selected);
+    let within = index.rows_within(window.0, window.1);
     let mut pieces = Vec::new();
-    let mut start = 0;
+    let mut runs = Vec::new();
     let mut rows = 0;
 
-    for (at, series) in selected.iter().enumerate() {
-        let series = index.rows(*series as usize);
-        rows += series.end - series.start;
+    for series in selected(index, &selector.filter, &selector.matchers) {
+        if index.semantics(series) == SeriesSemantics::PerRow {
+            return None;
+        }
 
-        if rows >= PIECE_ROWS || at + 1 == selected.len() {
+        let all = index.rows(series);
+
+        let run = Run {
+            series,
+            rows: match within.as_ref().map(|within| within.of(series)) {
+                Some(kept) => all.start + kept.start..all.start + kept.end,
+                None => all,
+            },
+        };
+
+        if run.rows.is_empty() {
+            continue;
+        }
+
+        rows += run.len();
+        runs.push(run);
+
+        if rows >= PIECE_ROWS || runs.len() >= PIECE_SERIES {
             pieces.push(Piece {
                 index: index.clone(),
-                series: start..at + 1,
-                selected: selected.clone(),
+                runs: std::mem::take(&mut runs),
             });
 
-            start = at + 1;
             rows = 0;
         }
+    }
+
+    if !runs.is_empty() {
+        pieces.push(Piece {
+            index: index.clone(),
+            runs,
+        });
     }
 
     Some(pieces)
@@ -124,7 +151,7 @@ pub(super) fn pieces(
 
 /// The series of `index` the selector selects, in file order: a matcher is asked once about each
 /// distinct value of its label, not once per series.
-fn selected(index: &SeriesIndex, filter: &MetricFilter, matchers: &Matchers) -> Vec<u32> {
+fn selected(index: &SeriesIndex, filter: &MetricFilter, matchers: &Matchers) -> Vec<usize> {
     let plain = matchers
         .matchers
         .iter()
@@ -157,7 +184,6 @@ fn selected(index: &SeriesIndex, filter: &MetricFilter, matchers: &Matchers) -> 
         .filter(|(name, _)| filter.accepts(name))
         .flat_map(|(_, series)| series)
         .filter(|series| matches(*series))
-        .map(|series| series as u32)
         .collect()
 }
 
@@ -204,8 +230,8 @@ impl<'a> LabelTest<'a> {
 }
 
 impl FileRead {
-    /// Decodes the times and values of the piece's rows and gives each series its samples.
-    /// Returns the rows read.
+    /// Decodes the values of the piece's rows, and their times when the index does not have them,
+    /// and gives each series its samples. Returns the rows read.
     pub(super) async fn read_piece<S: SeriesSink>(
         &self,
         object_key: &str,
@@ -213,31 +239,35 @@ impl FileRead {
         piece: &Piece,
         builder: &mut SeriesBuilder<'_, S>,
     ) -> Result<u64> {
+        let index = &piece.index;
+
+        let columns: &[&str] = if index.has_times() {
+            &["value"]
+        } else {
+            &["_timestamp", "value"]
+        };
+
         let mut batches = self
             .reader
             .stream_rows_from_store(
                 self.store.clone(),
                 object_key,
                 size_bytes,
-                &["_timestamp", "value"],
+                columns,
                 piece.selection(),
             )
             .await?;
 
-        let mut runs = piece.series().iter().map(|&series| {
-            let rows = piece.index.rows(series as usize);
-            (series as usize, (rows.end - rows.start) as usize)
-        });
-
+        let mut runs = piece.runs.iter();
         let mut run = runs.next();
+        // How many rows of the run the batches before held.
+        let mut done = 0;
         let mut read = 0;
 
         while let Some(batch) = batches.next().await {
             let batch = batch?;
-            let (Some(times), Some(values)) = (
-                batch.column_by_name("_timestamp"),
-                batch.column_by_name("value"),
-            ) else {
+
+            let Some(values) = batch.column_by_name("value") else {
                 // A file of rows that carry no value, such as exemplars alone.
                 break;
             };
@@ -246,24 +276,41 @@ impl FileRead {
             let values = arrow::compute::cast(values, &DataType::Float64)
                 .map_err(|error| Error::internal(format!("sample values: {error}")))?;
             let values = values.as_primitive::<Float64Type>();
-            let times = times
-                .as_primitive_opt::<TimestampMicrosecondType>()
-                .ok_or_else(|| Error::internal("sample times are not microseconds"))?;
+
+            let times = batch
+                .column_by_name("_timestamp")
+                .and_then(|times| times.as_primitive_opt::<TimestampMicrosecondType>());
 
             let mut at = 0;
             read += batch.num_rows() as u64;
 
             while at < batch.num_rows()
-                && let Some((series, left)) = &mut run
+                && let Some(Run { series, rows }) = run
             {
-                let rows = (*left).min(batch.num_rows() - at);
-                builder.push_run(&piece.index, *series, times, values, at..at + rows)?;
+                let left = (rows.end - rows.start) as usize - done;
+                let count = left.min(batch.num_rows() - at);
 
-                at += rows;
-                *left -= rows;
+                let run_times = match index.times(*series) {
+                    Some(times) => {
+                        let first = (rows.start - index.rows(*series).start) as usize + done;
+                        &times[first..first + count]
+                    }
+                    None => {
+                        let times = times
+                            .ok_or_else(|| Error::internal("sample times are not microseconds"))?;
 
-                if *left == 0 {
+                        &times.values()[at..at + count]
+                    }
+                };
+
+                builder.push_run(index, *series, run_times, values, at..at + count)?;
+
+                at += count;
+                done += count;
+
+                if count == left {
                     run = runs.next();
+                    done = 0;
                 }
             }
         }

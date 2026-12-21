@@ -5,9 +5,10 @@
 //!
 //! A metrics file keeps the rows of a series together, newest first (see
 //! [`storage_sort_column_names`]), so a series is a run of rows. The index lists the runs in file
-//! order with the labels of each. A PromQL selector is matched against the labels here, once per
-//! series, and then reads the time and value of exactly the rows it selects: no label column is
-//! decoded, and no row is compared with the one before to find where a series ends.
+//! order with the labels of each, and the times of its samples when the series share them. A PromQL
+//! selector is matched against the labels here, once per series, and then reads exactly the rows it
+//! selects, of those in its window: no label column is decoded, and no row is compared with the one
+//! before to find where a series ends.
 //!
 //! The index only spares work. A segment without one, because its series are too short to be worth
 //! it or the object could not be written, is read by its label columns.
@@ -22,9 +23,12 @@ use serde::{Deserialize, Serialize};
 
 mod build;
 mod cache;
+mod times;
 
 pub use build::SeriesIndexBuilder;
 pub use cache::SeriesIndexCache;
+pub use times::RowsWithin;
+use times::SeriesTimes;
 
 /// Format of the objects written now.
 pub const FORMAT_VERSION: u32 = 1;
@@ -108,14 +112,21 @@ struct Stored {
     /// Rows of each series, in file order.
     rows: Vec<u32>,
     semantics: Vec<SeriesSemantics>,
+    /// The time of every row, when the series share their times.
+    times: Option<SeriesTimes>,
 }
 
 impl Stored {
-    /// Every series has rows, a meaning and a known value or none in each column.
+    /// Every series has rows, a meaning and a known value or none in each column, and a time for
+    /// each row if there are times.
     fn consistent(&self) -> bool {
         let series = self.rows.len();
 
         self.semantics.len() == series
+            && self
+                .times
+                .as_ref()
+                .is_none_or(|times| times.consistent(&self.rows))
             && self.labels.is_sorted_by(|a, b| a.name < b.name)
             && std::iter::once(&self.metric)
                 .chain(&self.labels)
@@ -209,6 +220,23 @@ impl SeriesIndex {
         self.stored.semantics[series]
     }
 
+    /// Whether [`times`](Self::times) has the time of every row.
+    pub fn has_times(&self) -> bool {
+        self.stored.times.is_some()
+    }
+
+    /// The time of each row of the series, newest first, unless the time column has to be read.
+    pub fn times(&self, series: usize) -> Option<&[i64]> {
+        self.stored.times.as_ref().map(|times| times.of(series))
+    }
+
+    /// Which rows of each series, counted from its first, are later than `start` and not later
+    /// than `end`; `None` when the time column has to be read to know.
+    pub fn rows_within(&self, start: i64, end: i64) -> Option<RowsWithin<'_>> {
+        let times = self.stored.times.as_ref()?;
+        Some(times.within(start, end))
+    }
+
     /// The metric name of each series.
     pub fn metric(&self) -> &SeriesColumn {
         &self.stored.metric
@@ -247,7 +275,9 @@ impl SeriesIndex {
             })
             .sum::<usize>();
 
-        columns + self.len() * (16 + 8 + 4 + 1)
+        let times = self.stored.times.as_ref().map_or(0, SeriesTimes::weight);
+
+        columns + times + self.len() * (16 + 8 + 4 + 1)
     }
 
     /// The object: the magic, the length of the series in CBOR, then that CBOR compressed with zstd.
@@ -317,6 +347,7 @@ mod tests {
             ],
             rows: vec![3, 4, 5],
             semantics: vec![SeriesSemantics::Counter; 3],
+            times: None,
         }
     }
 

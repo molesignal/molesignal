@@ -92,6 +92,7 @@ mod tests {
             labels: Vec::new(),
             rows: vec![9],
             semantics: vec![SeriesSemantics::Counter],
+            times: None,
         });
 
         let store = InMemory::new();

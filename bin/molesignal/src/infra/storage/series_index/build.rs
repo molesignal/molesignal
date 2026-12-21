@@ -16,7 +16,7 @@ use domain::{
     storage::DatasetTypeId,
 };
 
-use super::{SeriesColumn, SeriesIndex, SeriesSemantics, Stored};
+use super::{SeriesColumn, SeriesIndex, SeriesSemantics, Stored, times::SeriesTimesBuilder};
 use crate::infra::storage::{
     arrow_schema::TS_COL,
     parquet::partition::{is_metric_dataset, metric_series_columns},
@@ -32,6 +32,7 @@ pub struct SeriesIndexBuilder {
     columns: Vec<ColumnBuilder>,
     rows: Vec<u32>,
     semantics: Vec<SeriesSemantics>,
+    times: SeriesTimesBuilder,
     file_rows: u64,
     /// The time of the row before.
     last_time: i64,
@@ -103,6 +104,7 @@ impl SeriesIndexBuilder {
             columns: Vec::new(),
             rows: Vec::new(),
             semantics: Vec::new(),
+            times: SeriesTimesBuilder::default(),
             file_rows: 0,
             last_time: i64::MAX,
             given_up: false,
@@ -137,6 +139,7 @@ impl SeriesIndexBuilder {
             labels: columns.collect(),
             rows: self.rows,
             semantics: self.semantics,
+            times: self.times.finish(),
         }))
     }
 
@@ -215,6 +218,7 @@ impl SeriesIndexBuilder {
 
             self.rows.push(rows);
             self.semantics.push(semantics);
+            self.times.close();
             self.last_time = i64::MAX;
         }
 
@@ -224,6 +228,7 @@ impl SeriesIndexBuilder {
             return None;
         }
 
+        self.times.add(times);
         self.last_time = times[times.len() - 1];
         self.file_rows += u64::from(rows);
         Some(())
@@ -383,6 +388,40 @@ mod tests {
                 ],
                 "batches of {step}"
             );
+            assert!(
+                (0..index.len()).all(|series| index.times(series).is_none()),
+                "four series are too few to keep their times"
+            );
+        }
+    }
+
+    /// Samples taken together have one list of times, wherever the batches are cut.
+    #[test]
+    fn the_times_series_share_are_kept_once() {
+        let hosts = (0..16).map(|host| format!("h{host}")).collect::<Vec<_>>();
+
+        let rows = (0..6)
+            .flat_map(|time| {
+                hosts
+                    .iter()
+                    .map(move |host| (time * 15, "up", Some(host.as_str()), None, None))
+            })
+            .collect::<Vec<Row<'_>>>();
+
+        let batch = sorted(&rows);
+
+        for step in [1, 5, 96] {
+            let mut builder = SeriesIndexBuilder::new(&samples()).unwrap();
+
+            for start in (0..batch.num_rows()).step_by(step) {
+                builder.add(&batch.slice(start, step.min(batch.num_rows() - start)));
+            }
+
+            let index = builder.finish().unwrap();
+            let index = SeriesIndex::decode(&index.encode().unwrap()).unwrap();
+
+            assert_eq!(index.times(7), Some([75, 60, 45, 30, 15, 0].as_slice()));
+            assert_eq!(index.rows_within(15, 45).unwrap().of(7), 2..4);
         }
     }
 

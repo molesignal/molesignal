@@ -10,24 +10,24 @@ use super::*;
 use crate::infra::storage::series_index::{SeriesIndex, SeriesSemantics};
 
 impl<S: SeriesSink> SeriesBuilder<'_, S> {
-    /// Gives `series` of `index` the samples of `rows`, newest first, that fall in the window and
-    /// hold a value.
+    /// Gives `series` of `index` the samples at `times`, newest first, that fall in the window and
+    /// hold a value; `rows` are their places in `values`.
     pub(in crate::infra::query::promql) fn push_run(
         &mut self,
         index: &Arc<SeriesIndex>,
         series: usize,
-        times: &TimestampMicrosecondArray,
+        times: &[i64],
         values: &Float64Array,
         rows: Range<usize>,
     ) -> Result<()> {
-        let run_times = &times.values()[rows.clone()];
-        let newest = run_times.partition_point(|time| *time > self.end_us);
-        let oldest = run_times.partition_point(|time| *time > self.start_us);
+        let newest = times.partition_point(|time| *time > self.end_us);
+        let oldest = times.partition_point(|time| *time > self.start_us);
 
         if newest >= oldest {
             return Ok(());
         }
 
+        let times = &times[newest..oldest];
         let kept = rows.start + newest..rows.start + oldest;
 
         let monotonic = match index.semantics(series) {
@@ -41,12 +41,7 @@ impl<S: SeriesSink> SeriesBuilder<'_, S> {
         if values.null_count() == 0 {
             let sink = self.sink_of(index, series);
 
-            let added = sink.push_run(
-                &times.values()[kept.clone()],
-                &values.values()[kept],
-                metadata,
-                bound,
-            );
+            let added = sink.push_run(times, &values.values()[kept], metadata, bound);
 
             return self.added(added);
         }
@@ -54,8 +49,8 @@ impl<S: SeriesSink> SeriesBuilder<'_, S> {
         // Rows without a value, such as exemplars, are kept with the series they belong to.
         let mut held = 0;
 
-        for row in kept.filter(|row| values.is_valid(*row)) {
-            let sample = (times.value(row), values.value(row));
+        for (row, time) in kept.zip(times).filter(|(row, _)| values.is_valid(*row)) {
+            let sample = (*time, values.value(row));
 
             held += self.sink_of(index, series).push(sample, metadata, bound);
         }

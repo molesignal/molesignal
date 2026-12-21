@@ -96,12 +96,7 @@ impl FileRead {
 
         while let Some((file, index)) = indexed.next().await {
             let pieces = index.and_then(|index| {
-                indexed::pieces(
-                    &index,
-                    &selector.filter,
-                    &selector.matchers,
-                    self.projection.as_deref(),
-                )
+                indexed::pieces(&index, selector, self.projection.as_deref(), self.window)
             });
 
             match pieces {

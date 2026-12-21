@@ -33,13 +33,15 @@ struct Sample {
 }
 
 /// An hour of three metrics: hosts with and without a zone, a gauge that says it goes down, a
-/// counter that starts again, a time written twice and rows without a value.
-fn samples(hour: i64) -> Vec<Sample> {
+/// counter that starts again, a time written twice and rows without a value. The hosts are sampled
+/// `together`, or each at a time of its own.
+fn samples(hour: i64, together: bool) -> Vec<Sample> {
     let mut samples = Vec::new();
 
     for host in 0..7_i64 {
         for step in 0..240_i64 {
-            let time = HOUR + hour * 3_600 * SECOND + step * 15 * SECOND + host;
+            let own = if together { 0 } else { host };
+            let time = HOUR + hour * 3_600 * SECOND + step * 15 * SECOND + own;
             let zone = [Some("x"), Some("y"), None][host as usize % 3];
 
             let row = |metric, monotonic, value| Sample {
@@ -137,7 +139,7 @@ fn stream() -> StreamDefinition {
 }
 
 /// Two hours of samples, a file each.
-async fn written(store: Arc<dyn ObjectStore>) -> Vec<DataSegment> {
+async fn written(store: Arc<dyn ObjectStore>, together: bool) -> Vec<DataSegment> {
     let stream = stream();
 
     let dataset = PhysicalDataset {
@@ -162,7 +164,7 @@ async fn written(store: Arc<dyn ObjectStore>) -> Vec<DataSegment> {
     for hour in 0..2 {
         segments.extend(
             ParquetWriter::new(store.clone())
-                .write_compaction_catalog(&stream, &dataset, batch(&samples(hour)))
+                .write_compaction_catalog(&stream, &dataset, batch(&samples(hour, together)))
                 .await
                 .unwrap(),
         );
@@ -185,6 +187,15 @@ fn sample_file(segment: &DataSegment, indexed: bool, window: (i64, i64)) -> Samp
         first_us: segment.time_range.start.0,
         cut: segment.time_range.start.0 <= window.0 || segment.time_range.end.0 > window.1,
     }
+}
+
+async fn index_of(store: &Arc<dyn ObjectStore>, segment: &DataSegment) -> Arc<SeriesIndex> {
+    let file = sample_file(segment, true, (0, i64::MAX));
+
+    SeriesIndexCache::default()
+        .get(store.as_ref(), &file.series_key.unwrap())
+        .await
+        .unwrap()
 }
 
 /// Reads the files for the selector, by their series indexes or by their label columns.
@@ -243,12 +254,22 @@ async fn read<S: SeriesSink + Send + 'static>(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_series_index_reads_what_the_label_columns_do() {
+    for together in [true, false] {
+        index_reads_as_label_columns(together).await;
+    }
+}
+
+async fn index_reads_as_label_columns(together: bool) {
     let store: Arc<dyn ObjectStore> = Arc::new(InMemory::new());
-    let segments = written(store.clone()).await;
+    let segments = written(store.clone(), together).await;
+    let index = index_of(&store, &segments[0]).await;
+
+    assert_eq!(index.has_times(), together);
 
     let windows = [
         (HOUR - SECOND, HOUR + 7_200 * SECOND),
         (HOUR + 3_000 * SECOND, HOUR + 3_900 * SECOND),
+        (HOUR + 1_490 * SECOND, HOUR + 1_510 * SECOND),
         (HOUR - 9 * SECOND, HOUR - SECOND),
     ];
 
@@ -281,7 +302,7 @@ async fn a_series_index_reads_what_the_label_columns_do() {
             assert_eq!(
                 plain(by_index),
                 plain(by_labels),
-                "{selector} in {window:?}"
+                "{selector} in {window:?}, sampled together: {together}"
             );
         }
     }
@@ -301,21 +322,32 @@ async fn a_series_index_reads_what_the_label_columns_do() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_index_is_used_only_when_it_says_enough() {
     let store: Arc<dyn ObjectStore> = Arc::new(InMemory::new());
-    let segments = written(store.clone()).await;
-    let file = sample_file(&segments[0], true, (0, i64::MAX));
+    let segments = written(store.clone(), true).await;
+    let index = index_of(&store, &segments[0]).await;
+    let whole = (0, i64::MAX);
 
-    let index = SeriesIndexCache::default()
-        .get(store.as_ref(), &file.series_key.unwrap())
-        .await
-        .unwrap();
-
-    let read_in = |metric: &str, columns: &[&str]| {
+    let rows_read = |metric: &str, columns: &[&str], window| {
         let columns = columns.iter().map(ToString::to_string).collect::<Vec<_>>();
-        let filter = MetricFilter::Name(metric.into());
-        pieces(&index, &filter, &Matchers::empty(), Some(&columns)).map(|pieces| pieces.len())
+
+        let selector = Selector {
+            matchers: Arc::new(Matchers::empty()),
+            filter: Arc::new(MetricFilter::Name(metric.into())),
+        };
+
+        let pieces = pieces(&index, &selector, Some(&columns), window)?;
+        let rows = pieces.iter().flat_map(|piece| &piece.runs).map(Run::len);
+        Some(rows.sum::<usize>())
     };
 
-    assert_eq!(read_in("requests", &["host", "zone"]), Some(1));
-    assert_eq!(read_in("requests", &["host"]), None);
-    assert_eq!(read_in("missing", &["host", "zone"]), Some(0));
+    let labels = &["host", "zone"];
+
+    assert_eq!(rows_read("load", labels, whole), Some(7 * 240));
+    assert_eq!(rows_read("load", &["host"], whole), None);
+    assert_eq!(rows_read("missing", labels, whole), Some(0));
+
+    // Five minutes of every host: twenty samples each, and none before the hour.
+    let five_minutes = (HOUR + 600 * SECOND, HOUR + 900 * SECOND);
+
+    assert_eq!(rows_read("load", labels, five_minutes), Some(7 * 20));
+    assert_eq!(rows_read("load", labels, (0, HOUR - 1)), Some(0));
 }
