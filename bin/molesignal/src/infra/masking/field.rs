@@ -13,13 +13,13 @@ use domain::{
     masking::{
         EffectiveFieldMasking, EffectiveFieldMaskingEntry, FieldMaskingAlgorithm,
         FieldMaskingProvider, FieldMaskingRule, FieldMaskingRuleRepository, FieldMaskingSource,
-        ResultMasks,
+        RequestMasks,
     },
     metrics::{
         PROMETHEUS_EXEMPLAR_LABELS_FIELD, PROMETHEUS_EXEMPLAR_VALUE_FIELD,
         PrometheusExemplarQueryResult,
     },
-    query::{QueryLanguage, QueryRequest, QueryResult},
+    query::{QueryLanguage, QueryRequest},
     stream::{StreamDefinition, StreamRepository, StreamSettings, StreamType},
 };
 use kernel::{Result, ids::Id};
@@ -35,6 +35,7 @@ mod value;
 
 use aliases::propagate_derived_algorithms;
 use output::mask_label_set;
+use results::FieldMasks;
 use value::mask_value;
 
 pub struct FieldMaskingService {
@@ -302,26 +303,12 @@ impl FieldMaskingProvider for FieldMaskingService {
         self.effective_for_definition(&definition, &rules).await
     }
 
-    async fn mask_result(&self, request: &QueryRequest, result: &mut QueryResult) -> Result<()> {
-        if result.rows.is_empty() || result.columns.is_empty() {
-            return Ok(());
-        }
-
-        if let Some(masks) = self.column_masks(request, &result.columns).await? {
-            masks.apply(&mut result.rows);
-        }
-
-        Ok(())
-    }
-
-    async fn result_masks(
-        &self,
-        request: &QueryRequest,
-        columns: &[String],
-    ) -> Result<Option<Arc<dyn ResultMasks>>> {
-        let masks = self.column_masks(request, columns).await?;
-
-        Ok(masks.map(|masks| Arc::new(masks) as Arc<dyn ResultMasks>))
+    async fn request_masks(&self, request: &QueryRequest) -> Result<Arc<dyn RequestMasks>> {
+        Ok(Arc::new(FieldMasks::new(
+            self.algorithms_for_request(request).await?,
+            self.root_key.clone(),
+            request.org_id.clone(),
+        )))
     }
 
     async fn mask_exemplars(

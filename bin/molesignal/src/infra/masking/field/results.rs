@@ -1,61 +1,65 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! Masking a tabular query result: which columns are masked and by what, found once from the column
-//! names, then applied to the rows in hand or to each value of a result sent a batch at a time.
+//! Masking a tabular query result. Which fields are masked, and by what, is read once for the
+//! request; the columns of the result it turns out to have are then masked by position, a value at a
+//! time.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
-use domain::{
-    masking::{FieldMaskingAlgorithm, ResultMasks},
-    query::QueryRequest,
-};
-use kernel::{Result, ids::Id};
+use domain::masking::{FieldMaskingAlgorithm, RequestMasks, ResultMasks};
+use kernel::ids::Id;
 use postgres::cipher::CipherRootKey;
 use serde_json::Value;
 
-use super::{FieldMaskingService, aliases::sensitive_columns, mask_value};
+use super::{aliases::sensitive_columns, mask_value};
 
-/// The masked columns of one result, by position.
-pub(super) struct ColumnMasks {
-    columns: HashMap<usize, FieldMaskingAlgorithm>,
+/// The masked fields of the streams one request reads, by name.
+pub(super) struct FieldMasks {
+    algorithms: HashMap<String, FieldMaskingAlgorithm>,
     root_key: CipherRootKey,
     org_id: Id,
 }
 
-impl FieldMaskingService {
-    /// The masks for a result of `request` with `columns`; `None` when no column is masked.
-    pub(super) async fn column_masks(
-        &self,
-        request: &QueryRequest,
-        columns: &[String],
-    ) -> Result<Option<ColumnMasks>> {
-        let algorithms = self.algorithms_for_request(request).await?;
+impl FieldMasks {
+    pub(super) fn new(
+        algorithms: HashMap<String, FieldMaskingAlgorithm>,
+        root_key: CipherRootKey,
+        org_id: Id,
+    ) -> Self {
+        Self {
+            algorithms,
+            root_key,
+            org_id,
+        }
+    }
+}
 
-        if algorithms.is_empty() {
-            return Ok(None);
+impl RequestMasks for FieldMasks {
+    fn for_columns(&self, columns: &[String]) -> Option<Arc<dyn ResultMasks>> {
+        if self.algorithms.is_empty() {
+            return None;
         }
 
-        let columns = sensitive_columns(columns, &algorithms);
+        let columns = sensitive_columns(columns, &self.algorithms);
 
-        Ok((!columns.is_empty()).then(|| ColumnMasks {
+        if columns.is_empty() {
+            return None;
+        }
+
+        Some(Arc::new(ColumnMasks {
             columns,
             root_key: self.root_key.clone(),
-            org_id: request.org_id.clone(),
+            org_id: self.org_id.clone(),
         }))
     }
 }
 
-impl ColumnMasks {
-    pub(super) fn apply(&self, rows: &mut [Vec<Value>]) {
-        for row in rows {
-            for (index, algorithm) in &self.columns {
-                if let Some(value) = row.get_mut(*index) {
-                    mask_value(value, algorithm, &self.root_key, &self.org_id);
-                }
-            }
-        }
-    }
+/// The masked columns of one result, by position.
+struct ColumnMasks {
+    columns: HashMap<usize, FieldMaskingAlgorithm>,
+    root_key: CipherRootKey,
+    org_id: Id,
 }
 
 impl ResultMasks for ColumnMasks {

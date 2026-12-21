@@ -18,7 +18,7 @@ use std::{
 };
 
 use domain::{
-    masking::FieldMaskingProvider,
+    masking::{FieldMaskingProvider, RequestMasks},
     metrics::PrometheusExemplarQueryResult,
     query::{
         PromqlEngine, QueryEngine, QueryLanguage, QueryRequest, QueryResult, QueryResultCachePort,
@@ -199,9 +199,8 @@ impl QueryService {
     }
 
     pub async fn run(&self, req: QueryRequest) -> Result<QueryResult> {
-        let mut result = self.run_raw(req.clone()).await?;
-        self.mask_result(&req, &mut result).await?;
-        Ok(result)
+        let (result, masks) = futures::join!(self.run_raw(req.clone()), self.masks(&req));
+        masked(result?, masks)
     }
 
     /// 可信内部计算入口：返回原始值。仅供需要继续聚合或派生数据的 worker 使用。
@@ -224,9 +223,12 @@ impl QueryService {
             ));
         }
 
-        let mut result = self.sql.execute_dataset(req.clone(), dataset_type).await?;
-        self.mask_result(&req, &mut result).await?;
-        Ok(result)
+        let (result, masks) = futures::join!(
+            self.sql.execute_dataset(req.clone(), dataset_type),
+            self.masks(&req)
+        );
+
+        masked(result?, masks)
     }
 
     /// Prometheus `query_exemplars` 使用同一查询准入池，但不进入整结果缓存。
@@ -282,9 +284,13 @@ impl QueryService {
         let Some(cache) = self.result_cache.clone() else {
             let _slot = self.admission.admit_for_role(role_key).await?;
             let (cancel, fed_id, _guard) = self.track_query(&req, user_id, Id::new());
-            let mut result = self.run_cancellable(req.clone(), &cancel, fed_id).await?;
-            self.mask_result(&req, &mut result).await?;
-            return Ok(result);
+
+            let (result, masks) = futures::join!(
+                self.run_cancellable(req.clone(), &cancel, fed_id),
+                self.masks(&req)
+            );
+
+            return masked(result?, masks);
         };
 
         // 角色进缓存键：不同角色可见的数据范围不同，不能共用一份结果。读得到 `_audit` 的调用者
@@ -293,18 +299,21 @@ impl QueryService {
         let role_filter = crate::infra::query::grants::current().cache_role(role_key);
         let now = TimestampMicros::now().0;
 
-        if let Some(mut hit) = cache.get(&req, &role_filter, now).await {
-            self.mask_result(&req, &mut hit).await?;
-            return Ok(hit);
+        if let Some(hit) = cache.get(&req, &role_filter, now).await {
+            return masked(hit, self.masks(&req).await);
         }
 
         let _slot = self.admission.admit_for_role(role_key).await?;
         let (cancel, fed_id, _guard) = self.track_query(&req, user_id, Id::new());
-        let raw = self.run_cancellable(req.clone(), &cancel, fed_id).await?;
+
+        let (raw, masks) = futures::join!(
+            self.run_cancellable(req.clone(), &cancel, fed_id),
+            self.masks(&req)
+        );
+
+        let raw = raw?;
         cache.put(&req, &role_filter, now, raw.clone()).await;
-        let mut result = raw;
-        self.mask_result(&req, &mut result).await?;
-        Ok(result)
+        masked(raw, masks)
     }
 
     /// Execute a persisted search job under the same cancellable registry as interactive queries.
@@ -322,13 +331,14 @@ impl QueryService {
         let _slot = self.admission.admit_for_role(role_key).await?;
         let execution_id = jobs::execution_id(&job_id, attempt);
         let (cancel, fed_id, _guard) = self.track_query(&req, user_id, execution_id);
-        let mut result = self.run_cancellable(req.clone(), &cancel, fed_id).await?;
+        let result = self.run_cancellable(req.clone(), &cancel, fed_id).await?;
 
-        if !raw {
-            self.mask_result(&req, &mut result).await?;
+        if raw {
+            return Ok(result);
         }
 
-        Ok(result)
+        // A job may run for long: a rule added meanwhile still masks what it found.
+        masked(result, self.masks(&req).await)
     }
 
     fn track_query(
@@ -397,13 +407,37 @@ impl QueryService {
         }
     }
 
-    async fn mask_result(&self, req: &QueryRequest, result: &mut QueryResult) -> Result<()> {
-        if let Some(masking) = &self.field_masking {
-            masking.mask_result(req, result).await?;
+    /// What the masking rules say about the streams of `req`. It is read while the query runs, so
+    /// that a query does not wait for it afterwards.
+    async fn masks(&self, req: &QueryRequest) -> Result<Option<Arc<dyn RequestMasks>>> {
+        match &self.field_masking {
+            Some(masking) => Ok(Some(masking.request_masks(req).await?)),
+            None => Ok(None),
         }
-
-        Ok(())
     }
+}
+
+/// The result with its masked columns masked. A result without rows shows nothing, and is answered
+/// even when the rules could not be read.
+fn masked(
+    mut result: QueryResult,
+    masks: Result<Option<Arc<dyn RequestMasks>>>,
+) -> Result<QueryResult> {
+    if result.rows.is_empty() || result.columns.is_empty() {
+        return Ok(result);
+    }
+
+    let Some(masks) = masks?.and_then(|masks| masks.for_columns(&result.columns)) else {
+        return Ok(result);
+    };
+
+    for row in &mut result.rows {
+        for (index, value) in row.iter_mut().enumerate() {
+            masks.mask(index, value);
+        }
+    }
+
+    Ok(result)
 }
 
 /// cancel 标志轮询间隔：取消最坏延迟 ≤ 此值（批间粒度已足够，不必更密）。

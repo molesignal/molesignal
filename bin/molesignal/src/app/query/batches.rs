@@ -26,7 +26,7 @@ use domain::{
 use futures::{StreamExt, stream};
 use kernel::{Error, Result, ids::Id, time::TimestampMicros};
 
-use super::{ActiveQueryGuard, CANCEL_POLL_INTERVAL, QueryService};
+use super::{ActiveQueryGuard, CANCEL_POLL_INTERVAL, QueryService, masked};
 use crate::{
     app::search::SlotGuard,
     infra::query::{
@@ -85,20 +85,24 @@ impl QueryService {
         let role_filter = grants::current().cache_role(role_key);
 
         if let Some(cache) = &self.result_cache
-            && let Some(mut hit) = cache.get(&req, &role_filter, now).await
+            && let Some(hit) = cache.get(&req, &role_filter, now).await
         {
-            self.mask_result(&req, &mut hit).await?;
+            let hit = masked(hit, self.masks(&req).await)?;
             return Ok(QueryAnswer::Rows(hit));
         }
 
         let slot = self.admission.admit_for_role(role_key).await?;
         let (cancel, _, guard) = self.track_query(&req, user_id, Id::new());
 
-        let query = tokio::select! {
+        let run = async { futures::join!(engine.execute_batches(req.clone()), self.masks(&req)) };
+
+        let (query, masks) = tokio::select! {
             biased;
-            query = engine.execute_batches(req.clone()) => query?,
+            answered = run => answered,
             () = cancelled(&cancel) => return Err(Error::cancelled("query cancelled")),
         };
+
+        let query = query?;
 
         let columns = query
             .schema
@@ -107,10 +111,7 @@ impl QueryService {
             .map(|field| field.name().clone())
             .collect::<Vec<_>>();
 
-        let masks = match &self.field_masking {
-            Some(masking) => masking.result_masks(&req, &columns).await?,
-            None => None,
-        };
+        let masks = masks?.and_then(|masks| masks.for_columns(&columns));
 
         let fill = self
             .result_cache
