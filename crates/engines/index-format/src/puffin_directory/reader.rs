@@ -8,7 +8,10 @@ use std::{
     io,
     ops::Range,
     path::{Path, PathBuf},
-    sync::{Arc, OnceLock},
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use anyhow::Result;
@@ -34,6 +37,9 @@ use crate::puffin::{
 /// 32 KiB）放在 footer 前，整段落在这里，打开只要 1 次 range read。
 const TAIL_HINT_BYTES: u64 = 64 * 1024;
 
+/// Extension of the Tantivy files that hold term dictionaries.
+const DICTIONARY_EXTENSION: &str = "term";
+
 /// 用 `PuffinBytesReader` 提供 IO，把 `BlobMetadata` 按 tantivy 文件路径建立映射。
 #[derive(Debug, Clone)]
 pub struct PuffinDirReader {
@@ -48,6 +54,8 @@ pub struct PuffinDirReader {
     footer_payload: Bytes,
     /// 整个读进内存的 blob，见 [`Self::with_resident`]。
     resident: Arc<HashMap<PathBuf, Bytes>>,
+    /// See [`Self::dictionary_bytes`].
+    dictionary_bytes: Arc<AtomicU64>,
 }
 
 impl PuffinDirReader {
@@ -98,6 +106,7 @@ impl PuffinDirReader {
         }
 
         Ok(Self {
+            dictionary_bytes: Arc::default(),
             blobs: Arc::new(blob_map(&meta)),
             source: Arc::new(source),
             atomic_files: Arc::new(atomic_files),
@@ -117,6 +126,7 @@ impl PuffinDirReader {
         footer: &TantivyFooter,
     ) -> Self {
         Self {
+            dictionary_bytes: Arc::default(),
             source: Arc::new(PuffinBytesReader::new(store, location, size)),
             blobs: Arc::new(blob_map(&footer.puffin_meta)),
             atomic_files: footer.atomic_files.clone(),
@@ -125,6 +135,12 @@ impl PuffinDirReader {
             footer_payload: footer.footer_payload_bytes.clone(),
             resident: Arc::default(),
         }
+    }
+
+    /// The bytes of term dictionaries read so far. A searcher holds those it read for as long as it
+    /// is open.
+    pub fn dictionary_bytes(&self) -> u64 {
+        self.dictionary_bytes.load(Ordering::Relaxed)
     }
 
     /// 同一个归档的 reader，`paths` 指的 blob 已整个读进内存：一轮并发读取，之后 tantivy 对它们
@@ -200,6 +216,8 @@ struct PuffinSliceHandle {
     meta: Arc<BlobMetadata>,
     path: PathBuf,
     hot_cache: Arc<HotCache>,
+    /// Counts the bytes read; only a term dictionary has it.
+    dictionary_bytes: Option<Arc<AtomicU64>>,
 }
 
 impl HasLen for PuffinSliceHandle {
@@ -214,6 +232,15 @@ impl PuffinSliceHandle {
         let end = (byte_range.end as u64).min(self.meta.length);
         let start = (byte_range.start as u64).min(end);
         start..end
+    }
+
+    /// The bytes as Tantivy takes them.
+    fn owned(&self, bytes: &[u8]) -> OwnedBytes {
+        if let Some(read) = &self.dictionary_bytes {
+            read.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+        }
+
+        OwnedBytes::new(bytes.to_vec())
     }
 
     fn read_blocking(&self, byte_range: Range<usize>) -> io::Result<Bytes> {
@@ -259,10 +286,10 @@ impl FileHandle for PuffinSliceHandle {
         }
 
         if let Some(bytes) = self.hot_cache.get(&self.path, &byte_range) {
-            return Ok(OwnedBytes::new(bytes.to_vec()));
+            return Ok(self.owned(&bytes));
         }
 
-        Ok(OwnedBytes::new(self.read_blocking(byte_range)?.to_vec()))
+        Ok(self.owned(&self.read_blocking(byte_range)?))
     }
 
     async fn read_bytes_async(&self, byte_range: Range<usize>) -> io::Result<OwnedBytes> {
@@ -271,7 +298,7 @@ impl FileHandle for PuffinSliceHandle {
         }
 
         if let Some(bytes) = self.hot_cache.get(&self.path, &byte_range) {
-            return Ok(OwnedBytes::new(bytes.to_vec()));
+            return Ok(self.owned(&bytes));
         }
 
         let bytes = self
@@ -280,7 +307,7 @@ impl FileHandle for PuffinSliceHandle {
             .await
             .map_err(|e| io::Error::other(format!("puffin slice read: {e}")))?;
 
-        Ok(OwnedBytes::new(bytes.to_vec()))
+        Ok(self.owned(&bytes))
     }
 }
 
@@ -323,6 +350,10 @@ impl Directory for PuffinDirReader {
                 meta: meta.clone(),
                 path: path.to_path_buf(),
                 hot_cache: self.hot_cache.clone(),
+                dictionary_bytes: path
+                    .extension()
+                    .is_some_and(|extension| extension == DICTIONARY_EXTENSION)
+                    .then(|| self.dictionary_bytes.clone()),
             }));
         }
 

@@ -26,7 +26,7 @@ use index_format::{
 use object_store::{ObjectStore, path::Path as ObjectPath};
 use query_language::{Number, NumberRange, key_term, key_value_field, key_value_term};
 use tantivy::{
-    Index, ReloadPolicy, Searcher, TantivyDocument, Term,
+    Index, Searcher, TantivyDocument, Term,
     index::SegmentComponent,
     query::{AllQuery, BooleanQuery, Query, TermQuery},
     schema::{FAST, Field, FieldEntry, FieldType as TantivyFieldType, IndexRecordOption, Schema},
@@ -40,12 +40,15 @@ mod contains;
 mod grams;
 mod numbers;
 mod pages;
+mod searchers;
 mod text;
 mod values;
 
 pub use bars::{BarQuery, BarTally};
 pub use numbers::NumberColumns;
 pub use pages::{Matches, PageBits, PageLookup};
+pub use searchers::SearcherCache;
+use searchers::{OpenSearcher, Searchers};
 pub use text::{TEXT_TOKENIZER, is_cjk};
 
 /// Indexing memory of an archive, all of it given to the one thread that indexes it. A segment is
@@ -317,6 +320,7 @@ pub struct IndexHandle {
     schema: Schema,
     /// keep reader 引用住 puffin source（即 `Arc<dyn ObjectStore>` + hot cache）。
     puffin_dir: PuffinDirReader,
+    searchers: Searchers,
 }
 
 impl IndexHandle {
@@ -366,17 +370,16 @@ impl IndexHandle {
         }
 
         let puffin_dir = self.puffin_dir.with_resident(&paths).await?;
-        TantivyArchiveOpener::index_from_dir(puffin_dir)
+        TantivyArchiveOpener::index_from_dir(puffin_dir, Searchers::unshared())
     }
 
     /// 整值字段等于 `term` 的文档数，即对应文件里 `field = 'term'` 的行数（0 → 可剔除）。字段
     /// 不在本归档里、或在本归档里不是整值索引时为 `None`：分词字段的词是小写的片段，拿原值去查
     /// 只会查出 0。字段从全文改成精确以后，改之前写下的归档就是这样。
     ///
-    /// 归档没有删除，命中数就是词典里的文档频次：只读词典，不读倒排表。每次调用新开
-    /// segment reader：打开时要读的 footer 都在 hot cache 里，不发 IO；reader 用完即弃，
-    /// 句柄缓存不会长期持有全文字段的大词典。hot cache 未覆盖的读会同步访问对象存储，
-    /// 调用方须在 blocking 线程上调用。
+    /// 归档没有删除，命中数就是词典里的文档频次：只读词典，不读倒排表。打开的 searcher 由
+    /// [`SearcherCache`] 按字节数保留，句柄自己不长期持有全文字段的大词典。hot cache 未覆盖的
+    /// 读会同步访问对象存储，调用方须在 blocking 线程上调用。
     pub fn count_term(&self, field_name: &str, term: &str) -> Result<Option<usize>> {
         let Some(field) = self.whole_value_field(field_name) else {
             return Ok(None);
@@ -384,7 +387,9 @@ impl IndexHandle {
 
         let q = TermQuery::new(Term::from_field_text(field, term), IndexRecordOption::Basic);
 
-        q.count(&self.searcher()?)
+        let searcher = self.searcher()?;
+
+        q.count(&searcher)
             .map(Some)
             .map_err(|e| anyhow!("tantivy count: {e}"))
     }
@@ -506,16 +511,8 @@ impl IndexHandle {
         Ok(Some(conjunction(queries)))
     }
 
-    /// 每次调用新开 reader，见 [`Self::count_term`]。
-    fn searcher(&self) -> Result<Searcher> {
-        let reader: tantivy::IndexReader = self
-            .index
-            .reader_builder()
-            .reload_policy(ReloadPolicy::Manual)
-            .try_into()
-            .map_err(|e| anyhow!("tantivy reader: {e}"))?;
-
-        Ok(reader.searcher())
+    fn searcher(&self) -> Result<OpenSearcher<'_>> {
+        self.searchers.get(&self.index, &self.puffin_dir)
     }
 }
 
@@ -575,7 +572,7 @@ impl TantivyArchiveOpener {
         size: u64,
     ) -> Result<IndexHandle> {
         let puffin_dir = PuffinDirReader::from_object_store(store, location, size).await?;
-        Self::index_from_dir(puffin_dir)
+        Self::index_from_dir(puffin_dir, Searchers::unshared())
     }
 
     /// 不知道对象大小时打开：一次后缀范围读取拿到末尾与对象大小，不发 HEAD。对象不存在时
@@ -583,9 +580,11 @@ impl TantivyArchiveOpener {
     pub async fn open_tail(
         store: Arc<dyn ObjectStore>,
         location: ObjectPath,
+        searchers: Option<SearcherCache>,
     ) -> Result<IndexHandle> {
+        let searchers = Searchers::shared(searchers, location.as_ref());
         let puffin_dir = PuffinDirReader::from_object_store_tail(store, location).await?;
-        Self::index_from_dir(puffin_dir)
+        Self::index_from_dir(puffin_dir, searchers)
     }
 
     /// 用已 cache 的 puffin meta + schema + 预物化 atomic_files 构造 IndexHandle
@@ -595,12 +594,14 @@ impl TantivyArchiveOpener {
         location: ObjectPath,
         size: u64,
         footer: &TantivyFooter,
+        searchers: Option<SearcherCache>,
     ) -> Result<IndexHandle> {
+        let searchers = Searchers::shared(searchers, location.as_ref());
         let puffin_dir = PuffinDirReader::from_cached_footer(store, location, size, footer);
-        Self::index_from_dir(puffin_dir)
+        Self::index_from_dir(puffin_dir, searchers)
     }
 
-    fn index_from_dir(puffin_dir: PuffinDirReader) -> Result<IndexHandle> {
+    fn index_from_dir(puffin_dir: PuffinDirReader, searchers: Searchers) -> Result<IndexHandle> {
         let index = Index::open(puffin_dir.clone()).map_err(|e| anyhow!("tantivy open: {e}"))?;
         index
             .tokenizers()
@@ -612,6 +613,7 @@ impl TantivyArchiveOpener {
             index,
             schema,
             puffin_dir,
+            searchers,
         })
     }
 }

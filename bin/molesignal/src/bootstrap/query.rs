@@ -32,7 +32,10 @@ use crate::{
             remote::{RemotePromqlEngine, RemoteQueryClient, RemoteSqlEngine},
             tantivy_pruner::TantivyPruner,
         },
-        search::{datafusion_engine::DataFusionEngine, tantivy_index::IndexHandle},
+        search::{
+            datafusion_engine::DataFusionEngine,
+            tantivy_index::{IndexHandle, SearcherCache},
+        },
     },
 };
 
@@ -71,7 +74,10 @@ impl QueryRuntime {
         let tantivy_pruner = Arc::new(
             TantivyPruner::new(index_handle_cache, read_store.clone())
                 .with_result_cache(tantivy_result_cache)
-                .with_footer_cache(tantivy_footer_cache),
+                .with_footer_cache(tantivy_footer_cache)
+                .with_searcher_cache(SearcherCache::new(
+                    settings.cache.tantivy_searcher.max_bytes(),
+                )),
         );
 
         let log_patterns: Arc<dyn postgres::repositories::log_patterns::LogPatternRepository> =
