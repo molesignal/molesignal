@@ -29,8 +29,12 @@ use crate::shared::{
     },
 };
 
+mod decisions;
+mod span_memory;
 mod trace_queue;
 
+use decisions::{Decision, DecisionCache, Seen, SpanMark};
+pub use span_memory::span_bytes;
 use trace_queue::TraceQueue;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -318,7 +322,8 @@ struct PendingTrace {
     policy: Arc<TraceRuntimePolicy>,
     stream: Option<String>,
     spans: Vec<CanonicalSpan>,
-    digests: HashMap<String, [u8; 32]>,
+    /// The spans' ids, each with its content digest.
+    marks: HashMap<u64, SpanMark>,
     first_seen_ms: u64,
     root_ended_ms: Option<u64>,
     estimated_bytes: usize,
@@ -356,30 +361,32 @@ impl PendingTrace {
     }
 }
 
-/// How often expired cached decisions are swept; lookups ignore expired entries in between.
-const DECISION_PURGE_INTERVAL_MS: u64 = 1_000;
-
-#[derive(Debug)]
-struct CachedDecision {
-    kept: bool,
-    stream: Option<String>,
-    reason: SamplingReason,
-    policy_version: u64,
-    expires_at_ms: u64,
-    digests: HashMap<String, [u8; 32]>,
-}
+/// The share of the sampler's memory pending traces may fill, in quarters. The decisions of traces
+/// already decided take what is left, so they always have a quarter.
+const PENDING_QUARTERS: usize = 3;
 
 #[derive(Default)]
 struct SamplerState {
     traces: HashMap<TraceKey, PendingTrace>,
     due: TraceQueue<u64>,
     pressure: TraceQueue<(u8, u64)>,
-    decisions: HashMap<TraceKey, CachedDecision>,
-    last_decision_purge_ms: u64,
+    decisions: DecisionCache,
+    /// Memory of the pending traces' spans.
     estimated_bytes: usize,
 }
 
 impl SamplerState {
+    /// Forgets expired decisions, and the oldest live ones past the memory `policy` leaves them.
+    fn trim_decisions(&mut self, now_ms: u64, policy: &TraceRuntimePolicy) {
+        let left = policy.memory_bytes.saturating_sub(self.estimated_bytes);
+        let floor = policy.memory_bytes - pending_limit_bytes(policy);
+        let forgotten = self.decisions.trim(now_ms, left.max(floor));
+
+        if forgotten > 0 {
+            trace_metrics::record_forgotten_decisions(forgotten);
+        }
+    }
+
     /// Rebuilds a queue once traces decided by other paths have left too many stale entries.
     fn compact_queues(&mut self) {
         let live = self.traces.len();
@@ -495,58 +502,48 @@ impl TailSampler {
         };
 
         let span_id = candidate.span.span_id.clone();
-        let digest = candidate.span.content_digest();
-        let size = estimated_span_bytes(&candidate.span);
+        let mark = SpanMark::new(&span_id, &candidate.span.content_digest());
+        let size = span_bytes(&candidate.span);
         let mut state = self.state.lock();
-        purge_expired_decisions(&mut state, now_ms);
         let mut output = SamplerOutput::default();
 
-        // Expired decisions linger until the next sweep; treat them as absent.
-        let cached = state
-            .decisions
-            .get_mut(&key)
-            .filter(|cached| cached.expires_at_ms > now_ms);
-
-        if let Some(cached) = cached {
-            output.disposition = Some(match cached.digests.get(&span_id) {
-                Some(previous) if previous == &digest => {
+        if let Some((decision, seen)) = state.decisions.follow(&key, mark, now_ms) {
+            output.disposition = Some(match seen {
+                Seen::Identical => {
                     self.metrics.duplicates.fetch_add(1, Ordering::Relaxed);
                     trace_metrics::record_spans("sampler", "duplicate", 1);
                     CandidateDisposition::IdenticalDuplicate
                 }
-                Some(_) => {
+                Seen::Conflicting => {
                     self.metrics.conflicts.fetch_add(1, Ordering::Relaxed);
                     trace_metrics::record_spans("sampler", "conflict", 1);
                     CandidateDisposition::ConflictingDuplicate
                 }
-                None if cached.kept => {
-                    cached.digests.insert(span_id, digest);
+                Seen::New if decision.kept => {
                     candidate.span.late = true;
-                    candidate.span.sampling_reason = cached.reason;
+                    candidate.span.sampling_reason = decision.reason;
                     self.metrics.late_kept.fetch_add(1, Ordering::Relaxed);
                     trace_metrics::record_spans("sampler", "late", 1);
 
                     output.decided.push(DecidedTrace {
                         org_id: key.org_id.clone(),
-                        stream: cached.stream.clone(),
+                        stream: decision.stream.as_deref().map(str::to_owned),
                         trace_id: key.trace_id.clone(),
-                        policy_version: cached.policy_version,
+                        policy_version: decision.policy_version,
                         kept: true,
-                        reason: cached.reason,
+                        reason: decision.reason,
                         spans: vec![candidate.span],
                     });
 
                     CandidateDisposition::LateKept
                 }
-                None => {
-                    cached.digests.insert(span_id, digest);
+                Seen::New => {
                     self.metrics.late_dropped.fetch_add(1, Ordering::Relaxed);
                     trace_metrics::record_spans("sampler", "late", 1);
                     CandidateDisposition::LateDropped
                 }
             });
 
-            self.observe_cache(&state);
             return output;
         }
 
@@ -560,8 +557,8 @@ impl TailSampler {
             let mut rescheduled = None;
             let mut reranked = None;
 
-            output.disposition = Some(match pending.digests.get(&span_id) {
-                Some(previous) if previous == &digest => {
+            output.disposition = Some(match pending.marks.get(&mark.span()) {
+                Some(previous) if *previous == mark => {
                     self.metrics.duplicates.fetch_add(1, Ordering::Relaxed);
                     trace_metrics::record_spans("sampler", "duplicate", 1);
                     CandidateDisposition::IdenticalDuplicate
@@ -580,7 +577,7 @@ impl TailSampler {
                     CandidateDisposition::ConflictingDuplicate
                 }
                 None => {
-                    pending.digests.insert(span_id, digest);
+                    pending.marks.insert(mark.span(), mark);
                     pending.estimated_bytes = pending.estimated_bytes.saturating_add(size);
                     pending.force_keep = stronger_force(pending.force_keep, candidate.force_keep);
 
@@ -621,7 +618,7 @@ impl TailSampler {
                 policy,
                 stream: candidate.stream,
                 spans: vec![candidate.span],
-                digests: HashMap::from([(span_id, digest)]),
+                marks: HashMap::from([(mark.span(), mark)]),
                 first_seen_ms: now_ms,
                 root_ended_ms: None,
                 estimated_bytes: size,
@@ -644,7 +641,7 @@ impl TailSampler {
         self.resolve_pressure(&mut state, now_ms, &mut output.decided);
         self.resolve_due(&mut state, now_ms, &mut output.decided);
         state.compact_queues();
-        self.observe_cache(&state);
+        state.trim_decisions(now_ms, &self.policy.read());
         output
     }
 
@@ -654,10 +651,10 @@ impl TailSampler {
 
     pub fn tick_at(&self, now_ms: u64) -> Vec<DecidedTrace> {
         let mut state = self.state.lock();
-        purge_expired_decisions(&mut state, now_ms);
         let mut decided = Vec::new();
         self.resolve_due(&mut state, now_ms, &mut decided);
         state.compact_queues();
+        state.trim_decisions(now_ms, &self.policy.read());
         self.observe_cache(&state);
         decided
     }
@@ -710,10 +707,9 @@ impl TailSampler {
         let policy = self.policy.read();
 
         trace_metrics::set_tail_cache(
-            state.traces.len(),
-            state.estimated_bytes,
-            policy.max_traces,
-            policy.memory_bytes,
+            (state.traces.len(), state.estimated_bytes),
+            (state.decisions.len(), state.decisions.bytes()),
+            (policy.max_traces, policy.memory_bytes),
         );
 
         TailSamplerMetricSnapshot {
@@ -737,10 +733,9 @@ impl TailSampler {
         let policy = self.policy.read();
 
         trace_metrics::set_tail_cache(
-            state.traces.len(),
-            state.estimated_bytes,
-            policy.max_traces,
-            policy.memory_bytes,
+            (state.traces.len(), state.estimated_bytes),
+            (state.decisions.len(), state.decisions.bytes()),
+            (policy.max_traces, policy.memory_bytes),
         );
     }
 
@@ -776,7 +771,7 @@ impl TailSampler {
         loop {
             let active = self.policy.read();
             let over = state.traces.len() > active.max_traces
-                || state.estimated_bytes > active.memory_bytes;
+                || state.estimated_bytes > pending_limit_bytes(&active);
             drop(active);
 
             if !over {
@@ -867,15 +862,15 @@ fn remove_and_decide(
     trace_metrics::record_decision(kept, reason.as_str(), span_count, decision_latency);
 
     state.decisions.insert(
-        key.clone(),
-        CachedDecision {
+        key,
+        Decision {
             kept,
-            stream: pending.stream.clone(),
+            stream: pending.stream.as_deref().map(Arc::from),
             reason,
             policy_version: pending.policy.version,
             expires_at_ms: now_ms.saturating_add(pending.policy.decision_cache_ms),
-            digests: pending.digests,
         },
+        pending.marks.into_values(),
     );
 
     Some(DecidedTrace {
@@ -1071,26 +1066,11 @@ fn enforce_span_cap(spans: &mut Vec<CanonicalSpan>, cap: usize) {
     spans.push(aggregate);
 }
 
-/// Sweeps expired decisions at most once per [`DECISION_PURGE_INTERVAL_MS`], so accepting a span
-/// does not walk the whole decision cache. A clock that steps backwards also triggers a sweep.
-fn purge_expired_decisions(state: &mut SamplerState, now_ms: u64) {
-    if now_ms.abs_diff(state.last_decision_purge_ms) < DECISION_PURGE_INTERVAL_MS {
-        return;
-    }
-
-    state.last_decision_purge_ms = now_ms;
-    state
-        .decisions
-        .retain(|_, decision| decision.expires_at_ms > now_ms);
-
-    // `retain` walks the whole capacity, so hand memory back once a burst has drained.
-    if state.decisions.capacity() > 4 * state.decisions.len().max(1_024) {
-        state.decisions.shrink_to_fit();
-    }
-}
-
-fn estimated_span_bytes(span: &CanonicalSpan) -> usize {
-    serde_json::to_vec(span).map_or(512, |bytes| bytes.len().max(128))
+/// The memory pending traces may fill before the least important ones are decided early.
+fn pending_limit_bytes(policy: &TraceRuntimePolicy) -> usize {
+    (policy.memory_bytes / 4)
+        .saturating_mul(PENDING_QUARTERS)
+        .max(1)
 }
 
 fn stronger_force(left: ForceKeep, right: ForceKeep) -> ForceKeep {
@@ -1455,43 +1435,44 @@ mod tests {
     }
 
     #[test]
-    fn expired_decision_is_not_hit_before_the_sweep() {
+    fn an_expired_decision_no_longer_decides_a_late_span() {
         let sampler = sampler(0.0);
         let span = trace_fixtures::canonical_http_trace().remove(0);
         sampler.accept_at(candidate(span.clone()), 0);
         sampler.tick_at(1_000);
         assert_eq!(cached_decisions(&sampler), 1);
 
-        // The decision expires at 11_000; the sweep at 10_500 keeps it and the next one is due at
-        // 11_500, so at 11_000 the entry is still cached but must not be hit.
-        sampler.tick_at(10_500);
+        // Decided at 1_000 and kept for 10 seconds.
+        sampler.tick_at(10_999);
+        assert_eq!(cached_decisions(&sampler), 1);
+
         let mut late = span;
         late.span_id = "ffffffffffffffff".into();
         assert_eq!(
             sampler.accept_at(candidate(late), 11_000).disposition,
             Some(CandidateDisposition::Accepted)
         );
-        assert_eq!(cached_decisions(&sampler), 1);
+        assert_eq!(cached_decisions(&sampler), 0);
         assert_eq!(sampler.metrics().late_dropped, 0);
     }
 
     #[test]
-    fn expired_decisions_are_swept_once_per_interval() {
-        let sampler = sampler(0.0);
-        sampler.accept_at(root_candidate(&"a".repeat(32)), 0);
-        sampler.tick_at(1_000);
-        assert_eq!(cached_decisions(&sampler), 1);
+    fn decisions_of_a_busy_node_stay_within_the_sampler_memory() {
+        let mut policy = policy(0.0);
+        policy.memory_bytes = 1024 * 1024;
+        policy.decision_cache_ms = 300_000;
+        let sampler = TailSampler::new(policy, false, TraceLimits::default()).unwrap();
 
-        // Sweep at 10_500 while the decision (expiring at 11_000) is still live.
-        sampler.tick_at(10_500);
-        assert_eq!(cached_decisions(&sampler), 1);
+        // Ten thousand traces a second, kept for five minutes: unbounded they are 20 MB and more.
+        for i in 0..100_000_u64 {
+            sampler.accept_at(root_candidate(&format!("{i:032x}")), i / 10);
+        }
 
-        // Accepting spans inside the interval does not sweep, even though the decision expired.
-        sampler.accept_at(root_candidate(&"b".repeat(32)), 11_200);
-        assert_eq!(cached_decisions(&sampler), 1);
+        sampler.tick_at(20_000);
+        let state = sampler.state.lock();
 
-        sampler.accept_at(root_candidate(&"c".repeat(32)), 11_500);
-        assert_eq!(cached_decisions(&sampler), 0);
+        assert!(state.decisions.bytes() + state.estimated_bytes <= 1024 * 1024);
+        assert!(state.decisions.len() > 1_000, "{}", state.decisions.len());
     }
 
     #[test]
