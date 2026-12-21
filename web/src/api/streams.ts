@@ -82,8 +82,8 @@ export interface StreamClustering {
   interval: number;
 }
 
-/** The default time slice of a clustering: one minute, in microseconds. */
-export const DEFAULT_CLUSTERING_INTERVAL = 60_000_000;
+/** The default time slice of a clustering: ten minutes, in microseconds. */
+export const DEFAULT_CLUSTERING_INTERVAL = 600_000_000;
 
 export interface StreamIndexPattern {
   pattern: string;
