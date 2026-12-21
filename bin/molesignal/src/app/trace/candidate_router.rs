@@ -440,6 +440,7 @@ mod tests {
             max_attempts: 1,
             initial_backoff: Duration::from_millis(1),
             concurrency: 1,
+            ..TraceSinkWorkerConfig::default()
         };
         TracePipelineConfig {
             candidate_capacity: 32,
