@@ -37,6 +37,7 @@ pub(crate) mod column_stats;
 mod index_objects;
 mod metadata;
 mod streaming;
+mod trace_columns;
 pub(crate) mod upload;
 
 /// zstd level of every Parquet file written: about as fast to write as snappy, a smaller file
@@ -178,12 +179,17 @@ pub(crate) async fn upload_tantivy_archive(
 /// [`filters`](crate::infra::storage::filters)). A file with such a column has pages of
 /// [`BLOCK_ROWS`] rows in every column, so a scan skips each block the filters rule out without
 /// decompressing it, as long as the file is written a whole block at a time. The files of metrics
-/// and traces streams have such pages too, see [`block_pages`].
+/// and traces streams have such pages too, see [`block_pages`]. The columns of traces have encodings
+/// of their own, see [`trace_columns`].
 pub(super) fn writer_properties(
     stream: &StreamDefinition,
     schema: &ArrowSchema,
 ) -> WriterPropertiesBuilder {
     let mut properties = WriterProperties::builder().set_compression(compression());
+
+    if stream.stream_type == StreamType::TRACES {
+        properties = trace_columns::encoded(properties, schema);
+    }
 
     for field in stream
         .schema
