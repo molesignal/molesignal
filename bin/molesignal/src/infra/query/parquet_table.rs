@@ -43,6 +43,7 @@ use domain::storage::{DatasetTypeId, QueryFile};
 use groups::{Order, ScanFile, group, time_statistics};
 use kernel::time::TimeRange;
 use pieces::Cutter;
+pub(super) use pieces::timestamp_column;
 
 use crate::infra::storage::{
     arrow_schema::TS_COL,
@@ -51,7 +52,7 @@ use crate::infra::storage::{
 
 /// Footer bytes read with the first request to each file: the Thrift footer and the page index
 /// that precedes it usually fit, so opening a file costs one request instead of two or three.
-const FOOTER_READ_BYTES: usize = 512 * 1024;
+pub(super) const FOOTER_READ_BYTES: usize = 512 * 1024;
 
 /// Parsed Parquet footers (with page indexes) shared across queries, keyed by object key.
 /// Primary Artifact objects are immutable, so an entry never goes stale.

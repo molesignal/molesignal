@@ -26,7 +26,7 @@ use datafusion::{
         ColumnarValue, ScalarFunctionArgs, ScalarUDF, ScalarUDFImpl, Signature, Volatility,
     },
 };
-use kernel::Search;
+pub(crate) use kernel::Search;
 pub(crate) use rewrite::ContainsLiteral;
 
 /// The function's name.
@@ -81,7 +81,7 @@ impl ScalarUDFImpl for ContainsText {
         let array = match text {
             ColumnarValue::Scalar(value) => {
                 return Ok(ColumnarValue::Scalar(ScalarValue::Boolean(
-                    scalar_text(value).map(|text| search.holds(&text, &mut scratch)),
+                    scalar_text(value).map(|text| search.holds(text.as_bytes(), &mut scratch)),
                 )));
             }
             ColumnarValue::Array(array) => array,
@@ -93,7 +93,7 @@ impl ScalarUDFImpl for ContainsText {
             DataType::Utf8View => array
                 .as_string_view()
                 .iter()
-                .map(|text| text.map(|text| search.holds(text, &mut scratch)))
+                .map(|text| text.map(|text| search.holds(text.as_bytes(), &mut scratch)))
                 .collect(),
             DataType::Null => BooleanArray::new_null(array.len()),
             other => return Err(failure(&format!("cannot search {other}"))),

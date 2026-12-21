@@ -20,7 +20,7 @@ use sqlparser::ast::{
 
 use super::{
     column_name,
-    conditions::{Conditions, TimeWindow, collect_conditions},
+    conditions::{Conditions, NumberRange, TimeWindow, collect_conditions},
     counts_rows, integer, item_expr, plain, reads_only, single_query,
 };
 
@@ -40,7 +40,7 @@ pub struct GroupOrder {
     pub nulls_first: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct GroupedCounts {
     /// 按它的值分组的列。
     pub column: String,
@@ -51,6 +51,12 @@ pub struct GroupedCounts {
     pub to: Option<i64>,
     /// Equality conditions `(column, literal)`.
     pub filters: Vec<(String, String)>,
+    /// `column ILIKE '%text%'`: `(column, text in lower case)`.
+    pub contains: Vec<(String, String)>,
+    /// `column LIKE '%text%'`: `(column, text)`.
+    pub holding: Vec<(String, String)>,
+    /// Comparisons of other columns with numbers, `(column, the numbers it may be)`.
+    pub ranges: Vec<(String, NumberRange)>,
     /// 依次比较的 ORDER BY 各项；没有 ORDER BY 时为空。
     pub order: Vec<GroupOrder>,
     pub limit: Option<usize>,
@@ -65,7 +71,7 @@ struct Output {
     position: i64,
 }
 
-/// `sql` 是按 `table` 一列的值数行、只带行时间条件与等值条件的语句时，返回这列、时间窗、等值
+/// `sql` 是按 `table` 一列的值数行、只带行时间、等值、子串与数值范围条件的语句时，返回这列、时间窗、
 /// 条件、排序与行数上限。其它任何形态都返回 `None`。
 pub fn grouped_counts(sql: &str, table: &str) -> Option<GroupedCounts> {
     let mut query = single_query(sql)?;
@@ -138,15 +144,13 @@ pub fn grouped_counts(sql: &str, table: &str) -> Option<GroupedCounts> {
 
     let mut conditions = Conditions {
         window: Some(TimeWindow::default()),
+        ranges: Some(Vec::new()),
+        holding: Some(Vec::new()),
         ..Conditions::default()
     };
 
     if let Some(selection) = &select.selection {
         collect_conditions(selection, &mut conditions)?;
-    }
-
-    if !conditions.contains.is_empty() {
-        return None;
     }
 
     let order = match query.order_by.as_ref() {
@@ -172,6 +176,9 @@ pub fn grouped_counts(sql: &str, table: &str) -> Option<GroupedCounts> {
         from: window.from,
         to: window.to,
         filters: conditions.filters,
+        contains: conditions.contains,
+        holding: conditions.holding.unwrap_or_default(),
+        ranges: conditions.ranges.unwrap_or_default(),
         order,
         limit,
         grouped: Statement::Query(Box::new(query)).to_string(),
@@ -364,11 +371,11 @@ mod tests {
         for sql in [
             statement(
                 "service, COUNT(*) AS n",
-                " AND service ILIKE '%a%' GROUP BY service",
+                " AND service ILIKE 'a%' GROUP BY service",
             ),
             statement(
                 "service, COUNT(*) AS n",
-                " AND duration >= 100 GROUP BY service",
+                " AND duration = 100 GROUP BY service",
             ),
             statement("service, COUNT(service) AS n", " GROUP BY service"),
             statement("NULLIF(service, '') AS v, COUNT(*)", " GROUP BY 1"),
@@ -387,7 +394,7 @@ mod tests {
             ),
             statement("service, COUNT(*) AS service", " GROUP BY 1"),
             statement("DISTINCT service, COUNT(*) AS n", " GROUP BY service"),
-            "SELECT service, COUNT(*) FROM app WHERE timestamp >= 1000 GROUP BY service".to_owned(),
+            "SELECT service, COUNT(*) FROM app WHERE timestamp = 1000 GROUP BY service".to_owned(),
             "SELECT service, COUNT(*) FROM other GROUP BY service".to_owned(),
         ] {
             assert_eq!(grouped_counts(&sql, "app"), None, "{sql}");
