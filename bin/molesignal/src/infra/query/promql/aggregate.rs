@@ -3,6 +3,10 @@
 
 use super::*;
 
+mod range_groups;
+
+pub(super) use range_groups::group_range_points;
+
 pub(super) fn apply_topk_bottomk(
     op: &str,
     k: f64,
@@ -32,52 +36,6 @@ pub(super) fn apply_topk_bottomk(
     }
 
     Ok(InstantVector { items })
-}
-
-/// The values of a range vector by step and by their labels as `modifier` keeps them. A series'
-/// points share one label set and come one after another, so each series is projected once
-/// instead of each point: a day of a few thousand series is millions of points.
-pub(super) fn group_range_points(
-    points: &[RangePoint],
-    modifier: Option<&LabelModifier>,
-) -> Vec<((i64, LabelSet), Vec<f64>)> {
-    let mut groups: Vec<LabelSet> = Vec::new();
-    let mut group_of: HashMap<LabelSet, usize> = HashMap::new();
-    let mut cells: HashMap<(i64, usize), Vec<f64>> = HashMap::new();
-    let mut last: Option<(*const LabelSet, usize)> = None;
-
-    for point in points {
-        let at = Arc::as_ptr(&point.labels);
-
-        let group = match last {
-            Some((seen, group)) if std::ptr::eq(seen, at) => group,
-            _ => {
-                let key = project_labels(&point.labels, modifier);
-
-                let group = match group_of.get(&key) {
-                    Some(&group) => group,
-                    None => {
-                        groups.push(key.clone());
-                        group_of.insert(key, groups.len() - 1);
-                        groups.len() - 1
-                    }
-                };
-
-                last = Some((at, group));
-                group
-            }
-        };
-
-        cells
-            .entry((point.ts_us, group))
-            .or_default()
-            .push(point.value);
-    }
-
-    cells
-        .into_iter()
-        .map(|((ts_us, group), values)| ((ts_us, groups[group].clone()), values))
-        .collect()
 }
 
 pub(super) fn apply_topk_bottomk_range(
