@@ -264,6 +264,11 @@ impl MinuteCountsBuilder {
 
             if let Some(done) = run.take() {
                 self.tally(done);
+
+                // Nothing is left to number the values of the other rows by.
+                if self.given_up {
+                    return;
+                }
             }
 
             run = Some(Run {
@@ -518,11 +523,13 @@ mod tests {
             MinuteCountsBuilder::new(&stream(false), &logs(), Some(&clustering(&["status"])))
                 .unwrap();
 
-        let rows = (0..=MAX_ENTRIES as i64)
+        // The rows go on with new values after the limit, in the same batch and in the next one.
+        let rows = (0..=MAX_ENTRIES as i64 + 10)
             .map(|row| (0, None, Some(row)))
             .collect::<Vec<_>>();
 
         builder.add(&batch(&rows));
+        builder.add(&batch(&rows[..10]));
 
         assert!(builder.finish().is_none());
     }
