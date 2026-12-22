@@ -156,7 +156,7 @@ impl Counted {
             Self::Rows { scan, .. } | Self::Bars { scan, .. } | Self::Groups { scan, .. } => {
                 scan.as_ref()
             }
-            Self::Values { .. } | Self::Summary { .. } => None,
+            Self::Values { .. } | Self::Summary { .. } | Self::Sum(_) => None,
         }
     }
 
@@ -224,7 +224,7 @@ impl Counted {
                 *nulls += found.nulls;
                 *counted |= any;
             }
-            Self::Values { .. } | Self::Summary { .. } => {}
+            Self::Values { .. } | Self::Summary { .. } | Self::Sum(_) => {}
         }
     }
 }

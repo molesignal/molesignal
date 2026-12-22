@@ -122,16 +122,22 @@ async fn plan(
     // 提示写成当前版本视图的名字，说的就是视图所属的流。
     let name = current_views::base_stream(&name).map_or(name, str::to_string);
 
-    if let Some(streams) = &engine.streams {
-        ensure_stream_in_org(
-            streams.as_ref(),
-            &req.org_id,
-            &name,
-            stream_type,
-            req.time_range,
-        )
-        .await?;
-    }
+    // Each table's definition, read once: the check that the caller may query it returns it.
+    let mut stream_definitions = Vec::with_capacity(1);
+
+    stream_definitions.push(match &engine.streams {
+        Some(streams) => Some(
+            ensure_stream_in_org(
+                streams.as_ref(),
+                &req.org_id,
+                &name,
+                stream_type,
+                req.time_range,
+            )
+            .await?,
+        ),
+        None => None,
+    });
 
     let (sample_cap, statement) = parse_sample_hint(&req.statement);
 
@@ -177,7 +183,7 @@ async fn plan(
             if let Some(stream_type) =
                 resolve_stream_type(streams.as_ref(), &req.org_id, table).await
             {
-                ensure_stream_in_org(
+                let definition = ensure_stream_in_org(
                     streams.as_ref(),
                     &req.org_id,
                     table,
@@ -185,20 +191,11 @@ async fn plan(
                     req.time_range,
                 )
                 .await?;
+
                 tables.push((table.to_string(), stream_type, None));
+                stream_definitions.push(Some(definition));
             }
         }
-    }
-
-    let mut stream_definitions = Vec::with_capacity(tables.len());
-
-    for (table_name, stream_type, _) in &tables {
-        let definition = match &engine.streams {
-            Some(streams) => Some(streams.get(&req.org_id, table_name, *stream_type).await?),
-            None => None,
-        };
-
-        stream_definitions.push(definition);
     }
 
     // 只数行数的语句与 explorer 直方图：能用 Catalog 行数或 Tantivy 索引回答的文件不读数据。

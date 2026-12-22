@@ -10,9 +10,7 @@ use kernel::{Result, ids::Id, time::TimestampMicros};
 use serde::{Deserialize, Serialize};
 
 use crate::domain::{
-    metrics::PrometheusExemplarQueryResult,
-    query::{QueryRequest, QueryResult},
-    stream::StreamType,
+    metrics::PrometheusExemplarQueryResult, query::QueryRequest, stream::StreamType,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -185,6 +183,13 @@ pub trait ResultMasks: Send + Sync {
     fn mask(&self, index: usize, value: &mut serde_json::Value);
 }
 
+/// What the masking rules say about the streams one request reads, whatever columns its result turns
+/// out to have. It is read while the query runs.
+pub trait RequestMasks: Send + Sync {
+    /// How a result with `columns` is masked; `None` means nothing in it is masked.
+    fn for_columns(&self, columns: &[String]) -> Option<Arc<dyn ResultMasks>>;
+}
+
 #[async_trait]
 pub trait FieldMaskingProvider: Send + Sync {
     async fn effective_for_stream(
@@ -193,16 +198,8 @@ pub trait FieldMaskingProvider: Send + Sync {
         stream_id: &Id,
     ) -> Result<EffectiveFieldMasking>;
 
-    async fn mask_result(&self, request: &QueryRequest, result: &mut QueryResult) -> Result<()>;
-
-    /// How the result of `request` is masked, column by column, for a result whose rows are not
-    /// in hand yet: one sent a record batch at a time. `columns` are its column names; `None`
-    /// means nothing in it is masked. [`Self::mask_result`] masks the same values the same way.
-    async fn result_masks(
-        &self,
-        request: &QueryRequest,
-        columns: &[String],
-    ) -> Result<Option<Arc<dyn ResultMasks>>>;
+    /// How the result of `request` is masked, for whatever result it turns out to have.
+    async fn request_masks(&self, request: &QueryRequest) -> Result<Arc<dyn RequestMasks>>;
 
     async fn mask_exemplars(
         &self,

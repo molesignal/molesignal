@@ -18,7 +18,7 @@
 //! 对应 spec "stream 不存在/属其它 org → Forbidden" 由 DataFusionEngine
 //! 在 execute 之前调 [`ensure_stream_in_org`] 校验。
 
-use domain::stream::{StreamRepository, StreamType};
+use domain::stream::{StreamDefinition, StreamRepository, StreamType};
 use kernel::{Error, Result, ids::Id, time::TimeRange};
 
 /// 校验 streamHint 在当前 org 下可被查询，查询时间范围 `time_range` 也在它允许的范围内。
@@ -28,13 +28,15 @@ use kernel::{Error, Result, ids::Id, time::TimeRange};
 ///   pipeline 源）→ `Error::Forbidden("stream is not queryable: <name>")`——与「不存在」
 ///   分开返回，便于调用方/前端区分原因。
 /// - 时间范围长于 stream 设置的 `max_query_range_hours` → `Error::InvalidArgument`。
+///
+/// 返回校验过的 stream 定义，规划不必再读一次。
 pub async fn ensure_stream_in_org(
     streams: &dyn StreamRepository,
     org_id: &Id,
     name: &str,
     stream_type: StreamType,
     time_range: TimeRange,
-) -> Result<()> {
+) -> Result<StreamDefinition> {
     if !super::grants::may_read(name) {
         return Err(Error::forbidden(format!(
             "reading `{name}` needs the {} permission",
@@ -42,15 +44,13 @@ pub async fn ensure_stream_in_org(
         )));
     }
 
-    let def = match streams.get(org_id, name, stream_type).await {
-        Ok(def) => def,
+    let (definition, settings) = match streams.get_with_settings(org_id, name, stream_type).await {
+        Ok(found) => found,
         Err(Error::NotFound(_)) => {
             return Err(Error::forbidden(format!("stream not found: {name}")));
         }
         Err(e) => return Err(e),
     };
-
-    let settings = streams.get_settings(&def.id).await?;
 
     if !settings.queryable {
         return Err(Error::forbidden(format!("stream is not queryable: {name}")));
@@ -60,7 +60,7 @@ pub async fn ensure_stream_in_org(
         return Err(query_range_error(name, hours));
     }
 
-    Ok(())
+    Ok(definition)
 }
 
 /// 查询时间范围长于数据流允许的 `hours` 小时。
@@ -96,7 +96,7 @@ impl RewriteTableNamesPass {
 mod tests {
     // ---- ensure_stream_in_org: 存在性 + queryable 闸门 ----
     use async_trait::async_trait;
-    use domain::stream::{Schema, StreamDefinition, StreamRepository, StreamSettings};
+    use domain::stream::{Schema, StreamSettings};
     use kernel::time::TimestampMicros;
 
     use super::*;

@@ -35,6 +35,7 @@ pub(crate) mod oauth;
 
 pub(crate) use api_tokens::authenticate_api_token_identity_with_metadata;
 pub use api_tokens::{authenticate_api_token, authenticate_bearer, verify_api_token};
+use api_tokens::{ensure_token_owner, verify_api_token_with_metadata};
 
 #[derive(Debug, Clone)]
 pub(crate) enum AuthenticatedCredential {
@@ -149,12 +150,7 @@ pub async fn auth_layer(
             ));
         }
 
-        let identity = authenticate_api_token_identity_with_metadata(
-            token,
-            state.iam.service.as_ref(),
-            state.iam.api_tokens.clone(),
-        )
-        .await?;
+        let identity = verify_api_token_with_metadata(token, state.iam.api_tokens.clone()).await?;
 
         (
             identity.context,
@@ -188,7 +184,22 @@ pub async fn auth_layer(
         (context, AuthenticatedCredential::UserJwt)
     };
 
-    let capability_snapshot = state.iam.access.enrich_context(&mut ctx).await?;
+    // Whether the token's owner still has access is read next to what the token may do. A session
+    // was checked when it was admitted.
+    let token = matches!(credential, AuthenticatedCredential::ApiToken { .. }).then(|| ctx.clone());
+
+    let owner = async {
+        match &token {
+            Some(token) => ensure_token_owner(token, state.iam.service.as_ref()).await,
+            None => Ok(()),
+        }
+    };
+
+    let (owner, capability_snapshot) =
+        futures::join!(owner, state.iam.access.enrich_context(&mut ctx));
+
+    owner?;
+    let capability_snapshot = capability_snapshot?;
 
     let debug_token = req
         .headers()

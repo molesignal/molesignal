@@ -41,6 +41,9 @@ pub struct CacheSettings {
     /// IndexHandle 过期后短路掉对象存储 GET。`capacity = 0` 整层关闭。
     #[serde(default)]
     pub tantivy_footer: TantivyFooterCacheSettings,
+    /// Index Artifact object key → its open searcher, with the term dictionaries it has read.
+    #[serde(default)]
+    pub tantivy_searcher: TantivySearcherCacheSettings,
     /// Primary Artifact object key → 解析后的 Parquet footer（含 page index）。
     #[serde(default)]
     pub parquet_metadata: ParquetMetadataCacheSettings,
@@ -62,6 +65,7 @@ impl Default for CacheSettings {
             object: ObjectCacheSettings::default(),
             tantivy_result: TantivyResultCacheSettings::default(),
             tantivy_footer: TantivyFooterCacheSettings::default(),
+            tantivy_searcher: TantivySearcherCacheSettings::default(),
             parquet_metadata: ParquetMetadataCacheSettings::default(),
         }
     }
@@ -91,6 +95,35 @@ impl Default for ParquetMetadataCacheSettings {
 }
 
 impl ParquetMetadataCacheSettings {
+    pub fn max_bytes(&self) -> u64 {
+        self.max_size.saturating_mul(MIB)
+    }
+}
+
+/// `[cache.tantivy_searcher]`: index archives kept open for the next query.
+///
+/// Looking up an ID opens every archive and reads its field's dictionary whole. An open archive
+/// counts with the dictionaries read from it. `max_size = 0` turns it off.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TantivySearcherCacheSettings {
+    /// Most memory the cache takes, in MiB.
+    #[serde(default = "default_tantivy_searcher_max_size")]
+    pub max_size: u64,
+}
+
+fn default_tantivy_searcher_max_size() -> u64 {
+    128
+}
+
+impl Default for TantivySearcherCacheSettings {
+    fn default() -> Self {
+        Self {
+            max_size: default_tantivy_searcher_max_size(),
+        }
+    }
+}
+
+impl TantivySearcherCacheSettings {
     pub fn max_bytes(&self) -> u64 {
         self.max_size.saturating_mul(MIB)
     }

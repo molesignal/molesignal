@@ -37,6 +37,7 @@ pub(crate) mod column_stats;
 mod index_objects;
 mod metadata;
 mod streaming;
+mod trace_columns;
 pub(crate) mod upload;
 
 /// zstd level of every Parquet file written: about as fast to write as snappy, a smaller file
@@ -184,15 +185,14 @@ pub(crate) async fn upload_tantivy_archive(
 /// The columns of `ngram` fields get block filters, one for every [`BLOCK_ROWS`] rows (see
 /// [`filters`](crate::infra::storage::filters)). A file with such a column has pages of
 /// [`BLOCK_ROWS`] rows in every column, so a scan skips each block the filters rule out without
-/// decompressing it, as long as the file is written a whole block at a time. A metrics stream's
-/// files have such pages too: their rows run series by series, and a selector's label matchers
-/// skip the pages of the other series by their statistics (see [`block_pages`]).
+/// decompressing it, as long as the file is written a whole block at a time. The files of metrics
+/// and traces streams have such pages too, see [`block_pages`].
 ///
 /// Times are stored as the differences between one row and the next, except in a metrics stream,
 /// whose rows start over with every series: hardly two rows of any other stream share a time, so a
 /// dictionary would hold all of them, and even a query for a few rows would decompress it.
 /// Integers with too many values for a dictionary (see [`DICTIONARY_BYTES`]) are stored the same
-/// way.
+/// way. Some columns of traces have settings of their own besides, see [`trace_columns`].
 pub(super) fn writer_properties(
     stream: &StreamDefinition,
     schema: &ArrowSchema,
@@ -228,6 +228,10 @@ pub(super) fn writer_properties(
                 _ => properties,
             };
         }
+    }
+
+    if stream.stream_type == StreamType::TRACES {
+        properties = trace_columns::encoded(properties, schema);
     }
 
     let ngram = ngram_columns(stream, schema);
@@ -270,11 +274,16 @@ pub(crate) fn page_rows(stream: &StreamDefinition, schema: &ArrowSchema) -> usiz
 }
 
 /// Whether the files of `stream` have pages of [`BLOCK_ROWS`] rows: where it has `ngram` columns,
-/// and for metrics. A file of a few thousand series holds tens of samples of each before
-/// compaction and hundreds an hour after, so a page of the default 20,000 rows mixes hundreds of
-/// series and a selector of ten would read most pages.
+/// for metrics and for traces.
+///
+/// - A file of a few thousand series holds tens of samples of each before compaction and hundreds
+///   an hour after, so a page of the default 20,000 rows mixes hundreds of series and a selector
+///   of ten would read most pages.
+/// - Opening a trace reads every column of a few dozen spans: with pages of the default size each
+///   column decompresses 20,000 rows for them.
 fn block_pages(stream: &StreamDefinition, schema: &ArrowSchema) -> bool {
-    stream.stream_type == StreamType::METRICS || !ngram_columns(stream, schema).is_empty()
+    matches!(stream.stream_type, StreamType::METRICS | StreamType::TRACES)
+        || !ngram_columns(stream, schema).is_empty()
 }
 
 /// The columns of `schema` that hold `ngram` fields of `stream`: they get block filters.

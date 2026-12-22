@@ -15,7 +15,8 @@ use domain::iam::{
     access::{
         IamCrossOrgGrant, IamCrossOrgGrantQuery, IamCrossOrgGrantStatus, IamPlatformGrant,
         IamPrincipalType, IamRelationshipQuery, IamRepository, IamResourceRelationship,
-        IamRoleBinding, IamTokenGrant, ResolvedIamResourceRelationship, ResolvedIamRoleBinding,
+        IamRoleBinding, IamTokenGrant, IamVersions, ResolvedIamResourceRelationship,
+        ResolvedIamRoleBinding,
     },
     catalog::{IamPermissionCatalog, IamPermissionDefinition, IamPermissionScope},
     navigation::{IamRouteCatalog, IamRouteDefinition, IamRoutePermissionMode, IamRouteScope},
@@ -80,10 +81,6 @@ fn role(key: &str, name: &str) -> IamAssignedRole {
 
 #[async_trait]
 impl IamRepository for FakeIam {
-    async fn permission_catalog_version(&self) -> Result<u64> {
-        Ok(1)
-    }
-
     async fn permission_catalog(&self) -> Result<IamPermissionCatalog> {
         Ok(IamPermissionCatalog {
             version: 1,
@@ -97,10 +94,6 @@ impl IamRepository for FakeIam {
                 )
                 .collect(),
         })
-    }
-
-    async fn route_catalog_version(&self) -> Result<u64> {
-        Ok(1)
     }
 
     async fn route_catalog(&self) -> Result<IamRouteCatalog> {
@@ -129,8 +122,12 @@ impl IamRepository for FakeIam {
         })
     }
 
-    async fn policy_version(&self, _organization_id: &Id) -> Result<u64> {
-        Ok(1)
+    async fn versions(&self, _organization_id: &Id) -> Result<IamVersions> {
+        Ok(IamVersions {
+            policy: 1,
+            permission_catalog: 1,
+            route_catalog: 1,
+        })
     }
 
     async fn platform_grant(

@@ -156,6 +156,15 @@ pub struct IamCrossOrgGrantQuery {
     pub now: TimestampMicros,
 }
 
+/// The versions a capability snapshot is made from: it is cached for as long as none of them moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IamVersions {
+    /// The organization's roles, members and bindings.
+    pub policy: u64,
+    pub permission_catalog: u64,
+    pub route_catalog: u64,
+}
+
 /// The limit an API token puts on its principal's access, read again for every request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IamTokenGrant {
@@ -231,9 +240,7 @@ impl IamPlatformGrant {
 
 #[async_trait]
 pub trait IamRepository: Send + Sync {
-    async fn permission_catalog_version(&self) -> Result<u64>;
     async fn permission_catalog(&self) -> Result<IamPermissionCatalog>;
-    async fn route_catalog_version(&self) -> Result<u64>;
     async fn route_catalog(&self) -> Result<IamRouteCatalog>;
     async fn permission_scope(&self, permission_key: &str) -> Result<Option<IamPermissionScope>>;
     async fn role_permissions(&self, organization_id: &Id, role_id: &Id) -> Result<Vec<String>>;
@@ -257,7 +264,9 @@ pub trait IamRepository: Send + Sync {
         expected_scope: IamPermissionScope,
     ) -> Result<Vec<String>>;
 
-    async fn policy_version(&self, organization_id: &Id) -> Result<u64>;
+    /// The versions a capability snapshot of the organization is made from. They are read for every
+    /// request, together.
+    async fn versions(&self, organization_id: &Id) -> Result<IamVersions>;
     async fn membership_exists(&self, organization_id: &Id, user_id: &Id) -> Result<bool>;
     /// What an API token may still do: `None` once it is revoked or expired, or once the
     /// service account it authenticates is disabled or deleted.

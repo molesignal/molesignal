@@ -109,7 +109,7 @@ impl ParquetWriter {
 
         let mut stats = SegmentStats::new(stream);
         let mut filters = SegmentFilters::new(stream);
-        let mut minute_counts = MinuteCountsBuilder::new(stream, clustering);
+        let mut minute_counts = MinuteCountsBuilder::new(stream, &dataset.dataset_type, clustering);
         let mut series = SeriesIndexBuilder::new(&dataset.dataset_type);
 
         let written = async {

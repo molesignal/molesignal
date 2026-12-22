@@ -28,7 +28,7 @@ use signals::metrics::register_int_counter;
 use crate::infra::{
     caching::{IndexHandleCache, TantivyFooterCache, TantivyResultCache, TantivyResultKey},
     query::refutations::Refutations,
-    search::tantivy_index::{IndexHandle, TantivyArchiveOpener},
+    search::tantivy_index::{IndexHandle, SearcherCache, TantivyArchiveOpener},
 };
 
 mod atoms;
@@ -111,6 +111,8 @@ pub struct TantivyPruner {
     /// `index_object_key → Arc<TantivyFooter>`：IndexHandle TTL 过期重新打开时短路掉
     /// 对象存储 GET。默认 `None`，bootstrap 通过 [`Self::with_footer_cache`] 注入。
     footer_cache: Option<Arc<TantivyFooterCache>>,
+    /// Searchers kept open, of all archives together (`[cache.tantivy_searcher]`).
+    searchers: Option<SearcherCache>,
 }
 
 impl TantivyPruner {
@@ -123,6 +125,7 @@ impl TantivyPruner {
             object_store,
             result_cache: None,
             footer_cache: None,
+            searchers: None,
         }
     }
 
@@ -133,6 +136,11 @@ impl TantivyPruner {
 
     pub fn with_footer_cache(mut self, footer_cache: Arc<TantivyFooterCache>) -> Self {
         self.footer_cache = Some(footer_cache);
+        self
+    }
+
+    pub fn with_searcher_cache(mut self, searchers: Option<SearcherCache>) -> Self {
+        self.searchers = searchers;
         self
     }
 
@@ -393,6 +401,7 @@ impl TantivyPruner {
     ) -> anyhow::Result<Option<Arc<IndexHandle>>> {
         let store = self.object_store.clone();
         let footer_cache = self.footer_cache.clone();
+        let searchers = self.searchers.clone();
         let key = index_object_key.to_string();
         let key_for_load = key.clone();
 
@@ -411,6 +420,7 @@ impl TantivyPruner {
                             path.clone(),
                             footer.object_size,
                             &footer,
+                            searchers.clone(),
                         ) {
                             Ok(handle) => return Ok(Arc::new(handle)),
                             Err(e) => {
@@ -427,7 +437,7 @@ impl TantivyPruner {
                 // 2. footer cache miss（或命中重开失败）：一次后缀范围读取拿到末尾与对象大小
                 //    （不发 HEAD），完成 footer parse + open，并把打开时已读到的 footer（含 size）
                 //    写回 cache 供下次短路。
-                match TantivyArchiveOpener::open_tail(store.clone(), path.clone()).await {
+                match TantivyArchiveOpener::open_tail(store.clone(), path.clone(), searchers).await {
                     Ok(handle) => {
                         if let Some(fc) = footer_cache.as_ref() {
                             fc.insert(key_for_load.clone(), Arc::new(handle.footer())).await;

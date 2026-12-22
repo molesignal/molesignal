@@ -61,6 +61,8 @@ mod paging;
 mod range_count_tests;
 mod selection;
 mod shards;
+#[cfg(test)]
+mod span_count_tests;
 mod tables;
 #[cfg(test)]
 mod time_window_tests;

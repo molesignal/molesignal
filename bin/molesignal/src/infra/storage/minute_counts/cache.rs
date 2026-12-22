@@ -169,6 +169,7 @@ mod tests {
             minutes: vec![1],
             ids: vec![vec![0]],
             rows: vec![rows],
+            sums: None,
         }
     }
 

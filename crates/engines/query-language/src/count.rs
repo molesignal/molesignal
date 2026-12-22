@@ -3,7 +3,7 @@
 
 //! 识别只数行数的语句：`SELECT count(*) FROM <table> [WHERE col = 'v' AND …]`、explorer
 //! 直方图按时间分柱数行数的语句（见 [`BarCounts`]）、字段分析的最常见值与汇总，以及按一列的值
-//! 数行的 `GROUP BY`（见 [`GroupedCounts`]）。
+//! 数行的 `GROUP BY`（见 [`GroupedCounts`]）；also adding up one column (see [`PlainSum`]).
 //!
 //! 这些语句的结果只取决于满足条件的行数，直方图还取决于每行的时间：引擎可以用 Catalog 记录的
 //! 行数或索引回答，不必读数据。条件是等值（`col = 'v'`，由整值索引回答）、子串
@@ -26,6 +26,7 @@ mod conditions;
 mod groups;
 mod rows;
 mod summary;
+mod sums;
 mod values;
 
 use conditions::{Conditions, TimeWindow, collect_conditions};
@@ -33,6 +34,7 @@ pub use conditions::{Number, NumberRange};
 pub use groups::{GroupKey, GroupOrder, GroupedCounts, grouped_counts};
 pub use rows::{RowConditions, RowFilters, row_conditions, row_filters};
 pub use summary::{FieldSummary, field_summary};
+pub use sums::{PlainSum, plain_sum};
 pub use values::{TopValues, top_values};
 
 /// 行时间列。

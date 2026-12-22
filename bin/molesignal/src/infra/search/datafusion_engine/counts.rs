@@ -2,7 +2,8 @@
 // Copyright (c) 2026 MoleSignal Authors
 
 //! 语句里不读数据就能回答的部分：只数行数的 `count(*)`、explorer 直方图按时间分柱的计数、
-//! 字段分析里一列最常见的值和一列的汇总，以及按一列的值数行的 `GROUP BY`。
+//! 字段分析里一列最常见的值和一列的汇总，以及按一列的值数行的 `GROUP BY`；and the sum of a column
+//! the minute counts add up (`SELECT SUM(…)`, see [`sums`]).
 //!
 //! `count(*)`：时间窗是请求的时间窗再按语句里行时间的上下界收窄；整体落在窗内的文件用 Catalog
 //! 记录的行数或索引的命中数回答，与窗不相交的文件不再扫描。直方图：用
@@ -26,7 +27,7 @@ use domain::{query::QueryRequest, storage::QueryFile, stream::StreamDefinition};
 use kernel::{Result, time::TimeRange};
 use query_language::{
     BarKey, GroupedCounts, NumberRange, bar_counts, field_summary, grouped_counts, plain_count,
-    top_values,
+    plain_sum, top_values,
 };
 
 use super::DataFusionEngine;
@@ -43,6 +44,7 @@ mod merge;
 mod minutes;
 mod rows;
 mod scanned;
+mod sums;
 mod window;
 
 use dictionary::count_values;
@@ -51,6 +53,7 @@ use groups::{add_groups, missing_rows};
 use merge::{add_bars, add_rows, add_summary, add_values};
 use scanned::by_bars;
 pub(super) use scanned::{Conditions, scanned_files};
+use sums::Sum;
 use window::{fits, narrowed, overlaps, within};
 
 pub(super) enum Counted {
@@ -113,6 +116,8 @@ pub(super) enum Counted {
         nulls: u64,
         counted: bool,
     },
+    /// `SELECT SUM(column)`. Minute counts alone answer it.
+    Sum(Sum),
 }
 
 /// What can answer a statement's conditions, file by file: the index archives, and the minute
@@ -223,6 +228,10 @@ impl Counted {
                 nulls: 0,
                 counted: false,
             });
+        }
+
+        if let Some(sum) = plain_sum(sql, table) {
+            return Sum::plan(req, sum, definition?).map(Self::Sum);
         }
 
         let bars = bar_counts(sql, table)?;
@@ -380,6 +389,7 @@ impl Counted {
                 *counted |= rest.len() < candidates;
                 rest
             }
+            Self::Sum(sum) => sum.take(engine, files, minute_keys).await,
             Self::Values {
                 column,
                 window,
@@ -537,6 +547,7 @@ impl Counted {
                 counted: true,
                 ..
             } => add_groups(batches, schema, groups, *limit, counts, *nulls),
+            Self::Sum(sum) => sum.add_to(batches, schema),
             _ => Ok(()),
         }
     }
