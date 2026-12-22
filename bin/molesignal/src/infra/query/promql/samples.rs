@@ -146,39 +146,38 @@ impl PromQLEngine {
                 series: self.series_indexes.clone(),
             };
 
-            // A fold needs each series' samples in time order. Files that follow each other are
-            // read on their own and joined; from the first that overlaps the next, which are the
-            // files of an hour still being written, they are read together in time order.
-            let overlapping = files.split_off(if S::MATERIALIZES {
-                files.len()
+            // The batches not yet written to a file come after the files and may hold any time.
+            let after_files = earliest_time(&storage.buffered_batches).unwrap_or(i64::MAX);
+
+            // A fold needs each series' samples in time order. Runs of files that follow each other
+            // are read on their own and joined, the files of a run that overlap, those of an hour
+            // not yet compacted, by one task. The files that reach the buffered rows are read
+            // together in time order before them.
+            let (runs, overlapping) = if S::MATERIALIZES {
+                let runs = files.drain(..).map(|file| vec![file]).collect();
+                (runs, Vec::new())
             } else {
-                parallel::following_each_other(&storage.files)
-            });
+                let runs = parallel::runs(&storage.files);
+                let joined = parallel::before(&storage.files, &runs, after_files);
+                let overlapping = files.split_off(joined);
+                (parallel::in_runs(files, &runs), overlapping)
+            };
 
             let joined = read
-                .joined_files(
-                    files,
-                    &selector,
-                    &mut builder,
-                    lease.as_deref(),
-                    |read_rows| {
-                        rows += read_rows;
+                .joined_files(runs, &selector, &mut builder, lease.as_ref(), |read_rows| {
+                    rows += read_rows;
 
-                        if S::MATERIALIZES {
-                            ensure_within_scan_limit(rows, self.max_scan_rows)?;
-                        }
+                    if S::MATERIALIZES {
+                        ensure_within_scan_limit(rows, self.max_scan_rows)?;
+                    }
 
-                        Ok(())
-                    },
-                )
+                    Ok(())
+                })
                 .await?;
 
             if !joined {
                 return Ok(None);
             }
-
-            // The batches not yet written to a file come after the files and may hold any time.
-            let after_files = earliest_time(&storage.buffered_batches).unwrap_or(i64::MAX);
 
             if !read
                 .streamed_files(overlapping, after_files, &mut builder, lease.as_deref())

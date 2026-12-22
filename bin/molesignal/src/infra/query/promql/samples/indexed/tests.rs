@@ -141,6 +141,16 @@ fn stream() -> StreamDefinition {
 
 /// Two hours of samples, a file each.
 async fn written(store: Arc<dyn ObjectStore>, together: bool) -> Vec<DataSegment> {
+    written_in(store, together, &[1, 1]).await
+}
+
+/// Hours of samples, hour `h` in `files[h]` files that take turns over its rows, so that the
+/// files of one hour overlap in time as those of an hour not yet compacted do.
+async fn written_in(
+    store: Arc<dyn ObjectStore>,
+    together: bool,
+    files: &[usize],
+) -> Vec<DataSegment> {
     let stream = stream();
 
     let dataset = PhysicalDataset {
@@ -162,16 +172,90 @@ async fn written(store: Arc<dyn ObjectStore>, together: bool) -> Vec<DataSegment
 
     let mut segments = Vec::new();
 
-    for hour in 0..2 {
-        segments.extend(
-            ParquetWriter::new(store.clone())
-                .write_compaction_catalog(&stream, &dataset, batch(&samples(hour, together)))
-                .await
-                .unwrap(),
-        );
+    for (hour, &count) in files.iter().enumerate() {
+        let mut parts = (0..count).map(|_| Vec::new()).collect::<Vec<_>>();
+
+        for (at, sample) in samples(hour as i64, together).into_iter().enumerate() {
+            parts[at % count].push(sample);
+        }
+
+        for part in parts {
+            segments.extend(
+                ParquetWriter::new(store.clone())
+                    .write_compaction_catalog(&stream, &dataset, batch(&part))
+                    .await
+                    .unwrap(),
+            );
+        }
     }
 
     segments
+}
+
+/// The catalog of the written segments, as the engine finds them.
+struct Written(Vec<DataSegment>);
+
+#[async_trait]
+impl QueryFileSource for Written {
+    async fn find(
+        &self,
+        org_id: &Id,
+        stream: &str,
+        stream_type: StreamType,
+        _range: TimeRange,
+    ) -> Result<Vec<QueryFile>> {
+        let files = self
+            .0
+            .iter()
+            .map(|segment| query_file(segment, org_id, stream, stream_type));
+
+        Ok(files.collect())
+    }
+}
+
+/// The catalog row of a segment.
+fn query_file(
+    segment: &DataSegment,
+    org_id: &Id,
+    stream: &str,
+    stream_type: StreamType,
+) -> QueryFile {
+    QueryFile {
+        object_key: segment.primary.object.key.as_str().to_owned(),
+        rows: segment.row_count,
+        size_bytes: segment.primary.object.size_bytes,
+        ..catalog_row(org_id, stream, stream_type, segment.time_range)
+    }
+}
+
+/// A catalog row of the times `time_range`, without an object.
+fn catalog_row(
+    org_id: &Id,
+    stream: &str,
+    stream_type: StreamType,
+    time_range: TimeRange,
+) -> QueryFile {
+    QueryFile {
+        id: Id::new(),
+        org_id: org_id.clone(),
+        stream: stream.into(),
+        stream_type,
+        dataset_type: primary_dataset_type(StreamType::METRICS).unwrap(),
+        object_key: String::new(),
+        checksum: None,
+        etag: None,
+        time_range,
+        rows: 0,
+        size_bytes: 0,
+        min_values: Default::default(),
+        max_values: Default::default(),
+        value_sets: Default::default(),
+        address_ranges: Default::default(),
+        null_counts: Default::default(),
+        indexed_at_micros: None,
+        shard: None,
+        clustering: Default::default(),
+    }
 }
 
 fn sample_file(segment: &DataSegment, indexed: bool, window: (i64, i64)) -> SampleFile {
@@ -241,7 +325,7 @@ async fn read<S: SeriesSink + Send + 'static>(
 
     let files = segments
         .iter()
-        .map(|segment| sample_file(segment, indexed, window))
+        .map(|segment| vec![sample_file(segment, indexed, window)])
         .collect();
 
     let joined = read
@@ -357,43 +441,6 @@ async fn an_index_is_used_only_when_it_says_enough() {
 /// them, for a selector and for a function folded as it is read.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_aggregation_groups_the_same_by_the_labels_it_asks_for() {
-    struct Written(Vec<DataSegment>);
-
-    #[async_trait]
-    impl QueryFileSource for Written {
-        async fn find(
-            &self,
-            org_id: &Id,
-            stream: &str,
-            stream_type: StreamType,
-            _range: TimeRange,
-        ) -> Result<Vec<QueryFile>> {
-            let files = self.0.iter().map(|segment| QueryFile {
-                id: Id::new(),
-                org_id: org_id.clone(),
-                stream: stream.into(),
-                stream_type,
-                dataset_type: primary_dataset_type(StreamType::METRICS).unwrap(),
-                object_key: segment.primary.object.key.as_str().to_owned(),
-                checksum: None,
-                etag: None,
-                time_range: segment.time_range,
-                rows: segment.row_count,
-                size_bytes: segment.primary.object.size_bytes,
-                min_values: Default::default(),
-                max_values: Default::default(),
-                value_sets: Default::default(),
-                address_ranges: Default::default(),
-                null_counts: Default::default(),
-                indexed_at_micros: None,
-                shard: None,
-                clustering: Default::default(),
-            });
-
-            Ok(files.collect())
-        }
-    }
-
     let store: Arc<dyn ObjectStore> = Arc::new(InMemory::new());
     let segments = written(store.clone(), true).await;
     let directory = Arc::new(MemoryMetricDirectory::default());
@@ -469,4 +516,141 @@ async fn an_aggregation_groups_the_same_by_the_labels_it_asks_for() {
         .unwrap_err();
 
     assert!(error.to_string().contains("same labelset"), "{error}");
+}
+
+/// Files whose catalog times overlap one of a run join it; a run ends where the next file starts
+/// after every file of it, and the files before a time are the runs that end before it.
+#[test]
+fn files_whose_times_overlap_are_one_run() {
+    let org = Id::from_string("org");
+
+    let files = [
+        (0, 10),
+        (11, 20),
+        (15, 30),
+        (21, 25),
+        (31, 40),
+        (40, 50),
+        (60, 70),
+    ]
+    .map(|(start, end)| {
+        let range = TimeRange::new(TimestampMicros(start), TimestampMicros(end));
+        catalog_row(&org, "metrics", StreamType::METRICS, range)
+    });
+
+    let runs = parallel::runs(&files);
+
+    assert_eq!(runs, [0..1, 1..4, 4..6, 6..7]);
+    assert_eq!(parallel::before(&files, &runs, i64::MAX), 7);
+    assert_eq!(parallel::before(&files, &runs, 41), 4);
+    assert_eq!(parallel::before(&files, &runs, 31), 4);
+    assert_eq!(parallel::before(&files, &runs, 30), 1);
+    assert_eq!(parallel::before(&files, &runs, 0), 0);
+
+    let cut = parallel::in_runs((0..4).collect(), &runs);
+
+    assert_eq!(cut, [vec![0], vec![1, 2, 3]]);
+    assert!(parallel::runs(&[]).is_empty());
+}
+
+/// The files of an hour not yet compacted, whose times overlap, fold as the hour's compacted file
+/// does, with the hour after them still read on its own, and the fold is not given up.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn overlapping_files_of_an_hour_fold_as_its_compacted_file() {
+    let store: Arc<dyn ObjectStore> = Arc::new(InMemory::new());
+    let compacted = written_in(store.clone(), false, &[1, 1, 1]).await;
+    let overlapping = written_in(store.clone(), false, &[1, 3, 1]).await;
+
+    assert_eq!(overlapping.len(), 5);
+
+    let directory = Arc::new(MemoryMetricDirectory::default());
+
+    let observed = ["requests", "load", "up"].map(|metric| MetricObservation {
+        metric_name: metric.into(),
+        metric_kind: None,
+        labels: vec!["host".into(), "zone".into()],
+        first_seen: TimestampMicros(HOUR),
+        last_seen: TimestampMicros(HOUR + 10_800 * SECOND),
+    });
+
+    directory.record(&stream(), &observed).await.unwrap();
+
+    let engine = |segments| {
+        PromQLEngine::new(Arc::new(Written(segments)), store.clone())
+            .with_metric_directory(directory.clone())
+    };
+
+    let (compacted, overlapping) = (engine(compacted), engine(overlapping));
+    let at = HOUR + 9_000 * SECOND;
+
+    let request = QueryRequest {
+        org_id: Id::from_string("org"),
+        language: domain::query::QueryLanguage::Promql,
+        statement: String::new(),
+        time_range: TimeRange::new(TimestampMicros(at), TimestampMicros(at)),
+        stream: None,
+        limit: None,
+        step: None,
+        federation_clusters: Vec::new(),
+    };
+
+    for query in [
+        "rate(requests[2h])",
+        "increase(requests[90m])",
+        "irate(requests[10m])",
+        "rate(load[150m])",
+        "sum by (zone) (rate(requests[2h]))",
+        "max_over_time(load[2h])",
+        "count_over_time(up[150m])",
+        "requests",
+    ] {
+        let asked = evaluated(&overlapping, &request, at, query).await;
+
+        assert!(!asked.is_empty(), "{query}");
+        assert_eq!(
+            asked,
+            evaluated(&compacted, &request, at, query).await,
+            "{query}"
+        );
+    }
+
+    for (func, query) in [
+        ("rate", "rate(requests[2h])"),
+        ("increase", "increase(load[150m])"),
+    ] {
+        let Expr::Call(call) = parser::parse(query).unwrap() else {
+            panic!("not a call: {query}");
+        };
+
+        let Expr::MatrixSelector(selector) = call.args.args[0].as_ref() else {
+            panic!("not a range selector: {query}");
+        };
+
+        let folded = overlapping
+            .fold_rate(func, selector, at, &request, None)
+            .await
+            .unwrap();
+
+        assert!(folded.is_some(), "{query} read its window whole");
+    }
+}
+
+/// The answer of `query` at `at`, a line for each series, in order.
+async fn evaluated(
+    engine: &PromQLEngine,
+    request: &QueryRequest,
+    at: i64,
+    query: &str,
+) -> Vec<String> {
+    let expr = parser::parse(query).unwrap();
+    let vector = engine.eval(&expr, request, at).await.unwrap();
+
+    let mut lines = vector
+        .items
+        .into_iter()
+        .map(|(labels, value)| format!("{labels:?} {value:.9}"))
+        .collect::<Vec<_>>();
+
+    lines.sort();
+    lines
 }
