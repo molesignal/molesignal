@@ -254,10 +254,11 @@ fn summarize(
     let mut column_stats = ColumnStatsBuilder::new(stream);
     column_stats.add(stream, batch);
 
-    let minute_counts = MinuteCountsBuilder::new(stream, clustering).and_then(|mut counts| {
-        counts.add(batch);
-        counts.finish()
-    });
+    let minute_counts = MinuteCountsBuilder::new(stream, &dataset.dataset_type, clustering)
+        .and_then(|mut counts| {
+            counts.add(batch);
+            counts.finish()
+        });
 
     let series_index = SeriesIndexBuilder::new(&dataset.dataset_type).and_then(|mut series| {
         series.add(batch);

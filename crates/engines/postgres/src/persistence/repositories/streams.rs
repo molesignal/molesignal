@@ -9,7 +9,7 @@ use domain::stream::{
     StreamRepository, StreamSettings, StreamType,
 };
 use kernel::{Error, Result, ids::Id, time::TimestampMicros};
-use sqlx::{PgPool, Row, types::Json};
+use sqlx::{PgPool, Row, postgres::PgRow, types::Json};
 
 use super::sqlx_err;
 
@@ -32,6 +32,32 @@ impl PgStreamRepository {
         self.mutation_observer = Some(observer);
         self
     }
+
+    /// `columns` of the stream's row. The error names the stream that does not exist: callers
+    /// cannot act on a bare `row not found`.
+    async fn find(
+        &self,
+        columns: &str,
+        org_id: &Id,
+        name: &str,
+        stream_type: StreamType,
+    ) -> Result<PgRow> {
+        sqlx::query(&format!(
+            "SELECT {columns} FROM logical_streams WHERE org_id = $1 AND name = $2 AND stream_type = $3"
+        ))
+        .bind(&org_id.0)
+        .bind(name)
+        .bind(stream_type_to_str(stream_type))
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(sqlx_err)?
+        .ok_or_else(|| {
+            Error::not_found(format!(
+                "stream `{name}` of type `{}` does not exist",
+                stream_type.as_str()
+            ))
+        })
+    }
 }
 
 pub(crate) fn stream_type_to_str(stream_type: StreamType) -> String {
@@ -42,7 +68,12 @@ pub(crate) fn stream_type_from_str(s: &str) -> Result<StreamType> {
     StreamType::new(s).map_err(|error| Error::internal(format!("invalid stream_type: {error}")))
 }
 
-fn row_to_stream(row: sqlx::postgres::PgRow) -> Result<StreamDefinition> {
+fn row_settings(row: &PgRow) -> Result<StreamSettings> {
+    let settings: Option<Json<StreamSettings>> = row.try_get("settings").map_err(sqlx_err)?;
+    Ok(settings.map(|value| value.0).unwrap_or_default())
+}
+
+fn row_to_stream(row: PgRow) -> Result<StreamDefinition> {
     let schema: Json<Schema> = row.try_get("schema").map_err(sqlx_err)?;
     let retention: Option<Json<Retention>> = row.try_get("retention").map_err(sqlx_err)?;
     let stream_type: String = row.try_get("stream_type").map_err(sqlx_err)?;
@@ -275,24 +306,22 @@ impl StreamRepository for PgStreamRepository {
         name: &str,
         stream_type: StreamType,
     ) -> Result<StreamDefinition> {
-        let row = sqlx::query(&format!(
-            "SELECT {COLS} FROM logical_streams WHERE org_id = $1 AND name = $2 AND stream_type = $3"
-        ))
-        .bind(&org_id.0)
-        .bind(name)
-        .bind(stream_type_to_str(stream_type))
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(sqlx_err)?
-        // 不能让调用方只看到 `row not found`：要说清是哪个流不存在。
-        .ok_or_else(|| {
-            Error::not_found(format!(
-                "stream `{name}` of type `{}` does not exist",
-                stream_type.as_str()
-            ))
-        })?;
-
+        let row = self.find(COLS, org_id, name, stream_type).await?;
         row_to_stream(row)
+    }
+
+    async fn get_with_settings(
+        &self,
+        org_id: &Id,
+        name: &str,
+        stream_type: StreamType,
+    ) -> Result<(StreamDefinition, StreamSettings)> {
+        let row = self
+            .find(&format!("{COLS}, settings"), org_id, name, stream_type)
+            .await?;
+
+        let settings = row_settings(&row)?;
+        Ok((row_to_stream(row)?, settings))
     }
 
     async fn get_by_id(&self, id: &Id) -> Result<StreamDefinition> {
@@ -326,8 +355,7 @@ impl StreamRepository for PgStreamRepository {
             .map_err(sqlx_err)?
             .ok_or_else(|| Error::not_found(format!("stream {}", id.0)))?;
 
-        let settings: Option<Json<StreamSettings>> = row.try_get("settings").map_err(sqlx_err)?;
-        Ok(settings.map(|value| value.0).unwrap_or_default())
+        row_settings(&row)
     }
 
     async fn update_settings(&self, id: &Id, settings: StreamSettings) -> Result<StreamSettings> {

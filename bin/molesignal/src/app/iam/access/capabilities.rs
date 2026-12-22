@@ -29,38 +29,37 @@ impl IamAccessService {
 
         // A platform session is open to the configured root, and to whoever was granted platform
         // permissions in the platform organization. The grant is read again on every request.
-        let platform_grant = if subject.scope == IamScope::System && !root {
+        let platform_grant = async {
+            if subject.scope != IamScope::System || root {
+                return Ok(None);
+            }
+
             let grant = self.platform_grant(&subject.user_id).await?;
 
             if grant.is_empty() {
                 return Err(Error::forbidden("platform access required"));
             }
 
-            Some(grant)
-        } else {
-            None
+            Ok(Some(grant))
         };
 
         // An API token is read again on every request too: revoking it, or disabling its service
         // account, takes effect at once even while a snapshot of it is cached.
-        let token_grant = if subject.scope == IamScope::ApiToken {
-            Some(self.token_grant(subject).await?)
-        } else {
-            None
+        let token_grant = async {
+            if subject.scope != IamScope::ApiToken {
+                return Ok(None);
+            }
+
+            self.token_grant(subject).await.map(Some)
         };
 
-        let version = self
-            .repository
-            .policy_version(&subject.organization_id)
-            .await?;
+        let (platform_grant, token_grant, versions) = futures::try_join!(
+            platform_grant,
+            token_grant,
+            self.repository.versions(&subject.organization_id)
+        )?;
 
-        let permission_catalog_version = if root {
-            self.repository.permission_catalog_version().await?
-        } else {
-            0
-        };
-
-        let route_catalog_version = self.repository.route_catalog_version().await?;
+        let version = versions.policy;
 
         let mut cache_key = SnapshotCacheKey {
             organization_id: subject.organization_id.0.clone(),
@@ -76,8 +75,8 @@ impl IamAccessService {
                 .as_ref()
                 .map(|id| id.0.clone()),
             version,
-            permission_catalog_version,
-            route_catalog_version,
+            permission_catalog_version: if root { versions.permission_catalog } else { 0 },
+            route_catalog_version: versions.route_catalog,
             root,
             platform_grant: platform_grant.as_ref().map(platform_grant_key),
             token_grant: token_grant.as_ref().map(token_grant_key),

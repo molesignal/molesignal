@@ -15,7 +15,8 @@ use domain::iam::{
     access::{
         IamCrossOrgGrant, IamCrossOrgGrantQuery, IamCrossOrgGrantStatus, IamPlatformGrant,
         IamPrincipalType, IamRelationshipQuery, IamRepository, IamResourceRelationship,
-        IamRoleBinding, IamTokenGrant, ResolvedIamResourceRelationship, ResolvedIamRoleBinding,
+        IamRoleBinding, IamTokenGrant, IamVersions, ResolvedIamResourceRelationship,
+        ResolvedIamRoleBinding,
     },
     catalog::{IamPermissionCatalog, IamPermissionDefinition, IamPermissionScope},
     navigation::{IamRouteCatalog, IamRouteDefinition, IamRoutePermissionMode, IamRouteScope},
@@ -46,20 +47,6 @@ impl PgIamRepository {
 
 #[async_trait]
 impl IamRepository for PgIamRepository {
-    async fn permission_catalog_version(&self) -> Result<u64> {
-        let version: i64 = sqlx::query_scalar(
-            "SELECT version
-               FROM iam_catalog_versions
-              WHERE catalog_key = 'permissions'",
-        )
-        .fetch_one(&self.pool)
-        .await
-        .map_err(sqlx_err)?;
-
-        u64::try_from(version)
-            .map_err(|_| Error::internal("negative IAM permission catalog version"))
-    }
-
     async fn permission_catalog(&self) -> Result<IamPermissionCatalog> {
         let version: i64 = sqlx::query_scalar(
             "SELECT version
@@ -118,19 +105,6 @@ impl IamRepository for PgIamRepository {
                 .map_err(|_| Error::internal("negative IAM permission catalog version"))?,
             permissions,
         })
-    }
-
-    async fn route_catalog_version(&self) -> Result<u64> {
-        let version: i64 = sqlx::query_scalar(
-            "SELECT version
-               FROM iam_catalog_versions
-              WHERE catalog_key = 'routes'",
-        )
-        .fetch_one(&self.pool)
-        .await
-        .map_err(sqlx_err)?;
-
-        u64::try_from(version).map_err(|_| Error::internal("negative IAM route catalog version"))
     }
 
     async fn route_catalog(&self) -> Result<IamRouteCatalog> {
@@ -349,18 +323,31 @@ impl IamRepository for PgIamRepository {
         Ok(validated)
     }
 
-    async fn policy_version(&self, organization_id: &Id) -> Result<u64> {
+    async fn versions(&self, organization_id: &Id) -> Result<IamVersions> {
         // An organization that does not exist has nothing to cache; it reads
         // the first version.
-        let version: i64 =
-            sqlx::query_scalar::<i64>("SELECT iam_policy_version FROM organizations WHERE id = $1")
-                .bind(&organization_id.0)
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(sqlx_err)?
-                .unwrap_or(1);
+        let (policy, permission_catalog, route_catalog): (i64, i64, i64) = sqlx::query_as(
+            "SELECT COALESCE((SELECT iam_policy_version FROM organizations WHERE id = $1), 1),
+                    permissions.version,
+                    routes.version
+               FROM iam_catalog_versions permissions
+               JOIN iam_catalog_versions routes
+                 ON routes.catalog_key = 'routes'
+              WHERE permissions.catalog_key = 'permissions'",
+        )
+        .bind(&organization_id.0)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(sqlx_err)?;
 
-        u64::try_from(version).map_err(|_| Error::internal("negative IAM policy version"))
+        let version =
+            |value: i64| u64::try_from(value).map_err(|_| Error::internal("negative IAM version"));
+
+        Ok(IamVersions {
+            policy: version(policy)?,
+            permission_catalog: version(permission_catalog)?,
+            route_catalog: version(route_catalog)?,
+        })
     }
 
     async fn membership_exists(&self, organization_id: &Id, user_id: &Id) -> Result<bool> {

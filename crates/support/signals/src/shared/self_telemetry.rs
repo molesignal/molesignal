@@ -36,6 +36,8 @@ use crate::shared::{
     trace_normalization::{CanonicalEvent, FinishedSpan, finished_span_to_event},
 };
 
+mod brief;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SelfTelemetrySignal {
     Metrics,
@@ -733,10 +735,16 @@ where
             return;
         }
 
-        let duration_ns = data.started.elapsed().as_nanos().min(u64::MAX as u128) as u64;
+        let elapsed = data.started.elapsed();
+        let mut fields = data.attributes;
+
+        if brief::unremarkable(&mut fields, elapsed) && data.events.is_empty() {
+            return;
+        }
+
+        let duration_ns = elapsed.as_nanos().min(u64::MAX as u128) as u64;
         let start_ns = (data.started_at.0.max(0) as u64).saturating_mul(1_000);
         let end_ns = start_ns.saturating_add(duration_ns);
-        let mut fields = data.attributes;
 
         for key in ["links", "events"] {
             if let Some(Value::String(encoded)) = fields.get(key) {

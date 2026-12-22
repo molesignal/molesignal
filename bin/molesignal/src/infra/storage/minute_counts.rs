@@ -2,10 +2,11 @@
 // Copyright (c) 2026 MoleSignal Authors
 
 //! A segment's minute counts: how many of its rows fall in each minute with each combination of
-//! the values of its clustering fields. A segment written clustered (see [`Clustering`]) gets them
-//! beside its file, so a count, a count by one of those fields or a count by minute, with equality
-//! conditions on them, is answered without reading the file, also where the query window cuts the
-//! file at whole minutes.
+//! the values of a few fields. A segment written clustered (see [`Clustering`]) counts by its
+//! clustering fields, and one of spans by service and status, with the spans' durations added up
+//! beside. They are kept beside its file, so a count, a count by one of those fields, a count by
+//! minute or the sum of the durations, with equality conditions on the fields, is answered without
+//! reading the file, also where the query window cuts the file at whole minutes.
 //!
 //! The fields a stream is clustered by are the ones its queries name most and that take few
 //! values, so the counts stay small: a few thousand entries for a file of millions of rows. A
@@ -59,6 +60,16 @@ pub struct MinuteCounts {
     ids: Vec<Vec<u32>>,
     /// Each entry's rows.
     rows: Vec<u64>,
+    /// A number field added up over each entry's rows.
+    #[serde(default)]
+    sums: Option<Sums>,
+}
+
+/// A number field with a value in every row of the segment, added up by entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Sums {
+    field: String,
+    totals: Vec<i64>,
 }
 
 impl MinuteCounts {
@@ -135,6 +146,15 @@ impl MinuteCounts {
         self.rows[entry]
     }
 
+    /// The sum of the number field `name` over each entry's rows, by entry; `None` when the counts
+    /// do not hold it.
+    pub fn sums(&self, name: &str) -> Option<&[i64]> {
+        self.sums
+            .as_ref()
+            .filter(|sums| sums.field == name)
+            .map(|sums| sums.totals.as_slice())
+    }
+
     /// The entry's value of the field at `field`; `None` for rows with no value.
     pub fn value(&self, field: usize, entry: usize) -> Option<&str> {
         let values = &self.values[field];
@@ -153,7 +173,9 @@ impl MinuteCounts {
             .map(|value| value.len() + 24)
             .sum::<usize>();
 
-        self.minutes.len() * (16 + 4 * self.fields.len()) + values
+        let sums = self.sums.as_ref().map_or(0, |sums| sums.totals.len() * 8);
+
+        self.minutes.len() * (16 + 4 * self.fields.len()) + values + sums
     }
 
     /// The object: the magic, then the counts in CBOR, compressed with zstd.
@@ -180,6 +202,10 @@ impl MinuteCounts {
             && self.values.len() == self.fields.len()
             && self.ids.len() == self.fields.len()
             && self.rows.len() == entries
+            && self
+                .sums
+                .as_ref()
+                .is_none_or(|sums| sums.totals.len() == entries)
             && self.minutes.is_sorted()
             && self.values.iter().all(|values| values.is_sorted())
             && self.ids.iter().zip(&self.values).all(|(ids, values)| {
@@ -247,6 +273,10 @@ mod tests {
             minutes: vec![10, 10, 11, 12, 12],
             ids: vec![vec![0, 1, 0, 1, 2], vec![0, 1, 1, 0, 2]],
             rows: vec![3, 5, 7, 11, 13],
+            sums: Some(Sums {
+                field: "took".into(),
+                totals: vec![30, 50, 70, 110, 130],
+            }),
         }
     }
 
@@ -281,6 +311,8 @@ mod tests {
         assert_eq!(counts.value(1, 2), Some("INFO"));
         assert_eq!(counts.field("level"), Some(1));
         assert_eq!(counts.field("host"), None);
+        assert_eq!(counts.sums("took").map(|sums| sums[2]), Some(70));
+        assert_eq!(counts.sums("level"), None);
     }
 
     #[test]
@@ -297,6 +329,10 @@ mod tests {
         let mut counts = counts();
         counts.ids[1][0] = 3;
 
+        assert!(MinuteCounts::decode(&counts.encode().unwrap()).is_err());
+
+        let mut counts = self::counts();
+        counts.sums.as_mut().unwrap().totals.pop();
         assert!(MinuteCounts::decode(&counts.encode().unwrap()).is_err());
 
         let mut counts = self::counts();

@@ -483,6 +483,11 @@ capacity = 100000
 # Tantivy 归档 footer 缓存条目的存活时间，单位秒。
 ttl_secs = 3600
 
+# 为后续查询保持打开的索引归档；按已读入内存的词典计大小。按 ID 查找时，每个归档都要打开并读该字段的词典。
+[cache.tantivy_searcher]
+# 缓存的最大大小，单位 MiB；0 表示关闭。
+max_size = 128
+
 # 解析后的 Parquet footer（含 page index）；查询打开文件时命中则不再读 footer。
 [cache.parquet_metadata]
 # 缓存的最大大小，单位 MiB；0 表示关闭。

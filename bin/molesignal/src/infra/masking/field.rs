@@ -13,14 +13,14 @@ use domain::{
     masking::{
         EffectiveFieldMasking, EffectiveFieldMaskingEntry, FieldMaskingAlgorithm,
         FieldMaskingProvider, FieldMaskingRule, FieldMaskingRuleRepository, FieldMaskingSource,
-        ResultMasks,
+        RequestMasks,
     },
     metrics::{
         PROMETHEUS_EXEMPLAR_LABELS_FIELD, PROMETHEUS_EXEMPLAR_VALUE_FIELD,
         PrometheusExemplarQueryResult,
     },
-    query::{QueryLanguage, QueryRequest, QueryResult},
-    stream::{StreamDefinition, StreamRepository, StreamType},
+    query::{QueryLanguage, QueryRequest},
+    stream::{StreamDefinition, StreamRepository, StreamSettings, StreamType},
 };
 use kernel::{Result, ids::Id};
 use postgres::cipher::CipherRootKey;
@@ -35,6 +35,7 @@ mod value;
 
 use aliases::propagate_derived_algorithms;
 use output::mask_label_set;
+use results::FieldMasks;
 use value::mask_value;
 
 pub struct FieldMaskingService {
@@ -70,7 +71,11 @@ impl FieldMaskingService {
         ))
     }
 
-    async fn query_definitions(&self, request: &QueryRequest) -> Result<Vec<StreamDefinition>> {
+    /// The streams whose rows the request shows, each with its settings.
+    async fn query_definitions(
+        &self,
+        request: &QueryRequest,
+    ) -> Result<Vec<(StreamDefinition, StreamSettings)>> {
         let mut definitions = Vec::new();
 
         // A hint that names a current-version view is about the stream the view is made of.
@@ -82,7 +87,7 @@ impl FieldMaskingService {
         if let (Some(hint), Some(name)) = (&request.stream, primary_name) {
             definitions.push(
                 self.streams
-                    .get(&request.org_id, name, hint.stream_type)
+                    .get_with_settings(&request.org_id, name, hint.stream_type)
                     .await?,
             );
         }
@@ -109,6 +114,10 @@ impl FieldMaskingService {
                 .map(|view| view.base().to_string()),
         );
 
+        // The primary table is read as the checked hint names it. Only other tables need the
+        // organization's streams, to find what each name means.
+        names.retain(|name| primary_name != Some(name.as_str()));
+
         if names.is_empty() {
             return Ok(definitions);
         }
@@ -116,10 +125,6 @@ impl FieldMaskingService {
         let catalog = self.streams.list(&request.org_id).await?;
 
         for name in names {
-            if primary_name == Some(name.as_str()) {
-                continue;
-            }
-
             // 与 SQL join planner 的类型解析顺序保持一致；primary table 则始终使用
             // 已校验的 stream hint。这样同名 metrics/logs 不会彼此污染遮掩策略。
             if let Some(definition) = catalog
@@ -131,7 +136,8 @@ impl FieldMaskingService {
                 .min_by_key(|(rank, _)| *rank)
                 .map(|(_, definition)| definition.clone())
             {
-                definitions.push(definition);
+                let settings = self.streams.get_settings(&definition.id).await?;
+                definitions.push((definition, settings));
             }
         }
 
@@ -146,22 +152,19 @@ impl FieldMaskingService {
             return Ok(HashMap::new());
         }
 
-        let definitions = self
-            .query_definitions(request)
-            .await?
-            .into_iter()
-            .filter(|definition| definition.stream_type != StreamType::METRICS)
-            .collect::<Vec<_>>();
+        let (definitions, rules) = futures::try_join!(
+            self.query_definitions(request),
+            self.rules.list(&request.org_id),
+        )?;
 
-        if definitions.is_empty() {
-            return Ok(HashMap::new());
-        }
-
-        let rules = self.rules.list(&request.org_id).await?;
         let mut algorithms = HashMap::new();
 
-        for definition in &definitions {
-            let effective = self.effective_for_definition(definition, &rules).await?;
+        for (definition, settings) in &definitions {
+            if definition.stream_type == StreamType::METRICS {
+                continue;
+            }
+
+            let effective = resolve_effective(definition, &settings.field_masking, &rules);
 
             for field in effective.fields.into_iter().filter(|field| field.masked) {
                 if let Some(algorithm) = field.algorithm {
@@ -300,26 +303,12 @@ impl FieldMaskingProvider for FieldMaskingService {
         self.effective_for_definition(&definition, &rules).await
     }
 
-    async fn mask_result(&self, request: &QueryRequest, result: &mut QueryResult) -> Result<()> {
-        if result.rows.is_empty() || result.columns.is_empty() {
-            return Ok(());
-        }
-
-        if let Some(masks) = self.column_masks(request, &result.columns).await? {
-            masks.apply(&mut result.rows);
-        }
-
-        Ok(())
-    }
-
-    async fn result_masks(
-        &self,
-        request: &QueryRequest,
-        columns: &[String],
-    ) -> Result<Option<Arc<dyn ResultMasks>>> {
-        let masks = self.column_masks(request, columns).await?;
-
-        Ok(masks.map(|masks| Arc::new(masks) as Arc<dyn ResultMasks>))
+    async fn request_masks(&self, request: &QueryRequest) -> Result<Arc<dyn RequestMasks>> {
+        Ok(Arc::new(FieldMasks::new(
+            self.algorithms_for_request(request).await?,
+            self.root_key.clone(),
+            request.org_id.clone(),
+        )))
     }
 
     async fn mask_exemplars(

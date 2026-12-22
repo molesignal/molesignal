@@ -4,7 +4,7 @@
 //! Counting from segments' minute counts (see [`MinuteCounts`]). A file whose counts are kept by
 //! every field a statement names is answered from them, unread, where the query window cuts it
 //! only between minutes: a count with equality conditions, a count by one of those fields and a
-//! count by bars a whole number of minutes wide.
+//! count by bars a whole number of minutes wide; and the sum of the column the counts add up.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -15,7 +15,7 @@ use domain::{
 use kernel::time::{TimeRange, TimestampMicros};
 use query_language::BarKey;
 
-use super::DataFusionEngine;
+use super::{DataFusionEngine, sums::Summed};
 use crate::infra::{
     search::tantivy_index::{BarQuery, BarTally},
     storage::minute_counts::{MINUTE, MinuteCounts, MinuteCountsKeys, whole_minutes},
@@ -66,6 +66,32 @@ pub(super) async fn count_rows(
             .entries(minutes, &equal)
             .map(|entry| counts.rows(entry))
             .sum::<u64>();
+
+        Some(())
+    })
+    .await
+}
+
+/// Adds to `summed` the values of `column` in the rows inside `window` meeting `filters` of every
+/// file whose minute counts add that column up; returns the other files.
+pub(super) async fn sum_rows(
+    engine: &DataFusionEngine,
+    files: Vec<QueryFile>,
+    keys: &HashMap<String, MinuteCountsKeys>,
+    window: TimeRange,
+    column: &str,
+    filters: &[(String, String)],
+    summed: &mut Summed,
+) -> Vec<QueryFile> {
+    answer(engine, files, keys, |file, counts| {
+        let minutes = file_minutes(&window, file)?;
+        let equal = counts.places(filters)?;
+        let sums = counts.sums(column)?;
+
+        for entry in counts.entries(minutes, &equal) {
+            summed.rows += counts.rows(entry);
+            summed.total = summed.total.wrapping_add(sums[entry]);
+        }
 
         Some(())
     })

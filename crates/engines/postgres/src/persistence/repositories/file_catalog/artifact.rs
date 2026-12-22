@@ -17,7 +17,7 @@ use sqlx::{PgConnection, PgPool, Row};
 use super::{
     rows::to_i64,
     sqlx_err,
-    writes::{enqueue_object_gc, insert_artifact},
+    writes::{bump_dataset_version, enqueue_object_gc, insert_artifact, lock_dataset_version},
 };
 
 struct CurrentArtifact {
@@ -91,6 +91,9 @@ pub(super) async fn update_artifact(
     command: UpdateArtifact,
 ) -> Result<()> {
     let mut tx = sqlx::begin(pool).await.map_err(sqlx_err)?;
+
+    // An index becoming ready or replaced changes what queries read: the dataset's version says so.
+    let version = lock_dataset_version(&mut tx, scope, &command.dataset_id).await?;
     let current = lock_current(&mut tx, scope, &command).await?;
     let now = TimestampMicros::now().0;
 
@@ -202,6 +205,7 @@ pub(super) async fn update_artifact(
         }
     }
 
+    bump_dataset_version(&mut tx, scope, &command.dataset_id, version + 1).await?;
     tx.commit().await.map_err(sqlx_err)?;
     Ok(())
 }

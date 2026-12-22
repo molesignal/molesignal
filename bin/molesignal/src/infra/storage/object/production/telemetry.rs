@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-use std::sync::OnceLock;
+use std::{sync::OnceLock, time::Duration};
 
 use object_store::{Error as OsError, path::Path as ObjPath};
 use prometheus::{HistogramVec, IntCounterVec, IntGaugeVec};
@@ -9,6 +9,11 @@ use signals::metrics::{register_histogram_vec, register_int_counter_vec, registe
 use tracing::field;
 
 use crate::infra::storage::layout::StorageLayout;
+
+/// A read faster than this is only counted: a query over local or cached files makes many of them,
+/// and a span for each cost more than the reads. Microseconds of reading become milliseconds when
+/// the node is busy and the read waits for a CPU, which is when the spans cost the most.
+const REPORTED_READ: Duration = Duration::from_millis(10);
 
 pub(super) fn operation_span(
     backend: &'static str,
@@ -20,8 +25,12 @@ pub(super) fn operation_span(
     let fingerprint = location
         .and_then(|path| signals::trace_normalization::optional_hmac_fingerprint(path.as_ref()));
 
+    let report_from = matches!(operation, "get" | "get_range" | "get_ranges" | "head")
+        .then_some(REPORTED_READ.as_micros() as u64);
+
     tracing::info_span!(
         "object_store.operation",
+        molesignal.trace.report_from_us = report_from,
         otel.kind = "client",
         molesignal.trace.category = "object_store",
         object_store.system = backend,

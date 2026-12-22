@@ -537,6 +537,17 @@ pub trait StreamRepository: Send + Sync {
         name: &str,
         stream_type: StreamType,
     ) -> Result<StreamDefinition>;
+    /// The stream with its settings: what a query needs to know of it before it reads anything.
+    async fn get_with_settings(
+        &self,
+        org_id: &Id,
+        name: &str,
+        stream_type: StreamType,
+    ) -> Result<(StreamDefinition, StreamSettings)> {
+        let definition = self.get(org_id, name, stream_type).await?;
+        let settings = self.get_settings(&definition.id).await?;
+        Ok((definition, settings))
+    }
     async fn get_by_id(&self, _id: &Id) -> Result<StreamDefinition> {
         Err(Error::internal(
             "stream repository does not support get_by_id",
