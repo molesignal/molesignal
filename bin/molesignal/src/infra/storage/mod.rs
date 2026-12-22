@@ -25,4 +25,5 @@ pub mod object_reader;
 pub mod org_scoped_store;
 pub mod parquet;
 pub mod reconciler;
+pub mod series_index;
 pub mod write_metrics;

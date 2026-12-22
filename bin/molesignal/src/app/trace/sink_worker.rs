@@ -11,26 +11,27 @@
 //! their queue is full or their retries run out, so neither can hold tenant data back.
 
 use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
-    },
+    sync::{Arc, atomic::Ordering},
     time::Duration,
 };
 
 use futures::{StreamExt, stream};
-use parking_lot::RwLock;
-use serde::Serialize;
 use signals::{
     tail_sampling::DecidedTrace,
     trace_metrics,
     trace_normalization::{TraceLimits, validate_sink_invariants},
 };
 use tokio::{
-    sync::mpsc,
+    sync::{OwnedSemaphorePermit, mpsc},
     task::JoinHandle,
     time::{Instant, sleep, timeout},
 };
+
+mod health;
+mod memory;
+
+pub use health::{TraceSinkHealth, TraceSinkHealthSnapshot};
+use memory::SinkMemory;
 
 use super::{
     SettlementSlot, TraceSink,
@@ -40,12 +41,21 @@ use super::{
 /// A decided trace on its way to a sink, with the candidate log places of its spans.
 type QueuedTrace = (DecidedTrace, Vec<SpanOrigin>);
 
+/// Traces written together, the log places of their spans, and the memory they hold until then.
+struct Batch {
+    traces: Vec<DecidedTrace>,
+    origins: Vec<SpanOrigin>,
+    _memory: OwnedSemaphorePermit,
+}
+
 /// The longest wait between two attempts at a batch a lossless sink keeps retrying.
 const MAX_LOSSLESS_BACKOFF: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Copy)]
 pub struct TraceSinkWorkerConfig {
     pub queue_capacity: usize,
+    /// The memory of the traces queued and being written, in bytes.
+    pub held_bytes: usize,
     pub batch_size: usize,
     pub batch_delay: Duration,
     pub export_timeout: Duration,
@@ -62,6 +72,7 @@ impl Default for TraceSinkWorkerConfig {
     fn default() -> Self {
         Self {
             queue_capacity: 8_192,
+            held_bytes: 256 * 1024 * 1024,
             batch_size: 256,
             batch_delay: Duration::from_secs(1),
             export_timeout: Duration::from_secs(5),
@@ -75,6 +86,7 @@ impl Default for TraceSinkWorkerConfig {
 impl TraceSinkWorkerConfig {
     pub fn validate(self) -> Result<Self, String> {
         if self.queue_capacity == 0
+            || self.held_bytes == 0
             || self.batch_size == 0
             || self.batch_delay.is_zero()
             || self.export_timeout.is_zero()
@@ -89,64 +101,6 @@ impl TraceSinkWorkerConfig {
     }
 }
 
-#[derive(Debug, Default)]
-pub struct TraceSinkHealth {
-    queue_depth: AtomicUsize,
-    queue_capacity: AtomicUsize,
-    queued_spans: AtomicUsize,
-    in_flight_spans: AtomicUsize,
-    exported_spans: AtomicU64,
-    failed_batches: AtomicU64,
-    dropped_spans: AtomicU64,
-    retries: AtomicU64,
-    degraded: AtomicBool,
-    last_error: RwLock<Option<String>>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TraceSinkHealthSnapshot {
-    pub queue_depth: usize,
-    pub queue_capacity: usize,
-    pub queued_spans: usize,
-    pub in_flight_spans: usize,
-    pub exported_spans: u64,
-    pub failed_batches: u64,
-    pub dropped_spans: u64,
-    pub retries: u64,
-    pub degraded: bool,
-    pub last_error: Option<String>,
-}
-
-impl TraceSinkHealth {
-    fn with_capacity(capacity: usize) -> Self {
-        Self {
-            queue_capacity: AtomicUsize::new(capacity),
-            ..Self::default()
-        }
-    }
-
-    pub fn snapshot(&self) -> TraceSinkHealthSnapshot {
-        TraceSinkHealthSnapshot {
-            queue_depth: self.queue_depth.load(Ordering::Relaxed),
-            queue_capacity: self.queue_capacity.load(Ordering::Relaxed),
-            queued_spans: self.queued_spans.load(Ordering::Relaxed),
-            in_flight_spans: self.in_flight_spans.load(Ordering::Relaxed),
-            exported_spans: self.exported_spans.load(Ordering::Relaxed),
-            failed_batches: self.failed_batches.load(Ordering::Relaxed),
-            dropped_spans: self.dropped_spans.load(Ordering::Relaxed),
-            retries: self.retries.load(Ordering::Relaxed),
-            degraded: self.degraded.load(Ordering::Relaxed),
-            last_error: self.last_error.read().clone(),
-        }
-    }
-
-    fn fail(&self, error: impl Into<String>) {
-        self.degraded.store(true, Ordering::Release);
-        *self.last_error.write() = Some(error.into());
-    }
-}
-
 /// Whether a sink may drop what it was handed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Delivery {
@@ -158,7 +112,8 @@ pub(super) enum Delivery {
 
 pub(super) struct SinkEndpoint {
     sink: Arc<dyn TraceSink>,
-    sender: mpsc::Sender<QueuedTrace>,
+    sender: mpsc::Sender<(QueuedTrace, OwnedSemaphorePermit)>,
+    memory: SinkMemory,
     health: Arc<TraceSinkHealth>,
     name: &'static str,
     capacity: usize,
@@ -200,6 +155,7 @@ pub(super) fn make_sink_worker(
         Some(SinkEndpoint {
             sink,
             sender,
+            memory: SinkMemory::new(config.held_bytes),
             health: health.clone(),
             name,
             capacity: config.queue_capacity,
@@ -284,10 +240,16 @@ async fn enqueue_sink(endpoint: Option<&SinkEndpoint>, queued: QueuedTrace) {
         endpoint.capacity,
     );
 
-    let sent = if waits {
-        endpoint.sender.send(queued).await.is_ok()
+    let memory = if waits {
+        endpoint.memory.hold(trace).await
     } else {
-        endpoint.sender.try_send(queued).is_ok()
+        endpoint.memory.try_hold(trace)
+    };
+
+    let sent = match memory {
+        Some(memory) if waits => endpoint.sender.send((queued, memory)).await.is_ok(),
+        Some(memory) => endpoint.sender.try_send((queued, memory)).is_ok(),
+        None => false,
     };
 
     if sent {
@@ -326,7 +288,7 @@ struct SinkWorker {
 impl SinkWorker {
     /// Takes batches off the queue and writes up to `concurrency` of them at once. With every
     /// writer busy the queue is not read, so it fills and pushes back on the pipeline.
-    async fn run(self, receiver: mpsc::Receiver<QueuedTrace>) {
+    async fn run(self, receiver: mpsc::Receiver<(QueuedTrace, OwnedSemaphorePermit)>) {
         let worker = &self;
 
         let batches = stream::unfold(receiver, |mut receiver| async move {
@@ -335,20 +297,21 @@ impl SinkWorker {
         });
 
         batches
-            .for_each_concurrent(
-                self.config.concurrency.max(1),
-                |(batch, origins)| async move {
-                    worker.write(batch).await;
+            .for_each_concurrent(self.config.concurrency.max(1), |batch| async move {
+                let Batch {
+                    traces,
+                    origins,
+                    _memory,
+                } = batch;
 
-                    // Written, or refused for good: either way nothing of the batch needs a replay. A
-                    // batch still unwritten at shutdown never gets here, and is replayed.
-                    if let Some(settlement) =
-                        worker.settlement.get().filter(|_| !origins.is_empty())
-                    {
-                        settlement.settle(&origins);
-                    }
-                },
-            )
+                worker.write(traces).await;
+
+                // Written, or refused for good: either way nothing of the batch needs a replay. A
+                // batch still unwritten at shutdown never gets here, and is replayed.
+                if let Some(settlement) = worker.settlement.get().filter(|_| !origins.is_empty()) {
+                    settlement.settle(&origins);
+                }
+            })
             .await;
     }
 
@@ -356,9 +319,9 @@ impl SinkWorker {
     /// to `batch_size`. None once the queue is closed and empty.
     async fn next_batch(
         &self,
-        receiver: &mut mpsc::Receiver<QueuedTrace>,
-    ) -> Option<(Vec<DecidedTrace>, Vec<SpanOrigin>)> {
-        let (first, mut origins) = receiver.recv().await?;
+        receiver: &mut mpsc::Receiver<(QueuedTrace, OwnedSemaphorePermit)>,
+    ) -> Option<Batch> {
+        let ((first, mut origins), mut memory) = receiver.recv().await?;
         self.dequeued(&first);
         let mut batch = vec![first];
         let deadline = sleep(self.config.batch_delay);
@@ -368,7 +331,8 @@ impl SinkWorker {
             tokio::select! {
                 _ = &mut deadline => break,
                 next = receiver.recv() => match next {
-                    Some((trace, more)) => {
+                    Some(((trace, more), held)) => {
+                        memory.merge(held);
                         self.dequeued(&trace);
                         batch.push(trace);
                         origins.extend(more);
@@ -378,7 +342,11 @@ impl SinkWorker {
             }
         }
 
-        Some((batch, origins))
+        Some(Batch {
+            traces: batch,
+            origins,
+            _memory: memory,
+        })
     }
 
     fn dequeued(&self, trace: &DecidedTrace) {
@@ -687,6 +655,53 @@ mod tests {
         let health = health.expect("health").snapshot();
         assert_eq!(health.in_flight_spans, 0);
         assert_eq!(health.queued_spans, 0);
+    }
+
+    /// Traces held for a slow sink stay within the memory it may hold: producers wait for the
+    /// writes, and everything is written all the same.
+    #[tokio::test]
+    async fn producers_wait_when_the_traces_held_fill_the_memory() {
+        let sink = Arc::new(SlowSink {
+            delay: Duration::from_millis(5),
+            ..SlowSink::default()
+        });
+
+        let size: usize = trace(0)
+            .spans
+            .iter()
+            .map(signals::tail_sampling::span_bytes)
+            .sum();
+
+        let config = TraceSinkWorkerConfig {
+            queue_capacity: 1_000,
+            held_bytes: 4 * (size + 1_024),
+            batch_size: 2,
+            batch_delay: Duration::from_millis(1),
+            concurrency: 2,
+            ..TraceSinkWorkerConfig::default()
+        };
+
+        let (endpoint, health, join) = make_sink_worker(
+            Some(sink.clone() as Arc<dyn TraceSink>),
+            config,
+            TraceLimits::default(),
+            Delivery::Lossless,
+            SettlementSlot::default(),
+        );
+
+        let endpoint = endpoint.expect("endpoint");
+        let health = health.expect("health");
+
+        for index in 0..32 {
+            enqueue_sink(Some(&endpoint), (trace(index), Vec::new())).await;
+            assert!(health.snapshot().queue_depth <= 5);
+        }
+
+        drop(endpoint);
+        join.expect("worker").await.unwrap();
+
+        assert_eq!(sink.written.lock().len(), 32);
+        assert_eq!(health.snapshot().dropped_spans, 0);
     }
 
     /// A write that outlasts the export timeout but still lands is waited for, not retried.

@@ -45,6 +45,7 @@ impl DatasetBuffer {
 pub struct BufferPool {
     buffers: DashMap<BufferKey, Arc<DatasetBuffer>>,
     memory: Arc<MemoryBudget>,
+    generation_limit: usize,
 }
 
 impl Default for BufferPool {
@@ -63,7 +64,15 @@ impl BufferPool {
         Self {
             buffers: DashMap::new(),
             memory: MemoryBudget::new(max_bytes),
+            generation_limit: usize::MAX,
         }
+    }
+
+    /// Bytes at which each dataset's active generation is sealed, see
+    /// [`RecordBuilder::with_generation_limit`].
+    pub fn with_generation_limit_bytes(mut self, bytes: usize) -> Self {
+        self.generation_limit = bytes;
+        self
     }
 
     pub fn try_reserve(&self, stream_type: StreamType, bytes: usize) -> Result<MemoryReservation> {
@@ -116,7 +125,10 @@ impl BufferPool {
                         logical_stream_id: stream.id.clone(),
                         stream_name: stream.name.clone(),
                         stream_type: stream.stream_type,
-                        records: Mutex::new(RecordBuilder::new(&physical_stream)),
+                        records: Mutex::new(
+                            RecordBuilder::new(&physical_stream)
+                                .with_generation_limit(self.generation_limit),
+                        ),
                     }))
                     .clone())
             }

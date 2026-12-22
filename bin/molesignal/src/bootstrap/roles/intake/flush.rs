@@ -220,6 +220,11 @@ impl IntakeWorker {
             .map_err(|error| Error::internal(format!("buffer retirement: {error}")))?;
 
         self.buffer.release_memory(accounted_size_bytes);
+
+        // The dataset filled another generation meanwhile: the next round takes it at once. A
+        // write would wake the flush loop too, but with the buffer memory full there are none.
+        self.notify_when_rotation_due(key).await;
+
         self.adaptive_rotation
             .observe(key, dataset_type, estimated_raw_bytes, encoded_size_bytes);
 
@@ -261,6 +266,8 @@ impl IntakeWorker {
 
         let layout = self.layout(stream_definition).await;
 
+        let encoding = self.flush_memory.hold(&generation.batch).await;
+
         let segments = self
             .parquet_writer
             .flush_catalog_clustered(
@@ -273,6 +280,8 @@ impl IntakeWorker {
             )
             .await
             .map_err(PublishError::Write)?;
+
+        drop(encoding);
 
         let encoded_size_bytes = segments
             .iter()
@@ -302,7 +311,7 @@ impl IntakeWorker {
                 self.settings.flush_parallelism.max(1) as usize,
                 |key| async move {
                     let result = if force {
-                        self.flush_one(&key).await
+                        self.flush_waiting(&key).await
                     } else {
                         self.flush_one_if_due(&key).await
                     };
@@ -313,6 +322,22 @@ impl IntakeWorker {
                 },
             )
             .await;
+    }
+
+    /// Flushes every generation `key` holds now, for a node about to stop.
+    async fn flush_waiting(&self, key: &BufferKey) -> Result<()> {
+        let Some(buffer) = self.buffer.get(key) else {
+            return Ok(());
+        };
+
+        // At least one: a flush under way elsewhere may fail and leave its generation behind.
+        let waiting = buffer.records().lock().await.waiting_generations().max(1);
+
+        for _ in 0..waiting {
+            self.flush_one(key).await?;
+        }
+
+        Ok(())
     }
 
     async fn fail_generation(&self, buffer: &DatasetBuffer, flush_id: &FlushId) -> Result<()> {

@@ -2,8 +2,9 @@
 // Copyright (c) 2026 MoleSignal Authors
 
 //! A segment's small index objects, derived from its primary file: the file-level filters of its
-//! `bloom` and `ngram` fields (see [`crate::infra::storage::filters`]) and its minute counts (see
-//! [`crate::infra::storage::minute_counts`]). They only spare queries work, so a segment whose
+//! `bloom` and `ngram` fields (see [`crate::infra::storage::filters`]), its minute counts (see
+//! [`crate::infra::storage::minute_counts`]) and a metric segment's series (see
+//! [`crate::infra::storage::series_index`]). They only spare queries work, so a segment whose
 //! object cannot be built or uploaded is published without it and read as before.
 
 use bytes::Bytes;
@@ -21,6 +22,7 @@ use crate::infra::storage::{
     filters::SegmentFilters,
     layout::StorageLayout,
     minute_counts::{FORMAT_VERSION as MINUTE_COUNTS_FORMAT, MinuteCounts},
+    series_index::{FORMAT_VERSION as SERIES_INDEX_FORMAT, SeriesIndex},
 };
 
 /// Format of the filter objects written now.
@@ -67,6 +69,24 @@ impl SegmentObjects<'_> {
             }
             Err(error) => {
                 tracing::warn!(segment_id = %self.segment_id, %error, "minute counts not encoded");
+                None
+            }
+        }
+    }
+
+    /// Uploads the segment's series index and returns its artifact.
+    pub(super) async fn publish_series_index(&self, index: SeriesIndex) -> Option<Artifact> {
+        match index.encode() {
+            Ok(bytes) => {
+                self.publish(
+                    type_id::builtin::ARTIFACT_SERIES_INDEX,
+                    SERIES_INDEX_FORMAT,
+                    bytes,
+                )
+                .await
+            }
+            Err(error) => {
+                tracing::warn!(segment_id = %self.segment_id, %error, "series index not encoded");
                 None
             }
         }

@@ -219,6 +219,58 @@ fn files_folded_on_their_own_and_joined_give_what_the_held_samples_give() {
     }
 }
 
+/// Runs of samples of one meaning, as a file with a series index gives them, cut anywhere as
+/// batches cut them, fold as the same samples one by one.
+#[test]
+fn runs_fold_as_their_samples_do() {
+    for seed in 0..400 {
+        let samples = samples(seed, 1 + (seed as usize % 150));
+        let last_ts = samples.last().unwrap().0.0;
+        let mut lcg = Lcg(seed ^ 0xcafe);
+
+        for overlap in [false, true] {
+            let mut files = files(&samples, seed ^ 0x5eed, overlap);
+
+            for file in &mut files {
+                file.sort_by_key(|point| std::cmp::Reverse(point.0.0));
+            }
+
+            let mut runs = RateFold::default();
+
+            for (index, file) in files.iter().enumerate() {
+                let bound = files.get(index + 1).map_or(i64::MAX, |next| first(next));
+                let mut rest = file.as_slice();
+
+                while let Some((_, metadata)) = rest.first() {
+                    let same = rest.iter().take_while(|point| point.1 == *metadata).count();
+                    let run = 1 + lcg.below(same as u64) as usize;
+                    let (now, later) = rest.split_at(run);
+                    let (times, values): (Vec<i64>, Vec<f64>) =
+                        now.iter().map(|point| point.0).unzip();
+
+                    runs.push_run(&times, &values, *metadata, bound);
+                    rest = later;
+                }
+
+                runs.seal(bound).expect("runs newest first fold");
+            }
+
+            for func in FUNCS {
+                for range_secs in [30, 600, 86_400] {
+                    let window =
+                        RangeWindow::new(last_ts + 3_000_000, Duration::from_secs(range_secs));
+
+                    assert_same(
+                        runs.value(func, window),
+                        held(&files.concat(), func, window),
+                        &format!("seed {seed} overlap {overlap} {func} {range_secs}s"),
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// A file joined after one it overlaps is not folded: the scan reads the window whole instead.
 #[test]
 fn a_file_joined_before_what_was_folded_is_not_folded() {
@@ -390,7 +442,7 @@ fn a_selector_folds_rows_as_series_builder_reads_them() {
         assert_eq!(folds.seal(bound), Some(0));
     }
 
-    let folds = folds.finish();
+    let folds = folds.finish(None);
     let series = batches_to_series(&files, &matchers, &filter, 0, 45_000_000, usize::MAX).unwrap();
     let window = RangeWindow::new(45_000_000, Duration::from_secs(45));
 

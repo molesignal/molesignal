@@ -45,6 +45,7 @@ use parquet::{
 mod failure;
 mod metadata;
 mod pages;
+mod rows;
 
 use datafusion::execution::cache::cache_manager::FileMetadataCache;
 use failure::read_error;

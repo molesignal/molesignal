@@ -276,6 +276,8 @@ pub mod builtin {
     pub const ARTIFACT_BLOOM: &str = "builtin.bloom";
     /// A segment's rows in each minute, by the values of its clustering fields.
     pub const ARTIFACT_MINUTE_COUNTS: &str = "builtin.minute_counts";
+    /// The series of a metrics segment and the rows of each.
+    pub const ARTIFACT_SERIES_INDEX: &str = "builtin.series_index";
     pub const ARTIFACT_PARTITION_MANIFEST: &str = "builtin.partition_manifest";
 
     // Index types
@@ -348,6 +350,7 @@ mod tests {
             builtin::ARTIFACT_TANTIVY,
             builtin::ARTIFACT_BLOOM,
             builtin::ARTIFACT_MINUTE_COUNTS,
+            builtin::ARTIFACT_SERIES_INDEX,
             builtin::ARTIFACT_PARTITION_MANIFEST,
             builtin::INDEX_TANTIVY,
             builtin::WAL_CODEC_ROW_BATCH,

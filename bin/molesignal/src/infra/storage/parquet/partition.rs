@@ -1,22 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! 把一次 buffer snapshot 按事件所属 UTC 小时拆成独立 RecordBatch。
+//! 一个物理文件装哪些行（[`rows_by_partition`]、[`rows_by_shard`]），以及这些行的顺序。
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
 
 use arrow::{
-    array::{Array, RecordBatch, StringArray, TimestampMicrosecondArray, UInt32Array},
+    array::RecordBatch,
     compute::{SortColumn, SortOptions, lexsort_to_indices, take},
-    datatypes::{DataType, TimeUnit},
+    datatypes::DataType,
 };
 use datafusion::physical_expr::{LexOrdering, PhysicalSortExpr, expressions::col as physical_col};
 use domain::{
     intake::EVENT_ID_FIELD,
     metrics::{METRIC_NAME_FIELD, is_metric_label_name},
     rum::event::Versioned,
-    storage::{DatasetTypeId, PartitionPolicy, type_id::builtin},
-    stream::FieldPartitions,
+    storage::{DatasetTypeId, type_id::builtin},
 };
 use kernel::{Error, Result};
 use signals::trace::summary::TRACE_SUMMARY_START_NS_FIELD;
@@ -24,128 +23,9 @@ use signals::trace::summary::TRACE_SUMMARY_START_NS_FIELD;
 use crate::infra::storage::arrow_schema::TS_COL;
 
 mod series;
+mod split;
 
-pub fn split_by_utc_hour(batch: &RecordBatch) -> Result<Vec<RecordBatch>> {
-    split_by_partition(batch, &PartitionPolicy::default())
-}
-
-/// Split a buffer generation according to the dataset's persisted partition policy.
-pub fn split_by_partition(
-    batch: &RecordBatch,
-    partition_policy: &PartitionPolicy,
-) -> Result<Vec<RecordBatch>> {
-    if batch.num_rows() == 0 {
-        return Ok(Vec::new());
-    }
-
-    let timestamp_index = batch
-        .schema()
-        .index_of(TS_COL)
-        .map_err(|_| Error::internal(format!("batch missing column {TS_COL}")))?;
-
-    let timestamp_column = batch.column(timestamp_index);
-
-    let DataType::Timestamp(TimeUnit::Microsecond, _) = timestamp_column.data_type() else {
-        return Err(Error::internal(format!(
-            "{TS_COL} must be Timestamp(Microsecond), got {:?}",
-            timestamp_column.data_type()
-        )));
-    };
-
-    let timestamps = timestamp_column
-        .as_any()
-        .downcast_ref::<TimestampMicrosecondArray>()
-        .ok_or_else(|| Error::internal(format!("downcast {TS_COL}")))?;
-
-    let mut rows_by_partition: BTreeMap<i64, Vec<u32>> = BTreeMap::new();
-
-    for row in 0..batch.num_rows() {
-        if timestamps.is_null(row) {
-            return Err(Error::invalid(format!(
-                "{TS_COL} contains null at row {row}"
-            )));
-        }
-
-        let row_index = u32::try_from(row)
-            .map_err(|_| Error::invalid("record batch exceeds u32 row index capacity"))?;
-        let partition = partition_policy.bucket_start_micros(timestamps.value(row));
-
-        rows_by_partition
-            .entry(partition)
-            .or_default()
-            .push(row_index);
-    }
-
-    rows_by_partition
-        .into_values()
-        .map(|indices| take_rows(batch, indices))
-        .collect()
-}
-
-/// 再按分片字段把一个时间分区的行分进各自的分片，分片号从小到大。批里没有的分片字段，值都是
-/// 空的。分片字段不是文本列时分不了，为 `None`：这批数据不分片写入。
-pub fn split_by_shard(
-    batch: &RecordBatch,
-    partitions: &FieldPartitions,
-) -> Result<Option<Vec<(u16, RecordBatch)>>> {
-    let schema = batch.schema();
-    let mut columns = Vec::with_capacity(partitions.fields().len());
-
-    for partition in partitions.fields() {
-        let column = match schema.index_of(&partition.field) {
-            Ok(index) => match batch.column(index).as_any().downcast_ref::<StringArray>() {
-                Some(values) => Some(values),
-                None => return Ok(None),
-            },
-            Err(_) => None,
-        };
-
-        columns.push(column);
-    }
-
-    let mut rows_by_shard: BTreeMap<u16, Vec<u32>> = BTreeMap::new();
-
-    for row in 0..batch.num_rows() {
-        let row_index = u32::try_from(row)
-            .map_err(|_| Error::invalid("record batch exceeds u32 row index capacity"))?;
-
-        let shard = partitions.shard_of(columns.iter().map(|column| {
-            column
-                .filter(|values| !values.is_null(row))
-                .map(|values| values.value(row))
-        }));
-
-        rows_by_shard.entry(shard).or_default().push(row_index);
-    }
-
-    if rows_by_shard.len() == 1 {
-        let shard = *rows_by_shard.keys().next().expect("one shard");
-        return Ok(Some(vec![(shard, batch.clone())]));
-    }
-
-    rows_by_shard
-        .into_iter()
-        .map(|(shard, indices)| Ok((shard, take_rows(batch, indices)?)))
-        .collect::<Result<Vec<_>>>()
-        .map(Some)
-}
-
-/// `batch` 里 `indices` 这些行，按给出的顺序。
-fn take_rows(batch: &RecordBatch, indices: Vec<u32>) -> Result<RecordBatch> {
-    let indices = UInt32Array::from(indices);
-
-    let columns = batch
-        .columns()
-        .iter()
-        .map(|column| {
-            take(column.as_ref(), &indices, None)
-                .map_err(|error| Error::internal(format!("partition take: {error}")))
-        })
-        .collect::<Result<Vec<_>>>()?;
-
-    RecordBatch::try_new(batch.schema(), columns)
-        .map_err(|error| Error::internal(format!("partition batch: {error}")))
-}
+pub(crate) use split::{rows_by_partition, rows_by_shard, take_rows};
 
 /// 物理文件内固定使用“时间倒序 + 唯一键倒序”；指标样本先按 `metric_name`、再按各 label 倒序，
 /// 同一 series 的行连在一起，查一个指标或一组 label 只读它们的那几页。
@@ -266,7 +146,7 @@ pub(crate) fn storage_sort_column_names<'a>(
     names
 }
 
-fn is_metric_dataset(dataset_type: &DatasetTypeId) -> bool {
+pub(crate) fn is_metric_dataset(dataset_type: &DatasetTypeId) -> bool {
     matches!(
         dataset_type.as_str(),
         builtin::DATASET_METRIC_SAMPLES | builtin::DATASET_METRIC_ROLLUP
@@ -274,7 +154,7 @@ fn is_metric_dataset(dataset_type: &DatasetTypeId) -> bool {
 }
 
 /// The columns that tell a metric's series apart, in storage order: its name, then its labels.
-fn metric_series_columns(schema: &arrow::datatypes::Schema) -> Vec<&str> {
+pub(crate) fn metric_series_columns(schema: &arrow::datatypes::Schema) -> Vec<&str> {
     let mut names = vec![METRIC_NAME_FIELD];
     names.extend(metric_label_columns(schema));
     names
@@ -307,10 +187,13 @@ mod tests {
     use std::sync::Arc;
 
     use arrow::{
-        array::{AsArray, Int64Array, StringArray},
-        datatypes::{Field, Schema},
+        array::{Array, AsArray, Int64Array, StringArray, TimestampMicrosecondArray},
+        datatypes::{Field, Schema, TimeUnit},
     };
-    use domain::stream::{FieldPartition, PartitionScheme};
+    use domain::{
+        storage::PartitionPolicy,
+        stream::{FieldPartition, FieldPartitions, PartitionScheme},
+    };
 
     use super::*;
 
@@ -335,7 +218,12 @@ mod tests {
         )
         .unwrap();
 
-        let split = split_by_utc_hour(&batch).unwrap();
+        let split: Vec<RecordBatch> = rows_by_partition(&batch, &PartitionPolicy::default())
+            .unwrap()
+            .iter()
+            .map(|rows| take_rows(&batch, rows).unwrap())
+            .collect();
+
         assert_eq!(split.len(), 2);
         assert_eq!(
             split[0]
@@ -634,7 +522,12 @@ mod tests {
             },
         ]);
 
-        let shards = split_by_shard(&batch, &partitions).unwrap().unwrap();
+        let shards: Vec<(u16, RecordBatch)> =
+            rows_by_shard(&batch, &[0, 1, 2, 3, 4, 5], &partitions)
+                .unwrap()
+                .into_iter()
+                .map(|(shard, rows)| (shard, take_rows(&batch, &rows).unwrap()))
+                .collect();
 
         assert_eq!(
             shards
@@ -676,9 +569,10 @@ mod tests {
         )
         .unwrap();
 
-        let shards = split_by_shard(&other, &partition).unwrap().unwrap();
-        assert_eq!(shards.len(), 1);
-        assert_eq!(shards[0].0, 0);
+        assert_eq!(
+            rows_by_shard(&other, &[0], &partition),
+            Some(vec![(0, vec![0])])
+        );
 
         let numbers = RecordBatch::try_new(
             Arc::new(Schema::new(vec![Field::new(
@@ -690,6 +584,6 @@ mod tests {
         )
         .unwrap();
 
-        assert!(split_by_shard(&numbers, &partition).unwrap().is_none());
+        assert!(rows_by_shard(&numbers, &[0], &partition).is_none());
     }
 }
