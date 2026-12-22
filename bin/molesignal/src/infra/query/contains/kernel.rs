@@ -21,7 +21,7 @@ use arrow::array::{
 use memchr::memmem::Finder;
 
 /// The needles of one search.
-pub(super) struct Search {
+pub(crate) struct Search {
     finder: Option<Finder<'static>>,
     automaton: Option<AhoCorasick>,
     fold: bool,
@@ -29,7 +29,7 @@ pub(super) struct Search {
 
 impl Search {
     /// A search for any of `needles`, which must not be empty; `fold` ignores ASCII case.
-    pub(super) fn new(needles: &[String], fold: bool) -> Result<Self, String> {
+    pub(crate) fn new(needles: &[String], fold: bool) -> Result<Self, String> {
         let needles: Vec<String> = needles
             .iter()
             .map(|needle| {
@@ -62,7 +62,7 @@ impl Search {
     }
 
     /// The first needle in `haystack`: where it starts and how long it is.
-    fn find(&self, haystack: &[u8]) -> Option<(usize, usize)> {
+    pub(crate) fn find(&self, haystack: &[u8]) -> Option<(usize, usize)> {
         if let Some(finder) = &self.finder {
             return finder
                 .find(haystack)
@@ -76,11 +76,12 @@ impl Search {
     }
 
     /// Whether `text` holds a needle.
-    pub(super) fn holds(&self, text: &str, scratch: &mut Vec<u8>) -> bool {
-        self.find(self.folded(text.as_bytes(), scratch)).is_some()
+    pub(crate) fn holds(&self, text: &[u8], scratch: &mut Vec<u8>) -> bool {
+        self.find(self.folded(text, scratch)).is_some()
     }
 
-    fn folded<'a>(&self, bytes: &'a [u8], scratch: &'a mut Vec<u8>) -> &'a [u8] {
+    /// `bytes` as [`Self::find`] takes them, in `scratch` where they had to be folded.
+    pub(crate) fn folded<'a>(&self, bytes: &'a [u8], scratch: &'a mut Vec<u8>) -> &'a [u8] {
         if !self.fold {
             return bytes;
         }

@@ -96,7 +96,7 @@ describe('stream settings draft', () => {
       payloadForDraft({ ...draft, clusteringFields: ['service', ''] }).settings?.clustering,
     ).toEqual({ fields: ['service'], interval: 300_000_000 });
     expect(toDraft(metrics()).clusteringFields).toEqual([]);
-    expect(toDraft(metrics()).clusteringInterval).toBe(60_000_000);
+    expect(toDraft(metrics()).clusteringInterval).toBe(600_000_000);
   });
 
   it('gives a new partition field as many hash shards as the cap leaves, at most 8', () => {

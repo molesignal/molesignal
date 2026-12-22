@@ -120,6 +120,7 @@ mod tests {
             "SELECT SUM(took) FROM spans WHERE took > 5",
             "SELECT SUM(took) FROM spans WHERE a = 'x' OR b = 'y'",
             "SELECT SUM(took) FROM spans WHERE a ILIKE '%x%'",
+            "SELECT SUM(took) FROM spans WHERE a LIKE '%x%'",
             "SELECT SUM(took) FILTER (WHERE a = 'x') FROM spans",
             "SELECT AVG(took) FROM spans",
             "SELECT SUM(took) FROM other",

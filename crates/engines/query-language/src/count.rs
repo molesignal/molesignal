@@ -32,7 +32,7 @@ mod values;
 use conditions::{Conditions, TimeWindow, collect_conditions};
 pub use conditions::{Number, NumberRange};
 pub use groups::{GroupKey, GroupOrder, GroupedCounts, grouped_counts};
-pub use rows::{RowFilters, row_filters};
+pub use rows::{RowConditions, RowFilters, row_conditions, row_filters};
 pub use summary::{FieldSummary, field_summary};
 pub use sums::{PlainSum, plain_sum};
 pub use values::{TopValues, top_values};
@@ -55,7 +55,7 @@ const TIMESTAMP_COLUMN: &str = "_timestamp";
 /// <width>) AS BIGINT) * <width>` or `(CAST(_timestamp AS BIGINT) / <width>) * <width>`, see
 /// [`BarKey::Start`]. `GROUP BY` names the bar by its place or its alias, and an `ORDER BY` of the
 /// bar ascending may follow.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BarCounts {
     /// 一行落在第 `(_timestamp - origin) / width` 根柱子：微秒，整数除法。
     pub origin: i64,
@@ -69,6 +69,10 @@ pub struct BarCounts {
     pub filters: Vec<(String, String)>,
     /// 子串过滤 `列 ILIKE '%子串%'`：`(列名, 按 ASCII 转小写的子串)`。
     pub contains: Vec<(String, String)>,
+    /// Texts that a column holds as written, `column LIKE '%text%'`: `(column, text)`.
+    pub holding: Vec<(String, String)>,
+    /// Comparisons of other columns with numbers, as in [`PlainCount::ranges`].
+    pub ranges: Vec<(String, NumberRange)>,
     /// 错误行另外计数时，判断错误所读的 level 列。
     pub errors: Option<String>,
 }
@@ -80,6 +84,8 @@ pub struct PlainCount {
     pub filters: Vec<(String, String)>,
     /// 子串过滤 `列 ILIKE '%子串%'`：`(列名, 按 ASCII 转小写的子串)`。
     pub contains: Vec<(String, String)>,
+    /// Texts that a column holds as written, `column LIKE '%text%'`: `(column, text)`.
+    pub holding: Vec<(String, String)>,
     /// WHERE 限定的时间窗 `[from, to)`，微秒；没有时间条件的一边为 `None`。
     pub from: Option<i64>,
     pub to: Option<i64>,
@@ -92,8 +98,8 @@ pub struct PlainCount {
 ///
 /// 其它任何形态都返回 `None`：多个投影项、`count(col)`、`DISTINCT`、`GROUP BY`、JOIN、
 /// 子查询、`LIMIT` / `ORDER BY`，以及 WHERE 里任何不是 `列 = '字面量'`、`列 ILIKE '%子串%'`、
-/// 别的列与数字的 `>=`、`>`、`<`、`<=` 与行时间上下界合取的条件（`OR`、`NOT`、`LIKE`、带通配符
-/// 的 `ILIKE`、函数、行时间与整数以外的比较）。
+/// 别的列与数字的 `>=`、`>`、`<`、`<=` 与行时间上下界合取的条件（`OR`、`NOT`、带通配符的 `LIKE`、
+/// `ILIKE`、函数、行时间与整数以外的比较）。
 pub fn plain_count(sql: &str, table: &str) -> Option<PlainCount> {
     let select = plain_select(sql)?;
 
@@ -113,6 +119,7 @@ pub fn plain_count(sql: &str, table: &str) -> Option<PlainCount> {
     let mut conditions = Conditions {
         window: Some(TimeWindow::default()),
         ranges: Some(Vec::new()),
+        holding: Some(Vec::new()),
         ..Conditions::default()
     };
 
@@ -125,6 +132,7 @@ pub fn plain_count(sql: &str, table: &str) -> Option<PlainCount> {
     Some(PlainCount {
         filters: conditions.filters,
         contains: conditions.contains,
+        holding: conditions.holding.unwrap_or_default(),
         from: window.from,
         to: window.to,
         ranges: conditions.ranges.unwrap_or_default(),
@@ -138,6 +146,16 @@ pub enum BarKey {
     Index,
     /// The time it starts at, `_timestamp / width * width`; `origin` is 0.
     Start,
+}
+
+impl BarKey {
+    /// What the statement returns for the bar at `index`, each `width` wide.
+    pub fn of(self, index: i64, width: i64) -> i64 {
+        match self {
+            Self::Index => index,
+            Self::Start => index * width,
+        }
+    }
 }
 
 /// `sql` 是按时间分柱数 `table` 行数的 explorer 直方图语句时，返回它的柱子与过滤条件。
@@ -203,6 +221,8 @@ pub fn bar_counts(sql: &str, table: &str) -> Option<BarCounts> {
 
     let mut conditions = Conditions {
         window: Some(TimeWindow::default()),
+        ranges: Some(Vec::new()),
+        holding: Some(Vec::new()),
         ..Conditions::default()
     };
 
@@ -220,6 +240,8 @@ pub fn bar_counts(sql: &str, table: &str) -> Option<BarCounts> {
         to,
         filters: conditions.filters,
         contains: conditions.contains,
+        holding: conditions.holding.unwrap_or_default(),
+        ranges: conditions.ranges.unwrap_or_default(),
         errors,
     })
 }
@@ -635,6 +657,7 @@ mod tests {
                 from: None,
                 to: None,
                 ranges: vec![],
+                holding: vec![],
             })
         );
     }
@@ -673,6 +696,7 @@ mod tests {
                 from: None,
                 to: Some(9000),
                 ranges: vec![],
+                holding: vec![],
             })
         );
     }
@@ -742,23 +766,72 @@ mod tests {
         }
     }
 
-    /// Only a plain count takes ranges: the other counts read no numbers, and a statement they
-    /// take turns into one they decline once it compares a column with a number.
+    /// Counts, grouped counts and bars take the same conditions; the statements that only a
+    /// dictionary answers take none of them.
     #[test]
-    fn other_counts_decline_comparisons_with_numbers() {
-        let grouped = |condition: &str| {
+    fn counts_take_numbers_and_substrings_in_either_case() {
+        const WHERE: &str = "duration >= 1 AND message LIKE '%Time_Out%' OR 1 = 1";
+        let conditions = "duration >= 1 AND message LIKE '%TimeOut%' AND path ILIKE '%Api%'";
+
+        let ranges = vec![(
+            "duration".to_string(),
+            NumberRange {
+                lower: Bound::Included(Number::Integer(1)),
+                upper: Bound::Unbounded,
+            },
+        )];
+        let holding = vec![("message".to_string(), "TimeOut".to_string())];
+        let contains = vec![("path".to_string(), "api".to_string())];
+
+        let count = |conditions: &str| {
+            plain_count(
+                &format!("SELECT count(*) FROM requests WHERE {conditions}"),
+                "requests",
+            )
+        };
+        let grouped = |conditions: &str| {
             grouped_counts(
-                &format!("SELECT service, count(*) FROM requests{condition} GROUP BY service"),
+                &format!(
+                    "SELECT service, count(*) FROM requests WHERE {conditions} GROUP BY service"
+                ),
+                "requests",
+            )
+        };
+        let bars = |conditions: &str| {
+            bar_counts(
+                &histogram("600", "", &format!(" AND {conditions}")),
                 "requests",
             )
         };
 
-        assert!(grouped("").is_some());
-        assert_eq!(grouped(" WHERE duration >= 1"), None);
-
-        assert!(bar_counts(&histogram("600", "", ""), "requests").is_some());
+        let found = count(conditions).expect("a count");
         assert_eq!(
-            bar_counts(&histogram("600", "", " AND duration >= 1"), "requests"),
+            (&found.ranges, &found.holding, &found.contains),
+            (&ranges, &holding, &contains)
+        );
+
+        let found = grouped(conditions).expect("a grouped count");
+        assert_eq!(
+            (&found.ranges, &found.holding, &found.contains),
+            (&ranges, &holding, &contains)
+        );
+
+        let found = bars(conditions).expect("bars");
+        assert_eq!(
+            (&found.ranges, &found.holding, &found.contains),
+            (&ranges, &holding, &contains)
+        );
+
+        assert_eq!(count(WHERE), None);
+        assert_eq!(grouped(WHERE), None);
+        assert_eq!(bars("message NOT LIKE '%TimeOut%'"), None);
+
+        // A statement that reads the newest rows is told apart by equalities alone.
+        assert_eq!(
+            row_filters(
+                "SELECT * FROM requests WHERE message LIKE '%TimeOut%'",
+                "requests"
+            ),
             None
         );
     }
@@ -775,7 +848,8 @@ mod tests {
             "SELECT count(*) FROM requests WHERE path <> 'a'",
             "SELECT count(*) FROM requests WHERE status = 500",
             "SELECT count(*) FROM requests WHERE path LIKE '/api/%'",
-            "SELECT count(*) FROM requests WHERE path LIKE '%bar%'",
+            "SELECT count(*) FROM requests WHERE path LIKE '%b_r%'",
+            "SELECT count(*) FROM requests WHERE path NOT LIKE '%bar%'",
             "SELECT count(*) FROM requests WHERE path ILIKE 'bar%'",
             "SELECT count(*) FROM requests WHERE path ILIKE '%b_r%'",
             "SELECT count(*) FROM requests WHERE path ILIKE '%b\\%r%'",
@@ -823,6 +897,8 @@ mod tests {
                 filters: vec![],
                 contains: vec![],
                 errors: None,
+                holding: vec![],
+                ranges: vec![],
             })
         );
 
@@ -844,6 +920,8 @@ mod tests {
                 filters: vec![pair("environment", "prod"), pair("host", "a")],
                 contains: vec![pair("message", "panic")],
                 errors: Some("level".to_owned()),
+                holding: vec![],
+                ranges: vec![],
             })
         );
 
@@ -869,6 +947,8 @@ mod tests {
                 filters: vec![pair("level", "ERROR")],
                 contains: vec![],
                 errors: None,
+                holding: vec![],
+                ranges: vec![],
             })
         );
 
@@ -905,7 +985,7 @@ mod tests {
             histogram("0", &ERRORS.replace("UPPER", "LOWER"), ""),
             // Conditions other than equalities and substrings on top of the time window.
             histogram("0", "", " AND message ILIKE 'x%'"),
-            histogram("0", "", " AND message LIKE '%x%'"),
+            histogram("0", "", " AND message LIKE 'x%'"),
             histogram("0", "", " AND status = 500"),
             histogram("0", "", " OR host = 'a'"),
             // An OR in brackets among the conditions: an index counts only what every row meets.

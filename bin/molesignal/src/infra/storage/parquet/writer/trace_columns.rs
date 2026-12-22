@@ -1,25 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! How the columns of a trace file are encoded.
+//! How some columns of a trace file are encoded, besides what every file but those of metrics has
+//! (see [`writer_properties`](super::writer_properties): differences for times and other integers,
+//! and small dictionaries).
 //!
-//! Parquet starts every column with a dictionary and gives it up once it is full, at 1 MB by
-//! default. A trace file is full of values no two spans share: times, durations, IDs. Each such
-//! column keeps a full dictionary in every row group that few of its rows use, and a reader has to
-//! decompress it before it can decode any row. Opening one trace reads every column for a handful
-//! of rows, and a query over five minutes reads the time column of a few pages: both spent most of
-//! their time on dictionaries.
-//!
-//! So the columns known to hold such values have no dictionary, and the others give theirs up much
-//! earlier. Times and durations are stored as the differences between one row and the next in as
-//! few bits as they need, which are smaller than the compressed values and decode several times
-//! faster.
+//! A trace file is full of values no two spans share: times, durations, IDs. A dictionary of them
+//! is given up once it is full, but stays in every row group, few of whose rows use it, and a
+//! reader has to decompress it before it can decode any row. Opening one trace reads every column
+//! for a handful of rows and would spend most of its time on dictionaries, so these columns have
+//! none. Times and durations are not compressed either: their packed differences are smaller than
+//! the compressed values and decode several times faster.
 
 use arrow::datatypes::{DataType, Schema as ArrowSchema};
 use parquet::{
-    basic::{Compression, Encoding},
-    file::properties::WriterPropertiesBuilder,
-    schema::types::ColumnPath,
+    basic::Compression, file::properties::WriterPropertiesBuilder, schema::types::ColumnPath,
 };
 
 use crate::infra::storage::arrow_schema::TS_COL;
@@ -35,28 +30,18 @@ const TIMES: [&str; 4] = [
 /// Identifiers: text that hardly ever repeats, or only within a trace.
 const IDS: [&str; 3] = ["trace_id", "span_id", "parent_span_id"];
 
-/// Bytes of distinct values after which any other column gives up its dictionary. Names, services
-/// and routes stay far below; user IDs and serialized attributes run past it, and then cost a
-/// reader this much rather than 1 MB.
-const DICTIONARY_BYTES: usize = 64 * 1024;
-
-/// `properties` with the encodings of a trace file's columns, see the module documentation.
+/// `properties` with the settings of a trace file's columns, see the module documentation.
 pub(super) fn encoded(
     properties: WriterPropertiesBuilder,
     schema: &ArrowSchema,
 ) -> WriterPropertiesBuilder {
-    let mut properties = properties.set_dictionary_page_size_limit(DICTIONARY_BYTES);
+    let mut properties = properties;
 
     for field in schema.fields() {
         let name = field.name().as_str();
         let column = || ColumnPath::from(name);
 
         let integer = matches!(field.data_type(), DataType::Int64 | DataType::Timestamp(..));
-
-        if integer {
-            // Without a dictionary, or once it is given up.
-            properties = properties.set_column_encoding(column(), Encoding::DELTA_BINARY_PACKED);
-        }
 
         if integer && TIMES.contains(&name) {
             // The packed differences are close to random bits: compressing them again costs time
@@ -83,12 +68,17 @@ mod tests {
         datatypes::Field,
     };
     use bytes::Bytes;
+    use domain::stream::{Schema, StreamDefinition, StreamType};
+    use kernel::{ids::Id, time::TimestampMicros};
     use parquet::{
         arrow::{ArrowWriter, arrow_reader::ParquetRecordBatchReaderBuilder},
-        file::properties::WriterProperties,
+        basic::Encoding,
     };
 
-    use super::*;
+    use super::{
+        super::{DICTIONARY_BYTES, writer_properties},
+        *,
+    };
 
     const ROWS: i64 = 20_000;
 
@@ -127,7 +117,19 @@ mod tests {
 
     fn written(batch: &RecordBatch) -> Bytes {
         let schema = batch.schema();
-        let properties = encoded(WriterProperties::builder(), &schema).build();
+
+        let stream = StreamDefinition {
+            id: Id::new(),
+            org_id: Id::from_string("org-1"),
+            name: "spans".into(),
+            stream_type: StreamType::TRACES,
+            schema: Schema { fields: Vec::new() },
+            retention: None,
+            created_at: TimestampMicros::now(),
+            updated_at: TimestampMicros::now(),
+        };
+
+        let properties = writer_properties(&stream, &schema).build();
 
         let mut file = Vec::new();
         let mut writer = ArrowWriter::try_new(&mut file, schema, Some(properties)).unwrap();

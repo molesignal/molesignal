@@ -17,6 +17,7 @@
 //! - [`scan_limit`]：`[querier].max_scan_rows` 单次读取行数上限。
 //! - [`arrow_json`]：Arrow 查询结果到 JSON 行的类型映射。
 //! - [`json_members`]：`json_text` / `json_keys`，读 JSON 列里的一层键。
+//! - [`page_scan`]: counts rows on the encoded pages of Parquet files, for statements that need no more.
 //! - [`executor`]：查询执行线程，DataFusion 计划在这里执行，不占用主 runtime。
 
 pub mod analyzer;
@@ -33,6 +34,7 @@ pub mod federation_cancel;
 pub mod grants;
 pub mod json_members;
 pub mod language_router;
+pub(crate) mod page_scan;
 pub mod parquet_table;
 pub mod planner;
 pub mod promql;

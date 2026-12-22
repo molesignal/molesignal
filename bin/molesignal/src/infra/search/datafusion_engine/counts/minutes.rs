@@ -161,16 +161,11 @@ pub(super) async fn count_bars(
             let start = counts.minute(entry).saturating_mul(MINUTE);
             let index = start.saturating_sub(query.origin) / query.width;
 
-            let bar = match key {
-                BarKey::Index => index,
-                BarKey::Start => index * query.width,
-            };
-
             let errors = errors
                 .and_then(|field| counts.value(field, entry))
                 .is_some_and(|level| level.to_uppercase() == "ERROR");
 
-            let tally = bars.entry(bar).or_default();
+            let tally = bars.entry(key.of(index, query.width)).or_default();
             tally.total += rows;
             tally.errors += if errors { rows } else { 0 };
         }

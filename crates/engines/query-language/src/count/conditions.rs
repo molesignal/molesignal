@@ -67,6 +67,9 @@ pub(super) struct Conditions {
     pub(super) filters: Vec<(String, String)>,
     /// `列 ILIKE '%子串%'`：`(列名, 按 ASCII 转小写的子串)`。
     pub(super) contains: Vec<(String, String)>,
+    /// `column LIKE '%text%'`: `(column, text)`, in the case it is written. Only a caller that
+    /// counts by them asks for them.
+    pub(super) holding: Option<Vec<(String, String)>>,
     pub(super) window: Option<TimeWindow>,
     /// `NULLIF(col, '') IS NOT NULL` 的列。
     pub(super) present: Option<Vec<String>>,
@@ -111,6 +114,17 @@ pub(super) fn collect_conditions(expr: &Expr, conditions: &mut Conditions) -> Op
             escape_char: None,
         } => {
             conditions.contains.push(contained(expr, pattern)?);
+            Some(())
+        }
+        Expr::Like {
+            negated: false,
+            any: false,
+            expr,
+            pattern,
+            escape_char: None,
+        } => {
+            let condition = held(expr, pattern)?;
+            conditions.holding.as_mut()?.push(condition);
             Some(())
         }
         Expr::BinaryOp { left, op, right } if compared_timestamp(left) => {
@@ -237,6 +251,12 @@ fn column_literal(column: &Expr, literal: &Expr) -> Option<(String, String)> {
 /// `列 ILIKE '%子串%'`：值里任何位置出现这个子串（不分大小写）。子串非空、不含 LIKE 的通配符
 /// 与转义符；`MATCH(列, '词')` 改写成的正是这样的条件。
 fn contained(column: &Expr, pattern: &Expr) -> Option<(String, String)> {
+    held(column, pattern).map(|(column, text)| (column, text.to_ascii_lowercase()))
+}
+
+/// The column and the text of `column LIKE '%text%'`, as written: not empty, without a wildcard or
+/// an escape.
+fn held(column: &Expr, pattern: &Expr) -> Option<(String, String)> {
     let Expr::Value(value) = pattern else {
         return None;
     };
@@ -251,5 +271,5 @@ fn contained(column: &Expr, pattern: &Expr) -> Option<(String, String)> {
         return None;
     }
 
-    Some((column_name(column)?, needle.to_ascii_lowercase()))
+    Some((column_name(column)?, needle.to_owned()))
 }

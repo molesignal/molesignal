@@ -32,7 +32,7 @@ use settings::ObjectCacheSettings;
 use super::DataFusionEngine;
 use crate::infra::{
     intake::{BufferPool, dataset_resolver::test_support::test_catalog_and_resolver},
-    query::catalog_source::CatalogQuerySource,
+    query::{catalog_source::CatalogQuerySource, parquet_table::parquet_metadata_cache},
     storage::{
         filters::BLOCK_ROWS, manifest::PartitionManifestReader, object_reader::ObjectReader,
         parquet::writer::ParquetWriter,
@@ -226,20 +226,32 @@ async fn count(engine: &DataFusionEngine, condition: &str) -> (Value, u64) {
 #[tokio::test]
 async fn a_like_reads_only_the_blocks_that_may_hold_its_literal() {
     let engine = engine().await;
+    reads_only_the_blocks_that_may_hold_the_literal(&engine).await;
+}
 
+/// With the footers cached, a count is taken on the pages of the files instead of from their rows.
+#[tokio::test]
+async fn a_count_on_pages_reads_only_those_blocks() {
+    let engine = engine()
+        .await
+        .with_parquet_metadata_cache(parquet_metadata_cache(1024 * 1024));
+    reads_only_the_blocks_that_may_hold_the_literal(&engine).await;
+}
+
+async fn reads_only_the_blocks_that_may_hold_the_literal(engine: &DataFusionEngine) {
     assert_eq!(
-        count(&engine, "message LIKE '%Needle0001%'").await,
+        count(engine, "message LIKE '%Needle0001%'").await,
         (json!(6), 2 * READ)
     );
     assert_eq!(
-        count(&engine, "message ILIKE '%needle0001%'").await,
+        count(engine, "message ILIKE '%needle0001%'").await,
         (json!(6), 2 * READ)
     );
 
     // `processed` 在每一块里：OR 的另一支让每块都可能成立，整个文件都读。
     assert_eq!(
         count(
-            &engine,
+            engine,
             "message ILIKE '%needle0001%' OR message LIKE '%processed%'"
         )
         .await,
@@ -270,4 +282,91 @@ async fn a_page_by_time_reads_only_those_blocks_too() {
         [NEEDLES[0], NEEDLES[1]].map(|row| json!(needle("newer", row)))
     );
     assert_eq!(result.scanned_rows, 2 * READ);
+}
+
+#[tokio::test]
+async fn counts_on_pages_are_what_datafusion_counts() {
+    let engine = engine().await;
+    let window = "CAST(_timestamp AS BIGINT) >= 500 AND CAST(_timestamp AS BIGINT) < 1002000";
+
+    let statements = [
+        format!("SELECT count(*) AS n FROM logs WHERE {window}"),
+        format!("SELECT count(*) AS n FROM logs WHERE {window} AND message LIKE '%code=3%'"),
+        format!("SELECT count(*) AS n FROM logs WHERE {window} AND message LIKE '%CODE=3%'"),
+        format!("SELECT count(*) AS n FROM logs WHERE {window} AND message ILIKE '%CODE=3%'"),
+        format!(
+            "SELECT message, count(*) AS n FROM logs WHERE {window} AND message LIKE '%code%' \
+             GROUP BY message ORDER BY n DESC, message ASC LIMIT 5"
+        ),
+        format!(
+            "SELECT count(*) AS n, message FROM logs WHERE {window} \
+             GROUP BY message ORDER BY message"
+        ),
+        format!(
+            "SELECT CAST(FLOOR(CAST(_timestamp AS BIGINT) / 700) AS BIGINT) * 700 AS bucket, \
+             count(*) AS n FROM logs WHERE {window} AND message LIKE '%code=3%' \
+             GROUP BY bucket ORDER BY bucket ASC"
+        ),
+    ];
+
+    let mut from_rows = Vec::new();
+
+    for statement in &statements {
+        from_rows.push(run(&engine, statement).await);
+    }
+
+    let engine = engine.with_parquet_metadata_cache(parquet_metadata_cache(1024 * 1024));
+
+    for (statement, expected) in statements.iter().zip(from_rows) {
+        let counted = run(&engine, statement).await;
+
+        assert_eq!(counted.columns, expected.columns, "{statement}");
+        assert_eq!(counted.rows, expected.rows, "{statement}");
+        assert_eq!(counted.scanned_rows, expected.scanned_rows, "{statement}");
+        assert!(!counted.rows.is_empty(), "{statement}");
+    }
+}
+
+#[tokio::test]
+async fn a_page_found_on_encoded_pages_is_what_datafusion_reads() {
+    let engine = engine().await;
+    let window = "CAST(_timestamp AS BIGINT) >= 500 AND CAST(_timestamp AS BIGINT) < 1002000";
+    let mut statements = Vec::new();
+
+    for condition in [
+        "",
+        " AND message LIKE '%code=3%'",
+        " AND message ILIKE '%NEEDLE0001%'",
+        " AND message = 'request processed code=5'",
+        " AND message LIKE '%absent%'",
+    ] {
+        for order in ["DESC", "ASC"] {
+            for (rows, then) in [(1, ""), (100, ", message ASC"), (1_500, ", message DESC")] {
+                statements.push(format!(
+                    "SELECT _timestamp, message FROM logs WHERE {window}{condition} \
+                     ORDER BY _timestamp {order}{then} LIMIT {rows}"
+                ));
+            }
+        }
+    }
+
+    let mut from_rows = Vec::new();
+
+    for statement in &statements {
+        from_rows.push(run(&engine, statement).await);
+    }
+
+    let engine = engine.with_parquet_metadata_cache(parquet_metadata_cache(1024 * 1024));
+
+    for (statement, expected) in statements.iter().zip(from_rows) {
+        let found = run(&engine, statement).await;
+
+        assert_eq!(found.rows, expected.rows, "{statement}");
+        assert_eq!(found.scanned_rows, expected.scanned_rows, "{statement}");
+        assert_eq!(
+            found.rows.is_empty(),
+            statement.contains("absent"),
+            "{statement}"
+        );
+    }
 }

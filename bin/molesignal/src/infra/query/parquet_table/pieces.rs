@@ -305,7 +305,7 @@ fn rows_of(group: &RowGroupMetaData) -> usize {
 
 /// The index of the file's `_timestamp` column, when it holds microseconds: its statistics then
 /// compare with a [`TimeRange`] as they are.
-fn timestamp_column(footer: &ParquetMetaData) -> Option<usize> {
+pub(in crate::infra::query) fn timestamp_column(footer: &ParquetMetaData) -> Option<usize> {
     footer
         .file_metadata()
         .schema_descr()

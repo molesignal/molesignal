@@ -19,8 +19,9 @@ use serde::{Deserialize, Serialize};
 /// At most this many clustering fields.
 const MAX_CLUSTERING_FIELDS: usize = 2;
 
-/// The width of a time slice when none is given: one minute, in microseconds.
-pub const DEFAULT_CLUSTERING_INTERVAL: i64 = 60_000_000;
+/// The width of a time slice when none is given: ten minutes, in microseconds. Narrower slices
+/// spread the rows of a value over more pages; wider ones make the newest rows slower to read.
+pub const DEFAULT_CLUSTERING_INTERVAL: i64 = 600_000_000;
 
 /// The narrowest time slice: one second.
 const MIN_CLUSTERING_INTERVAL: i64 = 1_000_000;
@@ -157,17 +158,17 @@ mod tests {
         let clustering = clustering(&["service"], DEFAULT_CLUSTERING_INTERVAL);
 
         assert_eq!(clustering.slice_of(0), 0);
-        assert_eq!(clustering.slice_of(59_999_999), 0);
-        assert_eq!(clustering.slice_of(60_000_000), 1);
-        assert_eq!(clustering.slice_of(1_793_836_812_345_678), 29_897_280);
+        assert_eq!(clustering.slice_of(599_999_999), 0);
+        assert_eq!(clustering.slice_of(600_000_000), 1);
+        assert_eq!(clustering.slice_of(1_793_836_812_345_678), 2_989_728);
     }
 
     #[test]
-    fn the_interval_defaults_to_a_minute_and_reads_camel_case() {
+    fn the_interval_defaults_to_ten_minutes_and_reads_camel_case() {
         let read: Clustering =
             serde_json::from_value(serde_json::json!({ "fields": ["service"] })).unwrap();
 
-        assert_eq!(read.interval, DEFAULT_CLUSTERING_INTERVAL);
+        assert_eq!(read.interval, 600_000_000);
         assert!(Clustering::default().is_empty());
         assert_eq!(
             serde_json::to_value(&read).unwrap(),

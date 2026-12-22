@@ -62,11 +62,12 @@ pub(super) struct TableInput {
 }
 
 impl TableInput {
+    /// Registers the table with `files`, of those in `selections` only the rows selected there.
     pub(super) fn register(
         &self,
         ctx: &SessionContext,
         engine: &DataFusionEngine,
-        files: &[QueryFile],
+        (files, selections): (&[QueryFile], &HashMap<String, ParquetRowSelection>),
         object_store_url: &ObjectStoreUrl,
         time_range: TimeRange,
     ) -> Result<()> {
@@ -80,7 +81,7 @@ impl TableInput {
             )
             .with_buffered_batches(self.buffered.clone())
             .with_metadata_cache(engine.parquet_metadata.clone())
-            .with_row_selections(&self.selections),
+            .with_row_selections(selections),
         );
 
         let name = TableReference::bare(self.name.clone());

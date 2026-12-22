@@ -422,7 +422,7 @@ async fn plan(
         table.register(
             &ctx,
             engine,
-            &table.files,
+            (&table.files, &table.selections),
             &object_store_url,
             req.time_range,
         )?;
@@ -432,10 +432,7 @@ async fn plan(
         }
     }
 
-    let planned = counted.as_ref().map_or(rewritten_sql.as_str(), |counted| {
-        counted.statement(&rewritten_sql)
-    });
-
+    let planned = left_to_read(counted.as_ref(), &rewritten_sql);
     let mut dataframe = ctx.sql(planned).await.map_err(plan_error(planned))?;
 
     let order = (tables.len() == 1 && sample_cap.is_none() && counted.is_none() && !viewed)
@@ -443,11 +440,13 @@ async fn plan(
         .flatten();
 
     let rows = match (order, main_table) {
-        (Some(order), Some(table)) if table.files.len() > 1 || !table.minute_keys.is_empty() => {
+        (Some(order), Some(table)) if paging::applies(order, &table) => {
             let page = Page {
                 engine,
                 ctx: &ctx,
                 object_store_url: &object_store_url,
+                store: &store,
+                definition,
                 time_range: req.time_range,
                 limit: req.limit,
                 sql: &rewritten_sql,
@@ -500,11 +499,29 @@ async fn plan(
                     scanned_rows = scanned_rows
                         .saturating_sub(all)
                         .saturating_add(rows_to_read(&table.files, &table.selections));
+                }
+
+                if let Some(counted) = counted.as_mut() {
+                    ensure_within_scan_limit(scanned_rows, engine.max_scan_rows)?;
+
+                    table.files = counted
+                        .scan(
+                            &store,
+                            engine.parquet_metadata.as_ref(),
+                            std::mem::take(&mut table.files),
+                            &table.selections,
+                            ctx.copied_config().target_partitions(),
+                        )
+                        .await?;
+                }
+
+                if table.files.len() != before || !table.selections.is_empty() {
+                    let planned = left_to_read(counted.as_ref(), &rewritten_sql);
 
                     table.register(
                         &ctx,
                         engine,
-                        &table.files,
+                        (&table.files, &table.selections),
                         &object_store_url,
                         req.time_range,
                     )?;
@@ -536,4 +553,9 @@ async fn plan(
         scanned_rows,
         started,
     })
+}
+
+/// The statement DataFusion runs over what `counted` leaves; `sql` itself without a count.
+fn left_to_read<'a>(counted: Option<&'a Counted>, sql: &'a str) -> &'a str {
+    counted.map_or(sql, |counted| counted.statement(sql))
 }

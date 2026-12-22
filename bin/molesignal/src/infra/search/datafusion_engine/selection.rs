@@ -435,7 +435,7 @@ fn unit_selection(
 }
 
 /// 有 `file_rows` 行的文件里只选 `rows` 这些行（从小到大）。行号超出文件时为 `None`。
-fn row_selection(rows: &[u64], file_rows: u64) -> Option<RowSelection> {
+pub(super) fn row_selection(rows: &[u64], file_rows: u64) -> Option<RowSelection> {
     if rows.last().is_some_and(|last| *last >= file_rows) {
         return None;
     }

@@ -5,6 +5,7 @@
 
 mod groups;
 mod pieces;
+mod window;
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -42,6 +43,7 @@ use domain::storage::{DatasetTypeId, QueryFile};
 use groups::{Order, ScanFile, group, time_statistics};
 use kernel::time::TimeRange;
 use pieces::Cutter;
+pub(super) use pieces::timestamp_column;
 
 use crate::infra::storage::{
     arrow_schema::TS_COL,
@@ -50,7 +52,7 @@ use crate::infra::storage::{
 
 /// Footer bytes read with the first request to each file: the Thrift footer and the page index
 /// that precedes it usually fit, so opening a file costs one request instead of two or three.
-const FOOTER_READ_BYTES: usize = 512 * 1024;
+pub(super) const FOOTER_READ_BYTES: usize = 512 * 1024;
 
 /// Parsed Parquet footers (with page indexes) shared across queries, keyed by object key.
 /// Primary Artifact objects are immutable, so an entry never goes stale.
@@ -71,11 +73,9 @@ pub fn parquet_metadata_cache(max_bytes: u64) -> Option<ParquetMetadataCache> {
 #[derive(Debug)]
 pub struct PrunedParquetTable {
     schema: SchemaRef,
-    /// Files that may hold rows outside `time_range`: read through the time filter.
     files: Vec<ScanFile>,
-    /// Files whose every row lies inside `time_range`: the time filter holds for all their rows,
-    /// so they are read without it.
-    inside: Vec<ScanFile>,
+    /// The files' recorded spans bound every row they hold (see [`bounding_time_column`]).
+    bounded: bool,
     /// Files that follow each other in time may share a partition and keep its order: the storage
     /// order sorts by `_timestamp` first and every file tells DataFusion its time span.
     by_time: bool,
@@ -96,40 +96,33 @@ impl PrunedParquetTable {
     ) -> Self {
         let timestamp = bounding_time_column(&schema);
 
-        let (inside, files): (Vec<&QueryFile>, Vec<&QueryFile>) = query_files
+        let files = query_files
             .iter()
-            .partition(|file| timestamp.is_some() && within(time_range, file.time_range));
+            .map(|file| {
+                let mut scanned = PartitionedFile::new(file.object_key.clone(), file.size_bytes);
 
-        let scanned = |files: Vec<&QueryFile>| -> Vec<ScanFile> {
-            files
-                .into_iter()
-                .map(|file| {
-                    let mut scanned =
-                        PartitionedFile::new(file.object_key.clone(), file.size_bytes);
+                if let Some(index) = timestamp
+                    && let Some(statistics) = time_statistics(&schema, index, file.time_range)
+                {
+                    scanned = scanned.with_statistics(statistics);
+                }
 
-                    if let Some(index) = timestamp
-                        && let Some(statistics) = time_statistics(&schema, index, file.time_range)
-                    {
-                        scanned = scanned.with_statistics(statistics);
-                    }
-
-                    ScanFile {
-                        file: scanned,
-                        time: file.time_range,
-                        clustered: !file.clustering.is_empty(),
-                        piece: false,
-                    }
-                })
-                .collect()
-        };
+                ScanFile {
+                    file: scanned,
+                    time: file.time_range,
+                    clustered: !file.clustering.is_empty(),
+                    piece: false,
+                }
+            })
+            .collect();
 
         let leading = storage_sort_column_names(&schema, dataset_type.as_ref())
             .into_iter()
             .find(|name| schema.index_of(name).is_ok());
 
         Self {
-            files: scanned(files),
-            inside: scanned(inside),
+            files,
+            bounded: timestamp.is_some(),
             by_time: timestamp.is_some() && leading == Some(TS_COL),
             schema,
             object_store_url,
@@ -161,47 +154,33 @@ impl PrunedParquetTable {
             return self;
         }
 
-        let select = |files: Vec<ScanFile>| -> Vec<ScanFile> {
-            files
-                .into_iter()
-                .map(|mut scanned| {
-                    if let Some(selection) =
-                        selections.get(scanned.file.object_meta.location.as_ref())
-                    {
-                        scanned.file = scanned.file.with_extension(selection.clone());
-                    }
+        for scanned in &mut self.files {
+            if let Some(selection) = selections.get(scanned.file.object_meta.location.as_ref()) {
+                scanned.file = scanned.file.clone().with_extension(selection.clone());
+            }
+        }
 
-                    scanned
-                })
-                .collect()
-        };
-
-        self.files = select(std::mem::take(&mut self.files));
-        self.inside = select(std::mem::take(&mut self.inside));
         self
     }
 
-    /// QueryRequest 的绝对时间窗在物理扫描层强制执行。使用带 UTC 类型的 literal，避免
-    /// Timestamp(µs, UTC) 与 Int64 比较时的规划错误。
-    fn time_filter(&self) -> Expr {
-        let timezone = Some("UTC".into());
+    /// The window the scan reads rows through: the request's, narrowed by those of the
+    /// statement's `filters` it answers exactly (see [`Self::supports_filters_pushdown`]).
+    fn window(&self, filters: &[Expr]) -> TimeRange {
+        if !self.bounded {
+            return self.time_range;
+        }
 
-        col(TS_COL)
-            .gt_eq(lit(ScalarValue::TimestampMicrosecond(
-                Some(self.time_range.start.0),
-                timezone.clone(),
-            )))
-            .and(col(TS_COL).lt(lit(ScalarValue::TimestampMicrosecond(
-                Some(self.time_range.end.0),
-                timezone,
-            ))))
+        filters.iter().fold(self.time_range, |window, filter| {
+            window::narrowed(window, filter).unwrap_or(window)
+        })
     }
 
     /// Reads `files` in at most `width` execution partitions, so at most `width` files at once,
     /// with `predicate` pushed into the Parquet reader.
     ///
-    /// The statement's own filters are not given here: they stay in a filter above the scan
-    /// (pushdown is inexact) and DataFusion's filter pushdown moves them into the reader. Given here
+    /// The statement's own filters are not given here, except its bounds on the row time, which are
+    /// part of the scan's window: the others stay in a filter above the scan (pushdown is inexact)
+    /// and DataFusion's filter pushdown moves them into the reader. Given here
     /// as well, the reader would evaluate each of them twice, and a `LIKE` evaluated twice decodes
     /// its column twice, the second time for the few rows the first left.
     fn file_scan(
@@ -291,20 +270,41 @@ impl TableProvider for PrunedParquetTable {
         &self,
         filters: &[&Expr],
     ) -> datafusion::common::Result<Vec<TableProviderFilterPushDown>> {
-        Ok(vec![TableProviderFilterPushDown::Inexact; filters.len()])
+        Ok(filters
+            .iter()
+            .map(|filter| {
+                if self.bounded && window::narrowed(self.time_range, filter).is_some() {
+                    TableProviderFilterPushDown::Exact
+                } else {
+                    TableProviderFilterPushDown::Inexact
+                }
+            })
+            .collect())
     }
 
-    /// The statement's `filters` reach the Parquet reader through DataFusion's filter pushdown, not
-    /// through this scan (see [`Self::file_scan`]); the scan adds only the request's time window,
-    /// to the files the window cuts.
+    /// Of the statement's `filters` the scan answers the bounds on the row time itself, together
+    /// with the request's time window: files outside are left out, files inside are read without
+    /// looking at their times, and only the files the window cuts are filtered. The others reach
+    /// the Parquet reader through DataFusion's filter pushdown (see [`Self::file_scan`]).
     async fn scan(
         &self,
         state: &dyn Session,
         projection: Option<&Vec<usize>>,
-        _filters: &[Expr],
+        filters: &[Expr],
         limit: Option<usize>,
     ) -> datafusion::common::Result<Arc<dyn ExecutionPlan>> {
-        if self.files.is_empty() && self.inside.is_empty() && self.buffered_batches.is_empty() {
+        let window = self.window(filters);
+
+        let (inside, cut): (Vec<ScanFile>, Vec<ScanFile>) = self
+            .files
+            .iter()
+            .filter(|scanned| !self.bounded || overlaps(window, scanned.time))
+            .cloned()
+            .partition(|scanned| self.bounded && within(window, scanned.time));
+
+        let buffered = window::rows_within(&self.buffered_batches, window)?;
+
+        if inside.is_empty() && cut.is_empty() && buffered.is_empty() {
             let schema = projection
                 .map(|indices| self.schema.project(indices).map(Arc::new))
                 .transpose()?
@@ -315,24 +315,16 @@ impl TableProvider for PrunedParquetTable {
 
         // The session's parallelism caps how many files the query reads at once; the two file
         // scans share it.
-        let (inside_width, files_width) = shares(
-            state.config().target_partitions(),
-            self.inside.len(),
-            self.files.len(),
-        );
+        let (inside_width, cut_width) =
+            shares(state.config().target_partitions(), inside.len(), cut.len());
 
         // A scan of fewer files than its partitions reads them in pieces, so that every partition
         // reads about as many rows; the files the window cuts count only the rows it may hold.
         let cutter = Cutter::new(state, &self.object_store_url, self.metadata_cache.as_ref());
 
-        let (inside, files) = futures::join!(
-            pieces::read(cutter.as_ref(), &self.inside, inside_width, None),
-            pieces::read(
-                cutter.as_ref(),
-                &self.files,
-                files_width,
-                Some(self.time_range)
-            ),
+        let (inside, cut) = futures::join!(
+            pieces::read(cutter.as_ref(), &inside, inside_width, None),
+            pieces::read(cutter.as_ref(), &cut, cut_width, Some(window)),
         );
 
         let mut plans: Vec<Arc<dyn ExecutionPlan>> = Vec::with_capacity(3);
@@ -341,20 +333,20 @@ impl TableProvider for PrunedParquetTable {
             plans.push(self.file_scan(state, &inside, inside_width, None, projection, limit)?);
         }
 
-        if !files.is_empty() {
+        if !cut.is_empty() {
             plans.push(self.file_scan(
                 state,
-                &files,
-                files_width,
-                Some(self.time_filter()),
+                &cut,
+                cut_width,
+                Some(time_filter(window)),
                 projection,
                 limit,
             )?);
         }
 
-        if !self.buffered_batches.is_empty() {
+        if !buffered.is_empty() {
             plans.push(MemorySourceConfig::try_new_exec(
-                std::slice::from_ref(&self.buffered_batches),
+                std::slice::from_ref(&buffered),
                 self.schema.clone(),
                 projection.cloned(),
             )?);
@@ -381,6 +373,26 @@ fn bounding_time_column(schema: &Schema) -> Option<usize> {
 /// The file's rows, whose `_timestamp` spans `file` (both ends included), all lie in `window`.
 fn within(window: TimeRange, file: TimeRange) -> bool {
     window.start.0 <= file.start.0 && file.end.0 < window.end.0
+}
+
+/// The file, whose rows span `file` (both ends included), may hold rows in `window`.
+fn overlaps(window: TimeRange, file: TimeRange) -> bool {
+    window.start.0 < window.end.0 && file.start.0 < window.end.0 && window.start.0 <= file.end.0
+}
+
+/// `_timestamp` in `window`. The literals carry the column's UTC type: a timestamp does not
+/// compare with a plain integer.
+fn time_filter(window: TimeRange) -> Expr {
+    let time = |micros: i64| {
+        lit(ScalarValue::TimestampMicrosecond(
+            Some(micros),
+            Some("UTC".into()),
+        ))
+    };
+
+    col(TS_COL)
+        .gt_eq(time(window.start.0))
+        .and(col(TS_COL).lt(time(window.end.0)))
 }
 
 /// `width` partitions shared by two scans in proportion to their files, at least one each. A
@@ -667,6 +679,47 @@ mod tests {
             "{plan}"
         );
         assert_eq!(first_column(&context, even).await, [25]);
+    }
+
+    #[tokio::test]
+    async fn the_statement_bounds_on_the_row_time_are_part_of_the_window() {
+        // The request cuts hours 2 and 7; a statement that asks for less cuts others, or none.
+        let (context, files) = stored(&hourly(8)[2..], 3).await;
+        register(&context, &files, 205, 705);
+
+        let even = |from: i64, to: i64| {
+            format!(
+                "SELECT COUNT(*) FROM logs WHERE CAST(_timestamp AS BIGINT) >= {from} \
+                 AND CAST(_timestamp AS BIGINT) < {to} AND value % 2 = 0"
+            )
+        };
+
+        // Hours 3 to 5 lie inside the narrowed window: no reader looks at their times.
+        let whole = even(300, 600);
+        let plan = physical_plan(&context, &whole).await;
+
+        assert_eq!(scan_predicates(&plan).len(), 1, "{plan}");
+        assert!(!plan.contains("_timestamp"), "{plan}");
+        assert_eq!(first_column(&context, &whole).await, [15]);
+
+        // Hour 3 is cut and filtered once, hours 4 and 5 are not.
+        let cut = even(305, 600);
+        let plan = physical_plan(&context, &cut).await;
+        let predicates = scan_predicates(&plan);
+
+        assert_eq!(predicates.len(), 2, "{plan}");
+        assert_eq!(
+            predicates
+                .iter()
+                .filter(|predicate| predicate.contains("_timestamp@0 >= 305"))
+                .count(),
+            1,
+            "{plan}"
+        );
+        assert_eq!(first_column(&context, &cut).await, [12]);
+
+        // No time is both: nothing is read.
+        assert_eq!(first_column(&context, &even(600, 300)).await, [0]);
     }
 
     #[tokio::test]

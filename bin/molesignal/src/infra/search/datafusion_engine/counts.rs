@@ -17,7 +17,10 @@
 //! bars of whole minutes, with equality conditions on the fields its counts are kept by, also
 //! where the window cuts it between minutes.
 
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::Arc,
+};
 
 use arrow::{array::RecordBatch, datatypes::SchemaRef};
 use domain::{query::QueryRequest, storage::QueryFile, stream::StreamDefinition};
@@ -29,6 +32,7 @@ use query_language::{
 
 use super::DataFusionEngine;
 use crate::infra::{
+    query::page_scan::{Scan, Tally},
     search::tantivy_index::{BarQuery, BarTally},
     storage::minute_counts::MinuteCountsKeys,
 };
@@ -38,13 +42,17 @@ mod fields;
 mod groups;
 mod merge;
 mod minutes;
+mod rows;
+mod scanned;
 mod sums;
 mod window;
 
 use dictionary::count_values;
-use fields::{contained, exact, ranged, text_exact};
+use fields::{contained, exact, text_exact};
 use groups::{add_groups, missing_rows};
 use merge::{add_bars, add_rows, add_summary, add_values};
+use scanned::by_bars;
+pub(super) use scanned::{Conditions, scanned_files};
 use sums::Sum;
 use window::{fits, narrowed, overlaps, within};
 
@@ -55,8 +63,12 @@ pub(super) enum Counted {
         filters: Vec<(String, String)>,
         contains: Vec<(String, String)>,
         ranges: Vec<(String, NumberRange)>,
+        /// Every row in the window counts.
+        unconditioned: bool,
         window: TimeRange,
         answers: Answers,
+        /// Counts on their pages the files that `answers` leaves; `None` when DataFusion has to.
+        scan: Option<Arc<Scan>>,
         rows: u64,
     },
     /// explorer 直方图：要数的柱子，与已数出的计数。
@@ -67,6 +79,7 @@ pub(super) enum Counted {
         /// The request's row limit, kept to the first bars once the counts are added up.
         limit: Option<usize>,
         answers: Answers,
+        scan: Option<Arc<Scan>>,
         bars: BTreeMap<i64, BarTally>,
         /// Some file was counted. Otherwise DataFusion's answer stands as it is.
         counted: bool,
@@ -98,6 +111,7 @@ pub(super) enum Counted {
         window: TimeRange,
         limit: Option<usize>,
         answers: Answers,
+        scan: Option<Arc<Scan>>,
         counts: HashMap<String, u64>,
         nulls: u64,
         counted: bool,
@@ -132,28 +146,7 @@ impl Counted {
         let has_pruner = engine.tantivy_pruner.is_some();
 
         if let Some(count) = plain_count(sql, table) {
-            let answers = Answers {
-                index: has_pruner
-                    && definition.is_some_and(|definition| {
-                        exact(&count.filters, definition)
-                            && contained(&count.contains, definition)
-                            && ranged(&count.ranges, definition)
-                    }),
-                // Without conditions too: the Catalog's row counts, and the minute counts of
-                // files the window cuts.
-                minutes: count.contains.is_empty()
-                    && count.ranges.is_empty()
-                    && minutes::answerable(&count.filters, definition),
-            };
-
-            return answers.any().then(|| Self::Rows {
-                window: narrowed(req, count.from, count.to),
-                filters: count.filters,
-                contains: count.contains,
-                ranges: count.ranges,
-                answers,
-                rows: 0,
-            });
+            return rows::plan(count, req, definition, has_pruner);
         }
 
         // 只读词典能回答的才数：没有其它条件，见 [`IndexHandle::count_values`]。
@@ -201,20 +194,36 @@ impl Counted {
             let definition = definition?;
             let window = narrowed(req, groups.from, groups.to);
 
+            let conditions = Conditions {
+                filters: &groups.filters,
+                contains: &groups.contains,
+                holding: &groups.holding,
+                ranges: &groups.ranges,
+            };
+
+            let scan = conditions.scan(
+                window,
+                Tally::Values(groups.column.clone()),
+                Some(definition),
+            );
+
             // The dictionary counts a column's values only without conditions.
             let answers = Answers {
                 index: has_pruner
+                    && conditions.equalities()
                     && groups.filters.is_empty()
                     && text_exact(&groups.column, definition),
-                minutes: minutes::text_field(&groups.column, definition)
+                minutes: conditions.equalities()
+                    && minutes::text_field(&groups.column, definition)
                     && minutes::answerable(&groups.filters, Some(definition)),
             };
 
-            return answers.any().then(|| Self::Groups {
+            return (answers.any() || scan.is_some()).then(|| Self::Groups {
                 window,
                 limit: req.limit,
                 groups,
                 answers,
+                scan,
                 counts: HashMap::new(),
                 nulls: 0,
                 counted: false,
@@ -231,15 +240,30 @@ impl Counted {
         // 引擎在扫描层把行限定在请求的时间窗内，语句的时间条件再收窄一次。
         let window = req.time_range.start.0.max(bars.from)..req.time_range.end.0.min(bars.to);
 
+        let conditions = Conditions {
+            filters: &bars.filters,
+            contains: &bars.contains,
+            holding: &bars.holding,
+            ranges: &bars.ranges,
+        };
+
+        let scan = conditions.scan(
+            narrowed(req, Some(bars.from), Some(bars.to)),
+            by_bars(bars.origin, bars.width, bars.errors.as_ref()),
+            Some(definition),
+        );
+
         let answers = Answers {
             index: has_pruner
+                && conditions.indexable()
+                && bars.ranges.is_empty()
                 && exact(&bars.filters, definition)
                 && contained(&bars.contains, definition)
                 && bars
                     .errors
                     .as_deref()
                     .is_none_or(|level| text_exact(level, definition)),
-            minutes: bars.contains.is_empty()
+            minutes: conditions.equalities()
                 && minutes::answerable(&bars.filters, Some(definition))
                 && bars
                     .errors
@@ -248,7 +272,7 @@ impl Counted {
                 && minutes::whole_minute_bars(bars.origin, bars.width, window.start),
         };
 
-        let countable = answers.any() && fits(&window, bars.origin, bars.width);
+        let countable = (answers.any() || scan.is_some()) && fits(&window, bars.origin, bars.width);
 
         countable.then(|| Self::Bars {
             query: BarQuery {
@@ -262,6 +286,7 @@ impl Counted {
             key: bars.key,
             limit: req.limit,
             answers,
+            scan,
             bars: BTreeMap::new(),
             counted: false,
         })
@@ -281,19 +306,20 @@ impl Counted {
                 filters,
                 contains,
                 ranges,
+                unconditioned,
                 window,
                 answers,
                 rows,
+                ..
             } => {
                 let window = *window;
-                let unconditioned = filters.is_empty() && contains.is_empty() && ranges.is_empty();
 
                 // 与时间窗不相交的文件没有要数的行，不必再交给 DataFusion；没有条件时，整体落在窗内
                 // 的文件用 Catalog 记录的行数。
                 let (covered, mut files): (Vec<QueryFile>, Vec<QueryFile>) = files
                     .into_iter()
                     .filter(|file| overlaps(window, file.time_range))
-                    .partition(|file| unconditioned && within(window, file.time_range));
+                    .partition(|file| *unconditioned && within(window, file.time_range));
 
                 *rows += covered.iter().map(|file| file.rows).sum::<u64>();
 
@@ -354,12 +380,7 @@ impl Counted {
                     };
 
                     for (index, tally) in counted {
-                        let bar = match key {
-                            BarKey::Index => index,
-                            BarKey::Start => index * query.width,
-                        };
-
-                        let into = bars.entry(bar).or_default();
+                        let into = bars.entry(key.of(index, query.width)).or_default();
                         into.total += tally.total;
                         into.errors += tally.errors;
                     }

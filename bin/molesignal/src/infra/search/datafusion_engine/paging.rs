@@ -4,17 +4,21 @@
 //! 按时间取一页的语句：从最新（升序时最早）的文件读起，凑满一页即停，见 [`super::waves`]。文件
 //! 到要读时才经过索引剪枝，剪掉的不读；等值条件命中很少行的文件只读命中的行所在的页，`LIKE` 只读
 //! 它可能成立的块。Where the files' minute counts tell the minutes the page lies in, it is read
-//! from those minutes alone, see [`super::newest`].
+//! from those minutes alone, see [`super::newest`]. A small page whose conditions a scan can test on
+//! the encoded pages is found there first, and only its rows are read, see [`super::located`].
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use arrow::array::RecordBatch;
 use datafusion::{execution::object_store::ObjectStoreUrl, prelude::SessionContext};
+use domain::stream::StreamDefinition;
 use kernel::{Error, Result, time::TimeRange};
+use object_store::ObjectStore;
 
 use super::{
     DataFusionEngine,
     blooms::FilterTerms,
+    located::{Locator, MAX_ROWS},
     newest::page_window,
     selection::{rows_to_read, selections},
     tables::{TableInput, collect},
@@ -31,6 +35,9 @@ pub(super) struct Page<'a> {
     pub(super) engine: &'a DataFusionEngine,
     pub(super) ctx: &'a SessionContext,
     pub(super) object_store_url: &'a ObjectStoreUrl,
+    /// The organization's own objects.
+    pub(super) store: &'a Arc<dyn ObjectStore>,
+    pub(super) definition: Option<&'a StreamDefinition>,
     pub(super) time_range: TimeRange,
     pub(super) limit: Option<usize>,
     pub(super) sql: &'a str,
@@ -41,6 +48,15 @@ pub(super) struct Page<'a> {
     /// Tantivy 能判断的全部原子：其中的整值原子找出每个文件要读的页，见 [`selections`]。
     pub(super) indexed: &'a [IndexedAtom],
     pub(super) filter_terms: &'a FilterTerms,
+}
+
+/// Whether a page by `order` of `table` is read here: something can be left unread.
+pub(super) fn applies(order: TimeOrder, table: &TableInput) -> bool {
+    match table.files.len() {
+        0 => !table.minute_keys.is_empty(),
+        1 => !table.minute_keys.is_empty() || order.fetch <= MAX_ROWS,
+        _ => true,
+    }
 }
 
 /// 读出 `table` 上按 `order` 取的一页，返回结果与读过的行数。
@@ -92,6 +108,8 @@ pub(super) async fn read(
         }
         None => page.time_range,
     };
+
+    let locator = Locator::new(&page, &table.name, page_size, time_range);
 
     let mut waves = Waves::new(
         order,
@@ -150,7 +168,17 @@ pub(super) async fn read(
 
         ensure_within_scan_limit(scanned_rows, engine.max_scan_rows)?;
 
-        table.register(page.ctx, engine, files, page.object_store_url, time_range)?;
+        let located = match &locator {
+            Some(locator) => locator.locate(files, &table.selections).await?,
+            None => None,
+        };
+
+        let reading = match &located {
+            Some((files, selections)) => (files.as_slice(), selections),
+            None => (files, &table.selections),
+        };
+
+        table.register(page.ctx, engine, reading, page.object_store_url, time_range)?;
 
         let (_, batches) = collect(page.ctx, page.sql, page.limit).await?;
 
