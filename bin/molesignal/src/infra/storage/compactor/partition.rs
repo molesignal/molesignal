@@ -5,7 +5,7 @@
 //! (or none) are merged: the merged segment records that partition for every one of its rows. The
 //! same holds for the clustering of their rows: a merge keeps the order its inputs share.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use domain::{
     storage::{DataSegment, Partition, PhysicalDatasetId},
@@ -38,9 +38,20 @@ const DAY_MICROS: i64 = 24 * 60 * 60 * 1_000_000;
 /// How long after a day ends its segments are merged: late rows of the last hours have arrived.
 const DAY_SETTLE_MICROS: i64 = 60 * 60 * 1_000_000;
 
+/// How long a partition whose hour is over goes without a new file before it counts as written:
+/// longer than an intake flush interval, shorter than a compactor tick, so a merge output of the
+/// last tick does not hold it back.
+const WRITTEN_AFTER_MICROS: i64 = 2 * 60 * 1_000_000;
+
+/// Groups the segments of each partition into merges of at most `target_bytes`, the newest
+/// partition first: recent data is what most queries read. A partition still being written at
+/// `now` keeps each segment that outweighs the smaller ones of its group out of the merge (see
+/// [`worth_merging`]); a written one is merged whole, so its hour ends as one file instead of a
+/// large and a small one that overlap and make a query read them together.
 pub(super) fn build_groups(
     segments: impl IntoIterator<Item = DataSegment>,
     target_bytes: u64,
+    now: i64,
 ) -> (Vec<Vec<DataSegment>>, Vec<DataSegment>) {
     let mut partitions: BTreeMap<PartitionKey, Vec<DataSegment>> = BTreeMap::new();
     let mut invalid = Vec::new();
@@ -67,7 +78,7 @@ pub(super) fn build_groups(
 
     let mut groups = Vec::new();
 
-    for segments in partitions.values_mut() {
+    for segments in partitions.values_mut().rev() {
         segments.sort_by(|left, right| {
             left.time_range
                 .start
@@ -75,6 +86,7 @@ pub(super) fn build_groups(
                 .then_with(|| left.id.as_str().cmp(right.id.as_str()))
         });
 
+        let written = written(segments.iter(), now);
         let mut current = Vec::new();
         let mut size = 0_u64;
 
@@ -85,7 +97,7 @@ pub(super) fn build_groups(
                 || size.saturating_add(segment_size) > target_bytes;
 
             if !current.is_empty() && full {
-                groups.extend(worth_merging(std::mem::take(&mut current)));
+                groups.extend(worth_merging(std::mem::take(&mut current), written));
                 size = 0;
             }
 
@@ -93,28 +105,74 @@ pub(super) fn build_groups(
             current.push(segment);
         }
 
-        groups.extend(worth_merging(current));
+        groups.extend(worth_merging(current, written));
     }
 
     (groups, invalid)
 }
 
-/// The part of `group` worth merging: all of it, unless its largest segment outweighs the others
-/// together. Merging it then would write it again to add a little to it, at every sweep while its
-/// partition fills, so the others are merged on their own; a row is written again only when its
-/// segment at least doubles. `None` when fewer than two segments are left.
-fn worth_merging(mut group: Vec<DataSegment>) -> Option<Vec<DataSegment>> {
-    let size = |segment: &DataSegment| segment.primary.object.size_bytes;
-    let total = group.iter().map(size).fold(0_u64, u64::saturating_add);
+/// Whether the partition of `segments` is written at `now`: its hour is over and no file has
+/// been added to it for [`WRITTEN_AFTER_MICROS`].
+fn written<'a>(segments: impl IntoIterator<Item = &'a DataSegment>, now: i64) -> bool {
+    let quiet_since = now.saturating_sub(WRITTEN_AFTER_MICROS);
 
-    let (largest, largest_size) = group
-        .iter()
-        .map(size)
-        .enumerate()
-        .max_by_key(|(_, size)| *size)?;
+    segments.into_iter().all(|segment| {
+        segment.partition.end_micros <= now && segment.created_at_micros <= quiet_since
+    })
+}
 
-    if largest_size > total - largest_size {
-        group.remove(largest);
+/// Whether a partition of `segments` holds two or more of them and is not yet written at `now`:
+/// a later sweep may merge it whole although no file comes.
+pub(super) fn waiting(segments: &[DataSegment], now: i64) -> bool {
+    let mut partitions: HashMap<Partition, Vec<&DataSegment>> = HashMap::new();
+
+    for segment in segments {
+        partitions
+            .entry(segment.partition)
+            .or_default()
+            .push(segment);
+    }
+
+    partitions
+        .into_values()
+        .any(|segments| segments.len() >= 2 && !written(segments, now))
+}
+
+/// The part of `group` worth merging: all of it, unless its partition is still being written.
+/// Then each segment that outweighs the smaller ones together stays out, from the largest down:
+/// merging it would write it again to add a little to it, at every sweep while its partition
+/// fills. So the smaller ones are merged on their own, and a row is written again only when its
+/// segment at least doubles, however often the partition is swept. Once the partition is
+/// `written` the large segments are written once more with the rest. `None` when fewer than two
+/// segments are left.
+fn worth_merging(mut group: Vec<DataSegment>, written: bool) -> Option<Vec<DataSegment>> {
+    if !written {
+        let size = |segment: &DataSegment| segment.primary.object.size_bytes;
+
+        group.sort_by_key(|segment| std::cmp::Reverse(size(segment)));
+
+        let mut rest = group.iter().map(size).fold(0_u64, u64::saturating_add);
+        let mut kept_out = 0;
+
+        for segment in &group {
+            rest = rest.saturating_sub(size(segment));
+
+            if size(segment) <= rest {
+                break;
+            }
+
+            kept_out += 1;
+        }
+
+        group.drain(..kept_out);
+
+        // Back to the order of the group, by time.
+        group.sort_by(|left, right| {
+            left.time_range
+                .start
+                .cmp(&right.time_range.start)
+                .then_with(|| left.id.as_str().cmp(right.id.as_str()))
+        });
     }
 
     (group.len() >= 2).then_some(group)
@@ -363,7 +421,7 @@ mod tests {
             segment("c", &dataset, 3_600_000_000, 10),
             segment("d", &dataset, 3_600_000_000, 10),
         ];
-        let (groups, invalid) = build_groups(segments, 100);
+        let (groups, invalid) = build_groups(segments, 100, 0);
         assert!(invalid.is_empty());
         assert_eq!(groups.len(), 2);
         assert!(
@@ -394,7 +452,7 @@ mod tests {
             segment.column_stats.partitions = partitioned.clone();
         }
 
-        let (groups, _) = build_groups(segments, 100);
+        let (groups, _) = build_groups(segments, 100, 0);
 
         assert_eq!(groups.len(), 2);
         assert!(
@@ -402,13 +460,14 @@ mod tests {
                 .iter()
                 .all(|group| validate_group(group, &dataset).is_ok())
         );
-        assert_eq!(
-            groups
-                .iter()
-                .map(|group| common_partitions(group))
-                .collect::<Vec<_>>(),
-            [FieldPartitions::default(), partitioned]
-        );
+        let merged = groups
+            .iter()
+            .map(|group| common_partitions(group))
+            .collect::<Vec<_>>();
+
+        assert_eq!(merged.len(), 2);
+        assert!(merged.contains(&FieldPartitions::default()));
+        assert!(merged.contains(&partitioned));
     }
 
     #[test]
@@ -416,7 +475,7 @@ mod tests {
         let dataset = PhysicalDatasetId::from_string("dataset");
         let mut invalid = segment("x", &dataset, 0, 10);
         invalid.time_range.end = TimestampMicros(3_600_000_000);
-        let (groups, invalid) = build_groups(vec![invalid], 100);
+        let (groups, invalid) = build_groups(vec![invalid], 100, 0);
         assert!(groups.is_empty());
         assert_eq!(invalid.len(), 1);
     }
@@ -483,7 +542,7 @@ mod tests {
                 .map(|(index, size)| segment(&format!("s{index:02}"), &dataset, 0, *size))
                 .collect::<Vec<_>>();
 
-            build_groups(segments, 512)
+            build_groups(segments, 512, 0)
                 .0
                 .iter()
                 .map(|group| {
@@ -497,6 +556,11 @@ mod tests {
 
         assert_eq!(grouped(&[300, 30, 30, 30]), [["s01", "s02", "s03"]]);
         assert_eq!(grouped(&[300, 30]), Vec::<Vec<String>>::new());
+
+        // Each segment that outweighs the smaller ones waits, not only the largest: a sweep soon
+        // after every flush does not write the middle one again for each new file.
+        assert_eq!(grouped(&[400, 120, 30, 30]), [["s02", "s03"]]);
+        assert_eq!(grouped(&[30, 400, 30, 120]), [["s00", "s02"]]);
         assert_eq!(
             grouped(&[200, 150, 100]),
             [["s00".to_owned(), "s01".to_owned(), "s02".to_owned()]]
@@ -510,6 +574,89 @@ mod tests {
                 vec!["s03".to_owned(), "s04".to_owned()],
             ]
         );
+    }
+
+    /// Once its hour is over and no file has come for a while, a partition is merged whole: its
+    /// large segment and the small ones that overlap it end as one file.
+    #[test]
+    fn a_written_partition_merges_its_large_segment_too() {
+        let dataset = PhysicalDatasetId::from_string("dataset");
+        let hour = 3_600_000_000;
+
+        let grouped = |created: &[i64], now: i64| {
+            let segments = created
+                .iter()
+                .zip([300, 30])
+                .enumerate()
+                .map(|(index, (created, size))| {
+                    let mut segment = segment(&format!("s{index}"), &dataset, 0, size);
+                    segment.created_at_micros = *created;
+                    segment
+                })
+                .collect::<Vec<_>>();
+
+            build_groups(segments, 512, now).0.len()
+        };
+
+        // Written: the hour is over and the last file came more than the quiet time ago.
+        assert_eq!(grouped(&[hour, hour], hour + WRITTEN_AFTER_MICROS), 1);
+
+        // A file came within the quiet time, or the hour is not over: the large one waits.
+        assert_eq!(grouped(&[hour, hour + 1], hour + WRITTEN_AFTER_MICROS), 0);
+        assert_eq!(grouped(&[0, 0], hour - 1), 0);
+    }
+
+    /// The newest partition is merged first: it is what most queries read.
+    #[test]
+    fn the_newest_partition_is_merged_first() {
+        let dataset = PhysicalDatasetId::from_string("dataset");
+        let hour = 3_600_000_000;
+
+        let segments = (0..3)
+            .flat_map(|index| {
+                [
+                    segment(&format!("a{index}"), &dataset, index * hour, 10),
+                    segment(&format!("b{index}"), &dataset, index * hour, 10),
+                ]
+            })
+            .collect::<Vec<_>>();
+
+        let (groups, _) = build_groups(segments, 100, 0);
+
+        assert_eq!(
+            groups
+                .iter()
+                .map(|group| group[0].partition.start_micros)
+                .collect::<Vec<_>>(),
+            [2 * hour, hour, 0]
+        );
+    }
+
+    /// A partition of two or more segments waits for a sweep until it is written, though no file
+    /// comes: then it is merged whole.
+    #[test]
+    fn a_partition_waits_until_it_is_written() {
+        let dataset = PhysicalDatasetId::from_string("dataset");
+        let hour = 3_600_000_000;
+
+        let created = |sizes: &[(i64, u64)]| {
+            sizes
+                .iter()
+                .enumerate()
+                .map(|(index, (created, size))| {
+                    let mut segment = segment(&format!("s{index}"), &dataset, 0, *size);
+                    segment.created_at_micros = *created;
+                    segment
+                })
+                .collect::<Vec<_>>()
+        };
+
+        let pair = created(&[(hour, 300), (hour, 30)]);
+        assert!(waiting(&pair, hour));
+        assert!(!waiting(&pair, hour + WRITTEN_AFTER_MICROS));
+
+        // One segment has nothing to wait for.
+        assert!(!waiting(&created(&[(hour, 300)]), hour));
     }
 
     /// The windows of a merge stay within one budget however many inputs it reads, and an input
@@ -533,7 +680,7 @@ mod tests {
             .map(|index| segment(&format!("s{index:03}"), &dataset, 0, 1))
             .collect::<Vec<_>>();
 
-        let (groups, _) = build_groups(segments, u64::MAX);
+        let (groups, _) = build_groups(segments, u64::MAX, 0);
 
         assert_eq!(
             groups.iter().map(Vec::len).collect::<Vec<_>>(),

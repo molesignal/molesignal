@@ -41,6 +41,7 @@ mod dedup;
 mod downsample;
 mod partition;
 mod sorted;
+mod sweep;
 
 use partition::{
     build_groups, common_clustering, common_partitions, daily_groups, input_window_bytes,
@@ -89,6 +90,7 @@ pub struct Compactor {
     object_store: Arc<dyn ObjectStore>,
     settings: CompactorSettings,
     gc_grace_micros: i64,
+    settled: sweep::SettledVersions,
 }
 
 impl Compactor {
@@ -110,168 +112,12 @@ impl Compactor {
             object_store,
             settings,
             gc_grace_micros: i64::from(gc_grace_period_secs) * 1_000_000,
+            settled: sweep::SettledVersions::default(),
         }
     }
 
     pub fn settings(&self) -> &CompactorSettings {
         &self.settings
-    }
-
-    #[tracing::instrument(
-        name = "worker.compactor",
-        parent = None,
-        skip_all,
-        fields(
-            otel.kind = "internal",
-            molesignal.worker.name = "compactor",
-            molesignal.stream.type = ?stream.stream_type
-        )
-    )]
-    /// Merges the small files of `stream` in `time_range`; `daily_merge` is the stream's own
-    /// setting to merge each small finished day into one file as well.
-    pub async fn sweep_one(
-        &self,
-        stream: &StreamDefinition,
-        time_range: TimeRange,
-        daily_merge: bool,
-    ) -> Result<usize> {
-        let datasets = self.datasets_for_stream(stream).await?;
-        let mut total = 0;
-
-        for dataset in &datasets {
-            total += self
-                .sweep_dataset(stream, dataset, time_range, daily_merge)
-                .await?;
-        }
-
-        Ok(total)
-    }
-
-    async fn sweep_dataset(
-        &self,
-        stream: &StreamDefinition,
-        dataset: &PhysicalDataset,
-        time_range: TimeRange,
-        daily_merge: bool,
-    ) -> Result<usize> {
-        let target_bytes = self.settings.target_bytes();
-        let segments = self.snapshot_dataset(stream, dataset, time_range).await?;
-
-        let merges_days =
-            daily_merge && matches!(stream.stream_type, StreamType::LOGS | StreamType::TRACES);
-
-        let days = merges_days.then(|| segments.clone());
-        let mut candidates = Vec::new();
-
-        for segment in segments {
-            if valid_primary(&segment) && segment.primary.object.size_bytes < target_bytes {
-                candidates.push(segment);
-            } else if !valid_primary(&segment) {
-                failures()
-                    .with_label_values(&["invalid_primary_artifact"])
-                    .inc();
-
-                tracing::error!(
-                    dataset_id = %dataset.id,
-                    segment_id = %segment.id,
-                    "compactor skipped active segment without a supported ready Parquet primary Artifact"
-                );
-            }
-        }
-
-        let (groups, invalid) = build_groups(candidates, target_bytes);
-
-        for segment in invalid {
-            failures().with_label_values(&["invalid_partition"]).inc();
-            tracing::error!(
-                dataset_id = %dataset.id,
-                segment_id = %segment.id,
-                start = segment.time_range.start.0,
-                end = segment.time_range.end.0,
-                "compactor refused segment outside its Catalog partition"
-            );
-        }
-
-        let mut merged_groups = 0;
-        let hours_changed = !groups.is_empty();
-
-        for group in groups {
-            let merging = validate_group(&group, &dataset.id);
-
-            let outcome = match merging {
-                Ok(partition) => self.merge_into(stream, dataset, &group, partition).await,
-                Err(error) => Err(error),
-            };
-
-            merged_groups += self.count_merge(stream, dataset, group.len(), outcome);
-        }
-
-        if let Some(segments) = days {
-            // Merging the hours replaced or tombstoned some of the segments read above.
-            let segments = if hours_changed {
-                self.snapshot_dataset(stream, dataset, time_range).await?
-            } else {
-                segments
-            };
-
-            merged_groups += self.merge_days(stream, dataset, segments).await;
-        }
-
-        Ok(merged_groups)
-    }
-
-    /// Merges each small finished day of `segments` into one Segment, after the hours are merged.
-    async fn merge_days(
-        &self,
-        stream: &StreamDefinition,
-        dataset: &PhysicalDataset,
-        segments: Vec<DataSegment>,
-    ) -> usize {
-        let segments = segments.into_iter().filter(valid_primary);
-        let days = daily_groups(
-            segments,
-            self.settings.target_bytes(),
-            TimestampMicros::now().0,
-        );
-        let mut merged_days = 0;
-
-        for (day, group) in days {
-            let outcome = match validate_day(&group, &dataset.id, day) {
-                Ok(()) => self.merge_into(stream, dataset, &group, day).await,
-                Err(error) => Err(error),
-            };
-
-            merged_days += self.count_merge(stream, dataset, group.len(), outcome);
-        }
-
-        merged_days
-    }
-
-    /// 1 when a merge happened; a failed merge is logged and retried by the next sweep.
-    fn count_merge(
-        &self,
-        stream: &StreamDefinition,
-        dataset: &PhysicalDataset,
-        group_size: usize,
-        outcome: Result<bool>,
-    ) -> usize {
-        match outcome {
-            Ok(true) => {
-                merged().inc();
-                1
-            }
-            Ok(false) => 0,
-            Err(error) => {
-                tracing::warn!(
-                    stream = %stream.name,
-                    dataset_id = %dataset.id,
-                    group_size,
-                    %error,
-                    "compactor merge group failed; will retry next sweep"
-                );
-                0
-            }
-        }
     }
 
     /// Merges `group` into one Segment of `partition`. Each input is read a window of rows at a
@@ -641,9 +487,22 @@ mod tests {
         dataset: &ResolvedDataset,
         writer: &Arc<ParquetWriter>,
     ) {
+        publish_at(stream, catalog, dataset, writer, [1, 10], 1).await;
+    }
+
+    /// Publishes a flushed file of two rows from each of `starts`, the first of WAL sequence
+    /// `first_sequence`.
+    async fn publish_at(
+        stream: &StreamDefinition,
+        catalog: &Arc<StubFileCatalog>,
+        dataset: &ResolvedDataset,
+        writer: &Arc<ParquetWriter>,
+        starts: [i64; 2],
+        first_sequence: u64,
+    ) {
         let scope = OrganizationScope::new(stream.org_id.clone());
-        for (ordinal, start) in [1_i64, 10].into_iter().enumerate() {
-            let sequence_start = WalSequence((ordinal * 2 + 1) as u64);
+        for (ordinal, start) in starts.into_iter().enumerate() {
+            let sequence_start = WalSequence(first_sequence + ordinal as u64 * 2);
             let provenance = FlushProvenance::derive(
                 WriterNodeId::new("node-a"),
                 WriterEpoch(1),
@@ -764,6 +623,56 @@ mod tests {
                 .contains(&stream.name)
         );
         assert_eq!(store.list(None).collect::<Vec<_>>().await.len(), 3);
+    }
+
+    /// A sweep of the changed datasets reads a dataset again only once it changed after a sweep
+    /// left it with nothing to merge.
+    #[tokio::test]
+    async fn a_sweep_of_changed_datasets_skips_a_settled_one() {
+        let stream = stream();
+        let (catalog, resolver) = test_catalog_and_resolver();
+        let dataset = resolver
+            .resolve(&stream, primary_dataset_type(stream.stream_type).unwrap())
+            .await
+            .unwrap();
+        let store: Arc<dyn ObjectStore> = Arc::new(InMemory::new());
+        let writer = Arc::new(ParquetWriter::new(store.clone()));
+        let compactor = compactor(catalog.clone(), writer.clone(), store);
+
+        // Two files of an hour that ended a day ago.
+        let hour = 3_600_000_000;
+        let start = (TimestampMicros::now().0 / hour - 24) * hour;
+        publish_at(
+            &stream,
+            &catalog,
+            &dataset,
+            &writer,
+            [start + 1, start + 10],
+            1,
+        )
+        .await;
+
+        assert_eq!(compactor.sweep_changed(&stream).await.unwrap(), 1);
+
+        // The merge changed the dataset: it is read again, and now left with nothing to merge.
+        assert_eq!(compactor.sweep_changed(&stream).await.unwrap(), 0);
+        let read = catalog.snapshot_calls();
+
+        assert_eq!(compactor.sweep_changed(&stream).await.unwrap(), 0);
+        assert_eq!(catalog.snapshot_calls(), read);
+
+        // A new file changes it again.
+        publish_at(
+            &stream,
+            &catalog,
+            &dataset,
+            &writer,
+            [start + 20, start + 30],
+            5,
+        )
+        .await;
+        compactor.sweep_changed(&stream).await.unwrap();
+        assert_eq!(catalog.snapshot_calls(), read + 1);
     }
 
     #[tokio::test]

@@ -3,8 +3,11 @@
 
 //! compactor 角色：周期合并小 parquet + retention 扫描。
 //!
-//! - 每 `interval_secs` 一次 tick：遍历所有 org / stream，逐个 `sweep_one + retention_sweep`；
+//! - 每 `interval_secs` 一次完整扫描：遍历所有 org / stream，逐个 `sweep_one + retention_sweep`；
 //!   指标流随后让指标目录忘掉保留期之前的部分。
+//! - 两次完整扫描之间每 [`CHANGED_SWEEP_INTERVAL`] 合并一次最近的分区（`sweep_changed`）：只看
+//!   上次扫描之后有新文件、或还有分区等着写完的数据集，写入停下后很快就合并成大文件，查询不用
+//!   等下一次完整扫描。
 //! - 多个 compactor 节点按数据流分担：每个数据流只由它的 owner 节点处理（见
 //!   [`WorkOwnership`]），合并、降采样、retention 因此始终在同一个节点上依次执行。
 //! - 并发上限 `max_concurrent_groups` 用 `tokio::sync::Semaphore` 控制（同一 tick 内
@@ -23,7 +26,11 @@ use kernel::{
 };
 use object_store::{ObjectStore, ObjectStoreExt, path::Path as ObjPath};
 use postgres::repositories::investigation_blobs::InvestigationBlobRepository;
-use tokio::{sync::Semaphore, task::JoinHandle};
+use tokio::{
+    sync::Semaphore,
+    task::JoinHandle,
+    time::{Instant, MissedTickBehavior},
+};
 
 use crate::{app::cluster::WorkOwnership, infra::storage::compactor::Compactor};
 
@@ -32,6 +39,19 @@ const INVESTIGATION_BLOB_TTL_SECS: i64 = 7 * 86_400;
 
 /// 归属指标里这项工作的名字。
 const WORK: &str = "compaction";
+
+/// 两次完整扫描之间合并最近分区的间隔。数据集没有变化时这一轮只读一次它的版本号。
+const CHANGED_SWEEP_INTERVAL: Duration = Duration::from_secs(30);
+
+/// 一轮处理哪些事。
+#[derive(Clone, Copy)]
+enum Pass {
+    /// 合并全部保留期内的小文件、按天合并、降采样和 retention；`default_retention_days` 是数据流
+    /// 没有设置保留天数时保留的天数。
+    Full { default_retention_days: u32 },
+    /// 只合并有变化的数据集最近的分区。
+    Changed,
+}
 
 /// 启动后台 compactor tick 任务。
 ///
@@ -54,10 +74,13 @@ pub fn spawn_compactor_loop(
     let interval = Duration::from_secs(settings.interval_secs.max(1) as u64);
 
     tokio::spawn(async move {
-        let mut ticker = tokio::time::interval(interval);
-        // 第一次 tick 立刻触发（spec 没强制 skip），但为避免与 intake replay 抢资源稍微 delay 一下
+        let mut ticker = tokio::time::interval(interval.min(CHANGED_SWEEP_INTERVAL));
+        ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+
+        // 第一次 tick 立刻触发；启动时先不扫，避免与 intake replay 抢资源。
         ticker.tick().await;
         let mut blob_sweep_at = TimestampMicros::now().0;
+        let mut full_at = Instant::now() + interval;
 
         loop {
             ticker.tick().await;
@@ -67,6 +90,27 @@ pub fn spawn_compactor_loop(
                 tracing::info!("compactor draining; stopping compaction loop");
                 break;
             }
+
+            if Instant::now() < full_at {
+                let changed = run_once(
+                    &compactor,
+                    orgs.as_ref(),
+                    streams.as_ref(),
+                    &metric_directory,
+                    &ownership,
+                    &sem,
+                    Pass::Changed,
+                )
+                .await;
+
+                if let Err(error) = changed {
+                    tracing::warn!(%error, "compactor sweep of changed datasets failed");
+                }
+
+                continue;
+            }
+
+            full_at = Instant::now() + interval;
 
             // 数据流没有设置保留天数时用平台设置里的天数。读不出时这一轮不做：按猜的天数删数据
             // 收不回来。
@@ -85,7 +129,9 @@ pub fn spawn_compactor_loop(
                 &metric_directory,
                 &ownership,
                 &sem,
-                default_retention_days,
+                Pass::Full {
+                    default_retention_days,
+                },
             )
             .await
             {
@@ -119,8 +165,7 @@ pub fn spawn_compactor_loop(
     })
 }
 
-/// 处理本节点拥有的全部数据流，返回其数量。`default_retention_days` 是数据流没有设置保留天数
-/// 时保留的天数。
+/// 对本节点拥有的全部数据流做一轮 `pass`，返回其数量。
 async fn run_once(
     compactor: &Arc<Compactor>,
     orgs: &dyn OrganizationRepository,
@@ -128,7 +173,7 @@ async fn run_once(
     metric_directory: &Arc<dyn MetricDirectory>,
     ownership: &WorkOwnership,
     sem: &Arc<Semaphore>,
-    default_retention_days: u32,
+    pass: Pass,
 ) -> anyhow::Result<usize> {
     let org_list = orgs.list().await?;
     let now = TimestampMicros::now();
@@ -144,6 +189,23 @@ async fn run_once(
             if !ownership.owns(stream.id.as_str()).await {
                 continue;
             }
+
+            let Pass::Full {
+                default_retention_days,
+            } = pass
+            else {
+                let compactor = compactor.clone();
+
+                handles.push(tokio::spawn(async move {
+                    let _permit = permit;
+
+                    if let Err(error) = compactor.sweep_changed(&stream).await {
+                        tracing::warn!(stream = %stream.name, %error, "sweep_changed failed");
+                    }
+                }));
+
+                continue;
+            };
 
             // 按天合并与降采样是数据流自己的设置；读不出时这一轮都不做。
             let (daily_merge, downsample) = match streams.get_settings(&stream.id).await {
@@ -258,7 +320,9 @@ mod tests {
             &(Arc::new(MemoryMetricDirectory::default()) as Arc<dyn MetricDirectory>),
             &ownership,
             &Arc::new(Semaphore::new(4)),
-            30,
+            Pass::Full {
+                default_retention_days: 30,
+            },
         )
         .await
         .unwrap()
