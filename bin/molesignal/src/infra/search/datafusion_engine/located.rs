@@ -34,7 +34,7 @@ use crate::infra::query::{
 };
 
 /// Rows of the largest page found first: the rows of a larger one take most pages anyway.
-pub(super) const MAX_ROWS: usize = 2_000;
+const MAX_ROWS: usize = 2_000;
 
 /// Files to read, and the rows to read of each by its object key.
 type Located = (Vec<QueryFile>, HashMap<String, ParquetRowSelection>);

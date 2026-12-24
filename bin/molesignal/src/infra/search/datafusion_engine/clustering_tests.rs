@@ -329,3 +329,81 @@ async fn an_equality_on_the_clustering_field_finds_every_row_of_its_value() {
         vec![json!(20)]
     );
 }
+
+/// A page of one large file is read from the band of the window nearest its end, and gets the rows
+/// it would get from the whole file: when the first band fills it, when only wider ones do, when
+/// the matching rows lie at the far end, and when there are fewer of them than it asks for.
+#[tokio::test]
+async fn a_page_of_one_large_file_is_the_page_of_all_its_rows() {
+    const ROWS: i64 = 120_000;
+    const STEP: i64 = 30_000;
+
+    let directory = tempfile::tempdir().unwrap();
+    let store: Arc<dyn ObjectStore> =
+        Arc::new(LocalFileSystem::new_with_prefix(directory.path()).unwrap());
+
+    let stream = definition();
+    let rows: Vec<(i64, &str)> = (0..ROWS)
+        .map(|row| (HOUR + row * STEP, SERVICES[row as usize % 3]))
+        .collect();
+
+    let file = write(&ParquetWriter::new(store.clone()), &stream, 0, &rows).await;
+
+    let world = World {
+        engine: DataFusionEngine::new(
+            Arc::new(Files(vec![file])) as Arc<dyn QueryFileSource>,
+            store,
+        )
+        .with_streams(Arc::new(Streams(stream))),
+        _directory: directory,
+    };
+
+    let early = HOUR + 40 * STEP;
+    let late = HOUR + (ROWS - 40) * STEP;
+
+    type Holds = Box<dyn Fn(i64, &str) -> bool>;
+
+    let conditions: Vec<(String, Holds)> = vec![
+        ("true".into(), Box::new(|_, _| true)),
+        (
+            "service = 'a' OR service = 'c'".into(),
+            Box::new(|_, service| service != "b"),
+        ),
+        (
+            format!("value < {early} OR value > {late}"),
+            Box::new(move |time, _| time < early || time > late),
+        ),
+        (
+            format!("value < {early} OR value < 0"),
+            Box::new(move |time, _| time < early),
+        ),
+        ("value < 0 OR value = 1".into(), Box::new(|_, _| false)),
+    ];
+
+    for (condition, holds) in &conditions {
+        let mut expected: Vec<i64> = rows
+            .iter()
+            .filter(|(time, service)| holds(*time, service))
+            .map(|(time, _)| *time)
+            .collect();
+
+        for direction in ["ASC", "DESC"] {
+            for limit in [50, 3_000] {
+                let sql = format!(
+                    "SELECT value, _timestamp FROM logs WHERE {condition} \
+                     ORDER BY _timestamp {direction} LIMIT {limit}"
+                );
+
+                let page: Vec<Value> = expected
+                    .iter()
+                    .take(limit)
+                    .map(|time| json!(time))
+                    .collect();
+
+                assert_eq!(values(&world, &sql).await, page, "{sql}");
+            }
+
+            expected.reverse();
+        }
+    }
+}
