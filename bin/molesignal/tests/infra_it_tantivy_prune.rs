@@ -38,7 +38,7 @@ use molesignal::infra::{
     caching::IndexHandleCache,
     query::tantivy_pruner::TantivyPruner,
     search::{datafusion_engine::DataFusionEngine, tantivy_index::IndexHandle},
-    storage::parquet::writer::ParquetWriter,
+    storage::parquet::writer::{FileLayout, ParquetWriter},
 };
 use object_store::{ObjectStore, local::LocalFileSystem};
 use settings::CacheLayerSettings;
@@ -155,13 +155,15 @@ async fn write_indexed_fixture(
             );
 
             writer
-                .flush_catalog_clustered(
+                .flush_catalog_with_layout(
                     stream,
                     dataset,
                     &provenance,
                     batch,
-                    None,
-                    Some(clustering),
+                    &FileLayout {
+                        clustering: Some(clustering.clone()),
+                        ..FileLayout::default()
+                    },
                 )
                 .await
                 .unwrap()

@@ -19,10 +19,12 @@ use crate::domain::{masking::FieldMaskingOverride, storage::StreamTypeId};
 mod address;
 mod clustering;
 mod partition;
+mod text;
 
 pub use address::{address_key, address_number, cidr_range, parse_address_key};
 pub use clustering::{Clustering, DEFAULT_CLUSTERING_INTERVAL};
 pub use partition::{FieldPartition, FieldPartitions, PartitionScheme};
+pub use text::{MESSAGE_FIELDS, TextCompression};
 
 /// MoleSignal 自身遥测使用的精确保留流名。仅该名字保留，其他 `_` 前缀不受影响。
 pub const MOLESIGNAL_SYSTEM_STREAM: &str = "_molesignal";
@@ -313,6 +315,10 @@ pub struct StreamSettings {
     /// default: rows in time order.
     #[serde(default, skip_serializing_if = "Clustering::is_empty")]
     pub clustering: Clustering,
+    /// Logs: the codec of the message field and the `ngram` fields, see [`TextCompression`]. LZ4
+    /// by default. Files written from then on follow it, merged files included.
+    #[serde(default)]
+    pub text_compression: TextCompression,
     /// 最近一次改已有字段索引的时刻（微秒），由服务端在保存设置时记下。在这之前建索引的段（见
     /// [`crate::domain::storage::ColumnStats::indexed_at_micros`]）由后台按新设置重建。
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -332,6 +338,7 @@ impl Default for StreamSettings {
             downsample: Downsample::default(),
             partitions: FieldPartitions::default(),
             clustering: Clustering::default(),
+            text_compression: TextCompression::default(),
             index_changed_at: None,
         }
     }

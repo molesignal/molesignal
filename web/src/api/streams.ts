@@ -70,7 +70,12 @@ export interface StreamSettings {
   partitions?: StreamFieldPartition[];
   /** Logs: the order of the rows inside newly written files; no fields means time order. */
   clustering?: StreamClustering;
+  /** Logs: the codec of the message field and the ngram fields; LZ4 by default. */
+  textCompression?: StreamTextCompression;
 }
+
+/** LZ4 scans text faster; zstd stores it smaller. */
+export type StreamTextCompression = 'lz4' | 'zstd';
 
 /**
  * Rows of a newly written log file sit in time slices `interval` microseconds wide, newest first,
@@ -212,6 +217,7 @@ export function defaultStreamSettings(settings?: Partial<StreamSettings> | null)
     },
     partitions: settings?.partitions ?? [],
     clustering: settings?.clustering ?? { fields: [], interval: DEFAULT_CLUSTERING_INTERVAL },
+    textCompression: settings?.textCompression ?? 'lz4',
   };
 }
 

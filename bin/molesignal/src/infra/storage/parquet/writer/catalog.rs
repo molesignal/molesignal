@@ -11,7 +11,7 @@ use domain::{
         ObjectChecksum, ObjectKey, PhysicalDataset, SchemaFingerprint, SegmentState, StoredObject,
         type_id,
     },
-    stream::{Clustering, FieldPartitions, StreamDefinition},
+    stream::{Clustering, FieldPartitions, StreamDefinition, TextCompression},
 };
 use kernel::{Error, Result, time::TimestampMicros};
 use object_store::{ObjectStore, ObjectStoreExt, PutMode, PutOptions, PutPayload, path::Path};
@@ -37,6 +37,16 @@ struct Piece {
     sharding: Option<FieldPartitions>,
     /// The order of the rows inside the segment's file, see [`Clustering`].
     clustering: Option<Clustering>,
+    text_compression: TextCompression,
+}
+
+/// How a flush lays out a stream's rows in files: the shards it splits them into, the order of the
+/// rows inside each file, and the codec of the text columns of a logs stream.
+#[derive(Debug, Clone, Default)]
+pub struct FileLayout {
+    pub sharding: Option<FieldPartitions>,
+    pub clustering: Option<Clustering>,
+    pub text_compression: TextCompression,
 }
 
 impl ParquetWriter {
@@ -72,28 +82,24 @@ impl ParquetWriter {
         batch: RecordBatch,
         sharding: Option<&FieldPartitions>,
     ) -> Result<Vec<DataSegment>> {
-        self.write_catalog_to_store(
-            store,
-            stream,
-            dataset,
-            Some(provenance),
-            batch,
-            sharding,
-            None,
-        )
-        .await
+        let layout = FileLayout {
+            sharding: sharding.cloned(),
+            ..FileLayout::default()
+        };
+
+        self.write_catalog_to_store(store, stream, dataset, Some(provenance), batch, &layout)
+            .await
     }
 
-    /// [`Self::flush_catalog`], with the rows of each file in the order `clustering` gives them
-    /// where it applies (see [`Clustering`]).
-    pub async fn flush_catalog_clustered(
+    /// [`Self::flush_catalog`], with the files laid out as `layout` says: the rows of each file in
+    /// the order its clustering gives them where that applies (see [`Clustering`]).
+    pub async fn flush_catalog_with_layout(
         &self,
         stream: &StreamDefinition,
         dataset: &PhysicalDataset,
         provenance: &FlushProvenance,
         batch: RecordBatch,
-        sharding: Option<&FieldPartitions>,
-        clustering: Option<&Clustering>,
+        layout: &FileLayout,
     ) -> Result<Vec<DataSegment>> {
         self.write_catalog_to_store(
             self.object_store.as_ref(),
@@ -101,8 +107,7 @@ impl ParquetWriter {
             dataset,
             Some(provenance),
             batch,
-            sharding,
-            clustering,
+            layout,
         )
         .await
     }
@@ -121,13 +126,11 @@ impl ParquetWriter {
             dataset,
             None,
             batch,
-            None,
-            None,
+            &FileLayout::default(),
         )
         .await
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn write_catalog_to_store(
         &self,
         store: &dyn ObjectStore,
@@ -135,8 +138,7 @@ impl ParquetWriter {
         dataset: &PhysicalDataset,
         provenance: Option<&FlushProvenance>,
         batch: RecordBatch,
-        sharding: Option<&FieldPartitions>,
-        clustering: Option<&Clustering>,
+        layout: &FileLayout,
     ) -> Result<Vec<DataSegment>> {
         if dataset.organization_id != stream.org_id || dataset.logical_stream_id != stream.id {
             return Err(Error::invalid(format!(
@@ -155,7 +157,7 @@ impl ParquetWriter {
         let mut files: Vec<(u16, Option<FieldPartitions>, Vec<u32>)> = Vec::new();
 
         for rows in partitions {
-            let shards = sharding.and_then(|partitions| {
+            let shards = layout.sharding.as_ref().and_then(|partitions| {
                 rows_by_shard(&batch, &rows, partitions).map(|shards| (partitions, shards))
             });
 
@@ -180,7 +182,8 @@ impl ParquetWriter {
                         batch,
                         shard,
                         sharding,
-                        clustering: clustering.cloned(),
+                        clustering: layout.clustering.clone(),
+                        text_compression: layout.text_compression,
                     };
 
                     self.write_catalog_partition(

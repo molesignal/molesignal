@@ -23,7 +23,7 @@ use domain::{
     },
     stream::{
         FieldDef, FieldType, Retention, Schema, StreamDefinition, StreamIndexType,
-        StreamRepository, StreamType,
+        StreamRepository, StreamSettings, StreamType,
     },
 };
 use futures::StreamExt;
@@ -180,7 +180,7 @@ async fn it_compactor_merges_5_files_into_1_via_pg() {
         .sweep_one(
             &stream,
             TimeRange::new(TimestampMicros(0), TimestampMicros(i64::MAX)),
-            true,
+            &StreamSettings::default(),
         )
         .await
         .unwrap();

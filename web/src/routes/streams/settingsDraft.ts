@@ -63,6 +63,8 @@ export interface StreamDraft {
   /** Logs: the fields rows are clustered by, at most two, and the time slice in microseconds. */
   clusteringFields: string[];
   clusteringInterval: number;
+  /** Logs: the codec of the message field and the ngram fields. */
+  textCompression: streamsApi.StreamTextCompression;
   /** 写入时第一次出现的字段按名字定索引，按次序第一条匹配的生效。 */
   indexPatterns: streamsApi.StreamIndexPattern[];
 }
@@ -90,6 +92,7 @@ export function toDraft(stream: streamsApi.StreamSummary): StreamDraft {
     clusteringFields: stream.settings.clustering?.fields ?? [],
     clusteringInterval:
       stream.settings.clustering?.interval ?? streamsApi.DEFAULT_CLUSTERING_INTERVAL,
+    textCompression: stream.settings.textCompression ?? 'lz4',
     indexPatterns: stream.settings.indexPatterns ?? [],
   };
 }
@@ -158,6 +161,7 @@ export function payloadForDraft(draft: StreamDraft): streamsApi.UpdateStreamSett
     },
     partitions: partitionsForDraft(draft),
     clustering: clusteringForDraft(draft),
+    textCompression: draft.textCompression,
     indexPatterns: draft.indexPatterns
       .map((pattern) => ({ ...pattern, pattern: pattern.pattern.trim() }))
       .filter((pattern) => pattern.pattern),

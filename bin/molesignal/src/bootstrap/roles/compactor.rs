@@ -18,7 +18,7 @@ use std::{sync::Arc, time::Duration};
 use domain::{
     iam::{InstanceSettingsRepository, OrganizationRepository},
     metrics::MetricDirectory,
-    stream::{Downsample, StreamRepository, StreamType},
+    stream::{Downsample, StreamRepository, StreamSettings, StreamType},
 };
 use kernel::{
     drain::DrainController,
@@ -190,6 +190,21 @@ async fn run_once(
                 continue;
             }
 
+            // 合并后的文件怎么写、按天合并与降采样都是数据流自己的设置；读不出时这一轮不按天合并、
+            // 不降采样，合并后的文件按默认设置写。
+            let settings = match streams.get_settings(&stream.id).await {
+                Ok(settings) => settings,
+                Err(error) => {
+                    tracing::warn!(stream = %stream.name, %error, "stream settings unreadable");
+
+                    StreamSettings {
+                        daily_merge: false,
+                        downsample: Downsample::default(),
+                        ..StreamSettings::default()
+                    }
+                }
+            };
+
             let Pass::Full {
                 default_retention_days,
             } = pass
@@ -199,21 +214,12 @@ async fn run_once(
                 handles.push(tokio::spawn(async move {
                     let _permit = permit;
 
-                    if let Err(error) = compactor.sweep_changed(&stream).await {
+                    if let Err(error) = compactor.sweep_changed(&stream, &settings).await {
                         tracing::warn!(stream = %stream.name, %error, "sweep_changed failed");
                     }
                 }));
 
                 continue;
-            };
-
-            // 按天合并与降采样是数据流自己的设置；读不出时这一轮都不做。
-            let (daily_merge, downsample) = match streams.get_settings(&stream.id).await {
-                Ok(settings) => (settings.daily_merge, settings.downsample),
-                Err(error) => {
-                    tracing::warn!(stream = %stream.name, %error, "stream settings unreadable");
-                    (false, Downsample::default())
-                }
             };
 
             let compactor = compactor.clone();
@@ -230,14 +236,17 @@ async fn run_once(
                     ));
 
                 if let Err(e) = compactor
-                    .sweep_one(&stream, TimeRange::new(lookback, now), daily_merge)
+                    .sweep_one(&stream, TimeRange::new(lookback, now), &settings)
                     .await
                 {
                     tracing::warn!(stream = %stream.name, error = %e, "sweep_one failed");
                 }
 
                 // 降采样：把早于阈值的 metrics 预聚合成时间桶（关闭时 no-op）。
-                if let Err(e) = compactor.downsample_sweep(&stream, downsample).await {
+                if let Err(e) = compactor
+                    .downsample_sweep(&stream, settings.downsample)
+                    .await
+                {
                     tracing::warn!(stream = %stream.name, error = %e, "downsample_sweep failed");
                 }
 

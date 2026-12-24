@@ -20,7 +20,7 @@ mod tokens;
 mod tests;
 
 pub use change::Change;
-use domain::stream::Schema;
+use domain::stream::{MESSAGE_FIELDS, Schema};
 use kernel::{Error, Result, ids::Id, time::TimeRange};
 pub use report::{BaselineStretch, LevelCount, Pattern, PatternReport, Span};
 pub use tokens::{Token, Wild};
@@ -36,12 +36,6 @@ const SAMPLE_PARTS: i64 = 4;
 
 /// The most patterns a report lists.
 pub const MAX_LIMIT: usize = 200;
-
-/// The fields a log says its message in, in the order they are looked for: those of the Logs page
-/// first, so the patterns are of the field the page reads.
-pub const MESSAGE_FIELDS: &[&str] = &[
-    "message", "body", "summary", "log", "event", "error", "msg", "content", "text",
-];
 
 /// The fields a log says its level in, in the order they are looked for.
 const LEVEL_FIELDS: &[&str] = &[
@@ -104,8 +98,9 @@ pub fn message_field(schema: &Schema, stream: &str, asked: Option<&str>) -> Resu
         Some(field) => Err(Error::invalid(format!(
             "stream `{stream}` has no field `{field}`"
         ))),
-        None => find_field(schema, MESSAGE_FIELDS)
-            .map(str::to_owned)
+        None => schema
+            .message_field()
+            .map(|field| field.name.clone())
             .ok_or_else(|| {
                 Error::invalid(format!(
                     "stream `{stream}` has none of the message fields {}: name the field that \
@@ -118,36 +113,9 @@ pub fn message_field(schema: &Schema, stream: &str, asked: Option<&str>) -> Resu
 
 /// The field a stream says its level in, other than its message field.
 pub fn level_field(schema: &Schema, message: &str) -> Option<String> {
-    find_field(schema, LEVEL_FIELDS)
+    schema
+        .find_field(LEVEL_FIELDS)
+        .map(|field| field.name.as_str())
         .filter(|level| *level != message)
         .map(str::to_owned)
-}
-
-/// Letters and digits alone: `log.level`, `log_level` and `logLevel` are one name.
-fn plain(name: &str) -> String {
-    name.chars()
-        .filter(char::is_ascii_alphanumeric)
-        .map(|character| character.to_ascii_lowercase())
-        .collect()
-}
-
-/// The stream's field for a meaning: one named exactly as one of `names`, in their order, or else
-/// one whose plain name is.
-fn find_field<'a>(schema: &'a Schema, names: &[&str]) -> Option<&'a str> {
-    let exact = names
-        .iter()
-        .find_map(|name| schema.fields.iter().find(|field| field.name == *name));
-
-    let loose = || {
-        names.iter().find_map(|name| {
-            let wanted = plain(name);
-
-            schema
-                .fields
-                .iter()
-                .find(|field| plain(&field.name) == wanted)
-        })
-    };
-
-    exact.or_else(loose).map(|field| field.name.as_str())
 }

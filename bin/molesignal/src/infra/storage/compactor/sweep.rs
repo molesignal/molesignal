@@ -9,7 +9,7 @@ use std::{collections::HashMap, sync::Mutex};
 
 use domain::{
     storage::{DataSegment, PhysicalDataset, PhysicalDatasetId},
-    stream::{StreamDefinition, StreamType},
+    stream::{StreamDefinition, StreamSettings, StreamType, TextCompression},
 };
 use kernel::{
     Result,
@@ -63,20 +63,26 @@ impl Compactor {
             molesignal.stream.type = ?stream.stream_type
         )
     )]
-    /// Merges the small files of `stream` in `time_range`; `daily_merge` is the stream's own
-    /// setting to merge each small finished day into one file as well.
+    /// Merges the small files of `stream` in `time_range`, each small finished day into one file
+    /// as well where its `settings` say so, and writes the merged files as they say.
     pub async fn sweep_one(
         &self,
         stream: &StreamDefinition,
         time_range: TimeRange,
-        daily_merge: bool,
+        settings: &StreamSettings,
     ) -> Result<usize> {
         let datasets = self.datasets_for_stream(stream).await?;
         let mut total = 0;
 
         for dataset in &datasets {
             total += self
-                .sweep_dataset(stream, dataset, time_range, daily_merge)
+                .sweep_dataset(
+                    stream,
+                    dataset,
+                    time_range,
+                    settings.daily_merge,
+                    settings.text_compression,
+                )
                 .await?;
         }
 
@@ -94,8 +100,13 @@ impl Compactor {
         )
     )]
     /// Merges the small files of the recent partitions of `stream`, in the datasets that changed
-    /// since a sweep left them with nothing to merge. Days are merged by [`Self::sweep_one`] only.
-    pub async fn sweep_changed(&self, stream: &StreamDefinition) -> Result<usize> {
+    /// since a sweep left them with nothing to merge, writing the merged files as its `settings`
+    /// say. Days are merged by [`Self::sweep_one`] only.
+    pub async fn sweep_changed(
+        &self,
+        stream: &StreamDefinition,
+        settings: &StreamSettings,
+    ) -> Result<usize> {
         let now = TimestampMicros::now();
         let recent = TimeRange::new(TimestampMicros(now.0.saturating_sub(RECENT_MICROS)), now);
         let datasets = self.datasets_for_stream(stream).await?;
@@ -103,7 +114,9 @@ impl Compactor {
 
         for dataset in &datasets {
             if !self.settled.is_settled(dataset) {
-                total += self.sweep_dataset(stream, dataset, recent, false).await?;
+                total += self
+                    .sweep_dataset(stream, dataset, recent, false, settings.text_compression)
+                    .await?;
             }
         }
 
@@ -116,6 +129,7 @@ impl Compactor {
         dataset: &PhysicalDataset,
         time_range: TimeRange,
         daily_merge: bool,
+        text: TextCompression,
     ) -> Result<usize> {
         let target_bytes = self.settings.target_bytes();
         let segments = self.snapshot_dataset(stream, dataset, time_range).await?;
@@ -168,7 +182,10 @@ impl Compactor {
             let merging = validate_group(&group, &dataset.id);
 
             let outcome = match merging {
-                Ok(partition) => self.merge_into(stream, dataset, &group, partition).await,
+                Ok(partition) => {
+                    self.merge_into(stream, dataset, &group, partition, text)
+                        .await
+                }
                 Err(error) => Err(error),
             };
 
@@ -183,7 +200,7 @@ impl Compactor {
                 segments
             };
 
-            merged_groups += self.merge_days(stream, dataset, segments).await;
+            merged_groups += self.merge_days(stream, dataset, segments, text).await;
         }
 
         Ok(merged_groups)
@@ -195,6 +212,7 @@ impl Compactor {
         stream: &StreamDefinition,
         dataset: &PhysicalDataset,
         segments: Vec<DataSegment>,
+        text: TextCompression,
     ) -> usize {
         let segments = segments.into_iter().filter(valid_primary);
         let days = daily_groups(
@@ -206,7 +224,7 @@ impl Compactor {
 
         for (day, group) in days {
             let outcome = match validate_day(&group, &dataset.id, day) {
-                Ok(()) => self.merge_into(stream, dataset, &group, day).await,
+                Ok(()) => self.merge_into(stream, dataset, &group, day, text).await,
                 Err(error) => Err(error),
             };
 

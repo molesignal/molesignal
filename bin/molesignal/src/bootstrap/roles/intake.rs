@@ -21,7 +21,7 @@ use dashmap::DashMap;
 use domain::{
     intake::{IntakeBatch, IntakeResult, IntakeSink},
     storage::{DatasetTypeId, FileCatalog, PhysicalDatasetId, WriterEpoch},
-    stream::{Clustering, FieldPartitions, StreamRepository},
+    stream::StreamRepository,
 };
 use kernel::{Result, drain::DrainController, health::Probe, ids::Id};
 use postgres::cipher::FieldKeyService;
@@ -33,7 +33,7 @@ use crate::infra::{
     intake::{
         AdaptiveRotation, BufferKey, BufferPool, DatasetResolver, DurableIntakeSink, ObjectWal,
     },
-    storage::parquet::writer::ParquetWriter,
+    storage::parquet::writer::{FileLayout, ParquetWriter},
 };
 
 /// WAL objects a committed flush covers whose deletion still has to be retried.
@@ -48,14 +48,6 @@ const DEFAULT_TAKEOVER_BYTE_CAP: usize = 512 * 1024 * 1024;
 
 /// How long a stream's file layout read from its settings is used before it is read again.
 const LAYOUT_TTL: Duration = Duration::from_secs(30);
-
-/// How a flush lays out a stream's rows in files: the shards it splits them into and the order of
-/// the rows inside each file.
-#[derive(Debug, Clone, Default)]
-struct FileLayout {
-    sharding: Option<FieldPartitions>,
-    clustering: Option<Clustering>,
-}
 
 pub struct IntakeWorker {
     sink: Arc<DurableIntakeSink>,

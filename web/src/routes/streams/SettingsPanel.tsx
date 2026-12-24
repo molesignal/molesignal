@@ -347,6 +347,24 @@ export function SettingsPanel({
           />
           <PartitionFields draft={draft} onChange={onChange} />
           {clusters && <ClusteringFields draft={draft} onChange={onChange} />}
+          {clusters && (
+            <FormField
+              label={t('explore.runtime.text_compression')}
+              hint={t('explore.runtime.text_compression_hint')}
+            >
+              <FormSelect
+                ariaLabel={t('explore.runtime.text_compression')}
+                value={draft.textCompression}
+                onChange={(textCompression) =>
+                  onChange({ textCompression: textCompression as streamsApi.StreamTextCompression })
+                }
+                options={[
+                  { value: 'lz4', label: t('explore.runtime.text_compression_lz4') },
+                  { value: 'zstd', label: t('explore.runtime.text_compression_zstd') },
+                ]}
+              />
+            </FormField>
+          )}
         </StreamSettingsSection>
       )}
 

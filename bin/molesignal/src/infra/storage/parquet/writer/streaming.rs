@@ -15,7 +15,7 @@ use domain::{
         Artifact, ArtifactId, ArtifactRole, ArtifactState, ArtifactTypeId, DataSegment,
         IndexTypeId, Partition, PhysicalDataset, SegmentId, SegmentState, StoredObject, type_id,
     },
-    stream::{Clustering, StreamDefinition},
+    stream::{Clustering, StreamDefinition, TextCompression},
 };
 use futures::{Stream, StreamExt};
 use kernel::{
@@ -51,9 +51,11 @@ const ROW_GROUP_BYTES: usize = 64 * 1024 * 1024;
 
 impl ParquetWriter {
     /// Writes one Segment of `partition` from `batches`, which arrive in the storage order and
-    /// aligned to `schema`, clustered by `clustering` when it is given. Like
-    /// [`Self::write_compaction_catalog`], the Segment becomes visible only through
-    /// `FileCatalog::replace_segments`; a write that fails leaves no object behind.
+    /// aligned to `schema`, clustered by `clustering` when it is given, with the text columns of
+    /// logs in the codec `text` names. Like [`Self::write_compaction_catalog`], the Segment becomes
+    /// visible only through `FileCatalog::replace_segments`; a write that fails leaves no object
+    /// behind.
+    #[allow(clippy::too_many_arguments)]
     pub async fn write_sorted_segment(
         &self,
         stream: &StreamDefinition,
@@ -61,6 +63,7 @@ impl ParquetWriter {
         partition: Partition,
         schema: SchemaRef,
         clustering: Option<&Clustering>,
+        text: TextCompression,
         batches: impl Stream<Item = Result<RecordBatch>> + Send,
     ) -> Result<DataSegment> {
         let segment_id = SegmentId::generate();
@@ -89,7 +92,7 @@ impl ParquetWriter {
         let mut whole_blocks =
             (!ngram_columns(stream, &schema).is_empty()).then(|| WholeBlocks::new(schema.clone()));
 
-        let properties = writer_properties(stream, &schema)
+        let properties = writer_properties(stream, &schema, text)
             .set_max_row_group_bytes(whole_blocks.is_none().then_some(ROW_GROUP_BYTES))
             .build();
 

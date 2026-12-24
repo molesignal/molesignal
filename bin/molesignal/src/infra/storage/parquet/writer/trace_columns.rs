@@ -68,7 +68,7 @@ mod tests {
         datatypes::Field,
     };
     use bytes::Bytes;
-    use domain::stream::{Schema, StreamDefinition, StreamType};
+    use domain::stream::{Schema, StreamDefinition, StreamType, TextCompression};
     use kernel::{ids::Id, time::TimestampMicros};
     use parquet::{
         arrow::{ArrowWriter, arrow_reader::ParquetRecordBatchReaderBuilder},
@@ -129,7 +129,7 @@ mod tests {
             updated_at: TimestampMicros::now(),
         };
 
-        let properties = writer_properties(&stream, &schema).build();
+        let properties = writer_properties(&stream, &schema, TextCompression::Lz4).build();
 
         let mut file = Vec::new();
         let mut writer = ArrowWriter::try_new(&mut file, schema, Some(properties)).unwrap();
