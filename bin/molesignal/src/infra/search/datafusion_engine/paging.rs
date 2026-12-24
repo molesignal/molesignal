@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! 按时间取一页的语句：从最新（升序时最早）的文件读起，凑满一页即停，见 [`super::waves`]。文件
+//! 按时间取一页的语句：从最新（升序时最早）的行读起，凑满一页即停，见 [`super::waves`]。文件
 //! 到要读时才经过索引剪枝，剪掉的不读；等值条件命中很少行的文件只读命中的行所在的页，`LIKE` 只读
 //! 它可能成立的块。Where the files' minute counts tell the minutes the page lies in, it is read
 //! from those minutes alone, see [`super::newest`]. A small page whose conditions a scan can test on
-//! the encoded pages is found there first, and only its rows are read, see [`super::located`].
+//! the encoded pages is found there first, and only its rows are read, see [`super::located`]; any
+//! other page is read from the band of the window nearest its end, see [`super::waves`].
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -18,11 +19,11 @@ use object_store::ObjectStore;
 use super::{
     DataFusionEngine,
     blooms::FilterTerms,
-    located::{Locator, MAX_ROWS},
+    located::Locator,
     newest::page_window,
     selection::{rows_to_read, selections},
     tables::{TableInput, collect},
-    waves::{TimeOrder, Waves},
+    waves::{Extent, TimeOrder, Waves},
 };
 use crate::infra::query::{
     refutations::Refutations,
@@ -50,13 +51,10 @@ pub(super) struct Page<'a> {
     pub(super) filter_terms: &'a FilterTerms,
 }
 
-/// Whether a page by `order` of `table` is read here: something can be left unread.
-pub(super) fn applies(order: TimeOrder, table: &TableInput) -> bool {
-    match table.files.len() {
-        0 => !table.minute_keys.is_empty(),
-        1 => !table.minute_keys.is_empty() || order.fetch <= MAX_ROWS,
-        _ => true,
-    }
+/// Whether a page of `table` in time order is read here: something can be left unread, even of one
+/// file.
+pub(super) fn applies(table: &TableInput) -> bool {
+    !table.files.is_empty() || !table.minute_keys.is_empty()
 }
 
 /// 读出 `table` 上按 `order` 取的一页，返回结果与读过的行数。
@@ -111,9 +109,17 @@ pub(super) async fn read(
 
     let locator = Locator::new(&page, &table.name, page_size, time_range);
 
+    // Finding the rows first already stops where the page ends: a band would only have them found
+    // again each time it widens.
+    let extent = match &locator {
+        Some(_) => Extent::WholeFiles,
+        None => Extent::Band,
+    };
+
     let mut waves = Waves::new(
         order,
         std::mem::take(&mut table.files),
+        (time_range, extent),
         page.limit,
         pruner.is_some(),
         counted,
@@ -144,12 +150,13 @@ pub(super) async fn read(
             }
         }
 
-        // 剪枝后没有新文件可读：上一批的结果就是答案。
-        let Some(files) = waves.take() else {
+        // 剪枝后没有新文件可读、时间窗也没有变宽：上一批的结果就是答案。
+        let Some((files, window)) = waves.take() else {
             return Ok(last.unwrap_or_default());
         };
 
-        // 只给这一批新加入的文件找要读的行。
+        // 只给这一批新加入的文件找要读的行。They are found for the whole window, so they hold for
+        // every band of it and are found once.
         let found = selections(
             engine,
             &files[looked..],
@@ -178,7 +185,7 @@ pub(super) async fn read(
             None => (files, &table.selections),
         };
 
-        table.register(page.ctx, engine, reading, page.object_store_url, time_range)?;
+        table.register(page.ctx, engine, reading, page.object_store_url, window)?;
 
         let (_, batches) = collect(page.ctx, page.sql, page.limit).await?;
 

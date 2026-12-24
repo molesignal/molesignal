@@ -440,7 +440,7 @@ async fn plan(
         .flatten();
 
     let rows = match (order, main_table) {
-        (Some(order), Some(table)) if paging::applies(order, &table) => {
+        (Some(order), Some(table)) if paging::applies(&table) => {
             let page = Page {
                 engine,
                 ctx: &ctx,
