@@ -179,7 +179,8 @@ impl Compactor {
             }
         }
 
-        let (groups, invalid) = build_groups(candidates, target_bytes);
+        let now = TimestampMicros::now().0;
+        let (groups, invalid) = build_groups(candidates, target_bytes, now);
 
         for segment in invalid {
             failures().with_label_values(&["invalid_partition"]).inc();
