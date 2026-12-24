@@ -18,8 +18,8 @@
 //! 补齐这些文件，再执行一遍。没凑满时带放宽到 [`WAVE_GROWTH`] 倍的行数，直到读完整个时间窗。
 //!
 //! 文件到要加入时才经过索引剪枝，从最新的剪起，剪掉的不读；剪枝数出了每个文件最多有几行满足
-//! 条件时，第一批的带只放下这些行的一页（留 [`COUNTED_HEADROOM`] 倍余量）：条件只有整值等值时
-//! 一批通常就够。数不出时，第一批的带至少放下 [`FIRST_WAVE_ROWS`] 行。
+//! 条件时，第一批只加入够一页的那几个文件，带在其中放下 [`COUNTED_HEADROOM`] 页：条件只有整值
+//! 等值时一批通常就够。数不出时，第一批的带至少放下 [`FIRST_WAVE_ROWS`] 行。
 
 use std::{cmp::Reverse, collections::HashMap};
 
@@ -142,6 +142,9 @@ pub(super) enum Extent {
 /// What the next wave has to read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Want {
+    /// The first page of matches the index counted: the files that hold a page of them, and of
+    /// those a band with room for [`COUNTED_HEADROOM`] pages.
+    Page,
     /// This many rows: a band from the page's end of the window that the files' rows, spread evenly
     /// over each file's span, fill with them; of whole files, at least one more than the last wave.
     Reach(u64),
@@ -202,10 +205,9 @@ impl Waves {
             ..order
         };
 
-        let first = match (counted, extent) {
-            (true, Extent::Band) => (order.fetch as u64).saturating_mul(COUNTED_HEADROOM),
-            (true, Extent::WholeFiles) => order.fetch as u64,
-            (false, _) => FIRST_WAVE_ROWS.max(order.fetch as u64),
+        let want = match counted {
+            true => Want::Page,
+            false => Want::Reach(FIRST_WAVE_ROWS.max(order.fetch as u64)),
         };
 
         let checked = if check { 0 } else { files.len() };
@@ -221,7 +223,7 @@ impl Waves {
             taken: 0,
             band: None,
             ran: false,
-            want: Want::Reach(first.max(1)),
+            want,
             window,
         }
     }
@@ -306,8 +308,10 @@ impl Waves {
 
     /// 下一批要的文件数：`files` 的前这么多个，不少于上一批。
     fn needed(&self) -> usize {
-        if let (Want::Reach(rows), Extent::WholeFiles) = (self.want, self.extent) {
-            return self.files_holding(rows);
+        match (self.want, self.extent) {
+            (Want::Page, Extent::WholeFiles) => return self.files_holding(self.order.fetch as u64),
+            (Want::Reach(rows), Extent::WholeFiles) => return self.files_holding(rows),
+            _ => {}
         }
 
         let reaching = match self.wanted_band() {
@@ -346,6 +350,7 @@ impl Waves {
     /// The band that holds what the next wave wants; `None` for the whole window.
     fn wanted_band(&self) -> Option<i128> {
         let band = match self.want {
+            Want::Page => self.page_band()?,
             Want::Reach(rows) => self.reaching(rows as f64)?,
             Want::Boundary(time) if self.order.descending => {
                 i128::from(self.window.end.0) - i128::from(time)
@@ -355,6 +360,21 @@ impl Waves {
         };
 
         (band < self.width()).then_some(band)
+    }
+
+    /// The band of the first page of counted matches: never past the files that hold a page of them,
+    /// however few matches that leaves for the headroom.
+    fn page_band(&self) -> Option<i128> {
+        let page = self.order.fetch as u64;
+
+        let holding = self.files[..self.files_holding(page)]
+            .iter()
+            .map(|file| self.span(file).1)
+            .max()?;
+
+        let roomy = self.reaching(page.saturating_mul(COUNTED_HEADROOM).max(1) as f64);
+
+        Some(roomy.map_or(holding, |roomy| roomy.min(holding)))
     }
 
     /// The narrowest band that `rows` of the files' rows fall in, as far as their spans tell;
@@ -712,9 +732,9 @@ mod tests {
         assert!(!waves.next(&page(&[999])));
     }
 
-    /// Counted matches size the first band to a page and its headroom: with 120 matching rows in
-    /// each hourly file of 20 000, a page of 100 reads 800 of them, from the newest seven files.
-    /// Without counts the first band holds the newest 50 000 rows, from three files.
+    /// Counted matches size the first wave to the files that hold a page: with 30 matching rows in
+    /// each hourly file of 20 000, a page of 100 reads the newest four, and the headroom adds no
+    /// fifth. Without counts the first band holds the newest 50 000 rows, from three files.
     #[test]
     fn counted_matches_size_the_first_wave_to_one_page() {
         let order = TimeOrder {
@@ -739,12 +759,12 @@ mod tests {
             "pruned together, up to the first chunk"
         );
 
-        let matches = counts(&unchecked, 120);
+        let matches = counts(&unchecked, 30);
         waves.checked(unchecked, &matches);
 
         assert!(waves.unchecked().is_none());
         let (first, band) = waves.take().unwrap();
-        assert_eq!((first.len(), band), (7, window(333, 1_000)));
+        assert_eq!((first.len(), band), (4, window(600, 1_000)));
         assert_eq!(first[0].time_range.end.0, 999);
 
         let mut waves = Waves::new(
@@ -758,8 +778,36 @@ mod tests {
         assert_eq!(wave(&mut waves), Some((3, (750, 1_000))));
     }
 
+    /// One large file holds many pages of counted matches: the first wave reads room for eight pages,
+    /// and a page they do not fill widens the band to four times the matches.
+    #[test]
+    fn counted_matches_of_a_large_file_are_read_from_its_end() {
+        let order = TimeOrder {
+            descending: true,
+            fetch: 10,
+        };
+
+        let day = vec![file(0, 86_399, 8_640_000)];
+        let matches = counts(&day, 86_400);
+
+        let mut waves = Waves::new(
+            order,
+            day,
+            (window(0, 86_400), Extent::Band),
+            None,
+            true,
+            true,
+        );
+
+        let unchecked = waves.unchecked().unwrap().to_vec();
+        waves.checked(unchecked, &matches);
+        assert_eq!(wave(&mut waves), Some((1, (86_320, 86_400))));
+        assert!(waves.next(&page(&[86_399])));
+        assert_eq!(wave(&mut waves), Some((1, (86_080, 86_400))));
+    }
+
     /// Files are pruned as the waves need them, newest first and a chunk at a time: the index
-    /// reads stop once the counted rows fill the band, and a pruned file is never read.
+    /// reads stop once the counted rows fill a page, and a pruned file is never read.
     #[test]
     fn files_are_pruned_as_the_waves_reach_them() {
         let order = TimeOrder {
@@ -776,16 +824,16 @@ mod tests {
             true,
         );
 
-        // The first sixteen files: every other one holds 20 matching rows, too few for the band.
+        // The first sixteen files: every other one holds 5 matching rows, too few for a page.
         let unchecked = waves.unchecked().unwrap().to_vec();
         assert_eq!(unchecked.len(), 16);
         assert_eq!(unchecked[0].time_range.end.0, 3_999);
 
         let kept = unchecked.into_iter().step_by(2).collect::<Vec<_>>();
-        let matches = counts(&kept, 20);
+        let matches = counts(&kept, 5);
         waves.checked(kept, &matches);
 
-        // Eight kept files give 160 rows: the next files are pruned together.
+        // Eight kept files give 40 rows: the next files are pruned together.
         let unchecked = waves.unchecked().unwrap().to_vec();
         assert_eq!(
             unchecked.len(),
@@ -793,13 +841,13 @@ mod tests {
             "the files left after the first sixteen"
         );
 
-        let matches = counts(&unchecked, 20);
+        let matches = counts(&unchecked, 5);
         waves.checked(unchecked, &matches);
         assert!(waves.unchecked().is_none());
 
-        // 8 kept files of the first chunk and 12 more reach the band's 400 rows.
+        // 8 kept files of the first chunk and 2 more hold a page of 50 rows.
         let (first, band) = waves.take().unwrap();
-        assert_eq!((first.len(), band), (20, window(1_200, 4_000)));
+        assert_eq!((first.len(), band), (10, window(2_200, 4_000)));
         assert!(
             first[..8]
                 .iter()
