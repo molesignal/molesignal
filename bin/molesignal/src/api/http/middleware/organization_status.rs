@@ -5,18 +5,12 @@
 //! answers 403 at once, except on what gets someone out of it: signing out, the account itself, the
 //! list of organizations, and switching to another one.
 //!
-//! Sits inside `auth_layer`, to read the [`IamContext`] it adds. A request on the auth whitelist has
-//! none and passes.
+//! `auth_layer` asks it, next to what else it reads of a credential. A request on the auth whitelist
+//! has no organization and passes.
 
-use axum::{
-    extract::{Request, State},
-    middleware::Next,
-    response::Response,
-};
-use domain::iam::IamContext;
-use kernel::Error;
+use kernel::{Error, ids::Id};
 
-use crate::api::AppState;
+use crate::app::iam::IamService;
 
 /// Answered whatever the state of the organization: each with what lies under it.
 const RECOVERY_PATHS: &[&str] = &[
@@ -27,7 +21,7 @@ const RECOVERY_PATHS: &[&str] = &[
     "/api/v1/iam/capabilities",
 ];
 
-fn is_recovery_path(path: &str) -> bool {
+pub(super) fn is_recovery_path(path: &str) -> bool {
     let under = |parent: &str| {
         path.strip_prefix(parent)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
@@ -49,28 +43,17 @@ fn is_recovery_path(path: &str) -> bool {
     )
 }
 
-pub async fn organization_status_layer(
-    State(state): State<AppState>,
-    req: Request,
-    next: Next,
-) -> Result<Response, Error> {
-    let Some(organization) = req
-        .extensions()
-        .get::<IamContext>()
-        .map(|context| context.org_id.clone())
-    else {
-        return Ok(next.run(req).await);
-    };
-
-    if !is_recovery_path(req.uri().path()) {
-        state
-            .iam
-            .service
-            .ensure_organization_access(&organization)
-            .await?;
+/// Refuses a request to `path` when `organization` is disabled or gone.
+pub(super) async fn refuse_closed(
+    organization: &Id,
+    path: &str,
+    iam: &IamService,
+) -> Result<(), Error> {
+    if is_recovery_path(path) {
+        return Ok(());
     }
 
-    Ok(next.run(req).await)
+    iam.ensure_organization_access(organization).await
 }
 
 #[cfg(test)]

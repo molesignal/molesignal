@@ -124,21 +124,17 @@ impl PromQLEngine {
         let mut rows = 0_u64;
 
         for source in &sources {
-            let storage = self
-                .metric_files(&req.org_id, &source.stream, window)
-                .await?;
+            stats::files(stats.as_deref(), Stage::Candidates, &source.files);
 
-            stats::files(stats.as_deref(), Stage::Candidates, &storage.files);
-
-            // 流里放拥有所有权的 key：future 借用 `storage.files` 的元素会让 `Send` 推断失败。
-            let mut files = storage
+            // 流里放拥有所有权的 key：future 借用 `source.files` 的元素会让 `Send` 推断失败。
+            let mut files = source
                 .files
                 .iter()
                 .map(|fm| SampleFile {
                     object_key: fm.object_key.clone(),
                     size_bytes: fm.size_bytes,
                     first_us: fm.time_range.start.0,
-                    series_key: storage.series_keys.get(&fm.id.0).cloned(),
+                    series_key: source.series_keys.get(&fm.id.0).cloned(),
                     cut: S::MATERIALIZES
                         && (fm.time_range.start.0 <= start_us || fm.time_range.end.0 > at_us),
                 })
@@ -154,7 +150,7 @@ impl PromQLEngine {
             };
 
             // The batches not yet written to a file come after the files and may hold any time.
-            let after_files = earliest_time(&storage.buffered_batches).unwrap_or(i64::MAX);
+            let after_files = earliest_time(&source.buffered_batches).unwrap_or(i64::MAX);
 
             // A fold needs each series' samples in time order. Runs of files that follow each other
             // are read on their own and joined, the files of a run that overlap, those of an hour
@@ -164,8 +160,8 @@ impl PromQLEngine {
                 let runs = files.drain(..).map(|file| vec![file]).collect();
                 (runs, Vec::new())
             } else {
-                let runs = parallel::runs(&storage.files);
-                let joined = parallel::before(&storage.files, &runs, after_files);
+                let runs = parallel::runs(&source.files);
+                let joined = parallel::before(&source.files, &runs, after_files);
                 let overlapping = files.split_off(joined);
                 (parallel::in_runs(files, &runs), overlapping)
             };
@@ -198,7 +194,7 @@ impl PromQLEngine {
             // Buffered rows may come in any order: they are held, then folded in time order.
             builder.read_until(i64::MIN);
 
-            if !fold(&mut builder, lease.as_deref(), &storage.buffered_batches).await? {
+            if !fold(&mut builder, lease.as_deref(), &source.buffered_batches).await? {
                 return Ok(None);
             }
         }

@@ -473,7 +473,6 @@ async fn a_metric_is_read_from_the_streams_the_directory_names() {
         .unwrap();
 
     assert_eq!(sources.len(), 1);
-    assert_eq!(sources[0].stream, "_molesignal");
 
     let later = TimeRange::new(
         TimestampMicros(10 * 3_600_000_000),

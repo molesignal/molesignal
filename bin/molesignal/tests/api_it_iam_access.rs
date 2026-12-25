@@ -236,6 +236,197 @@ async fn disabling_user_immediately_invalidates_existing_jwt_and_api_tokens() {
     }
 }
 
+/// Another node may change what a token rests on: nothing this node remembers of the token, or of
+/// what it may do, lets it answer one more request.
+#[tokio::test]
+async fn an_api_token_stops_at_once_when_the_database_says_so() {
+    if skip_unless_enabled() {
+        return;
+    }
+
+    let server = TestServer::start().await;
+
+    let database = sqlx::PgPool::connect(&server.settings.meta_database.dsn)
+        .await
+        .expect("connect to the server's database");
+
+    // The last organization that is open cannot be closed.
+    sqlx::query(
+        "INSERT INTO organizations (id, name, slug, created_at)
+         VALUES ('second', 'Second', 'second', now())",
+    )
+    .execute(&database)
+    .await
+    .expect("create a second organization");
+
+    let role_id = server
+        .state
+        .iam
+        .service
+        .iam_memberships
+        .role_id_for_purpose(&server.root_org_id, "self_service_signup")
+        .await
+        .expect("resolve viewer role");
+
+    let account: Value = server
+        .client
+        .post(format!("{}/api/v1/service-accounts", server.base_url))
+        .credential(&server.root_token)
+        .json(&json!({"name": "collector", "description": "", "roleId": role_id}))
+        .send()
+        .await
+        .expect("create service account")
+        .error_for_status()
+        .expect("service account creation succeeds")
+        .json()
+        .await
+        .expect("service account JSON");
+
+    let account_token = account["apiToken"]["token"].as_str().expect("its token");
+    let account_id = account["serviceAccount"]["id"].as_str().expect("its id");
+
+    let (prefix, secret) = generate_token_parts();
+    let personal_token = assemble_token(&prefix, &secret);
+    let personal_id = Id::new();
+
+    server
+        .state
+        .iam
+        .api_tokens
+        .create(ApiToken {
+            id: personal_id.clone(),
+            prefix,
+            secret_hash: hash_secret(&secret),
+            org_id: server.root_org_id.clone(),
+            user_id: server.root_user_id.clone(),
+            scope: ApiTokenScope::Principal,
+            name: "personal".into(),
+            expires_at: None,
+            last_used_at: None,
+            revoked: false,
+            created_at: TimestampMicros::now(),
+            is_default: false,
+            token_kind: ApiTokenKind::Personal,
+            application_id: None,
+            service_account_id: None,
+        })
+        .await
+        .expect("create API token");
+
+    let answer = async |token: &str, path: &str| {
+        server
+            .client
+            .get(format!("{}{path}", server.base_url))
+            .credential(token)
+            .send()
+            .await
+            .expect("ask with the token")
+            .status()
+    };
+
+    const CLOSED: &str = "/api/v1/dashboards";
+    const RECOVERY: &str = "/api/v1/iam/capabilities";
+
+    let organization = server.root_org_id.0.as_str();
+    let user = server.root_user_id.0.as_str();
+    let personal = (personal_token.as_str(), personal_id.0.as_str());
+    let service = (account_token, account_id);
+
+    // What changes, the row it changes, the token used, and the answers where a disabled
+    // organization is closed and where it is not.
+    let changes = [
+        (
+            "api_tokens SET revoked = TRUE",
+            "api_tokens SET revoked = FALSE",
+            personal.1,
+            personal.0,
+            (401, 401),
+        ),
+        (
+            "api_tokens SET expires_at = now() - INTERVAL '1 hour'",
+            "api_tokens SET expires_at = NULL",
+            personal.1,
+            personal.0,
+            (401, 401),
+        ),
+        (
+            "users SET disabled = TRUE",
+            "users SET disabled = FALSE",
+            user,
+            personal.0,
+            (401, 401),
+        ),
+        (
+            "users SET status = 'pending'",
+            "users SET status = 'active'",
+            user,
+            personal.0,
+            (401, 401),
+        ),
+        (
+            "organizations SET disabled = TRUE",
+            "organizations SET disabled = FALSE",
+            organization,
+            personal.0,
+            (403, 200),
+        ),
+        (
+            "organizations SET disabled = TRUE",
+            "organizations SET disabled = FALSE",
+            organization,
+            service.0,
+            (403, 200),
+        ),
+        (
+            "organizations SET disabled = TRUE, deleted_at = now()",
+            "organizations SET disabled = FALSE, deleted_at = NULL",
+            organization,
+            personal.0,
+            (401, 200),
+        ),
+    ];
+
+    for (change, undo, id, token, (closed, recovery)) in changes {
+        assert_eq!(answer(token, CLOSED).await, 200, "before {change}");
+
+        let update = async |set: &str| {
+            let changed = sqlx::query(&format!("UPDATE {set} WHERE id = $1"))
+                .bind(id)
+                .execute(&database)
+                .await
+                .expect("change the row");
+
+            assert_eq!(changed.rows_affected(), 1, "{set}");
+        };
+
+        update(change).await;
+        assert_eq!(answer(token, CLOSED).await, closed, "after {change}");
+        assert_eq!(answer(token, RECOVERY).await, recovery, "after {change}");
+
+        update(undo).await;
+        assert_eq!(answer(token, CLOSED).await, 200, "after {undo}");
+    }
+
+    // The user who created a service account's token is not who it acts for.
+    sqlx::query("UPDATE users SET disabled = TRUE WHERE id = $1")
+        .bind(user)
+        .execute(&database)
+        .await
+        .expect("disable the creator");
+
+    assert_eq!(answer(service.0, CLOSED).await, 200);
+
+    // Last: a token whose account is disabled is remembered as unknown for a while.
+    sqlx::query("UPDATE service_accounts SET disabled = TRUE WHERE id = $1")
+        .bind(service.1)
+        .execute(&database)
+        .await
+        .expect("disable the account");
+
+    assert_eq!(answer(service.0, CLOSED).await, 401);
+    assert_eq!(answer(service.0, RECOVERY).await, 401);
+}
+
 #[tokio::test]
 async fn system_capabilities_resolve_role_name_and_permissions_from_database() {
     if skip_unless_enabled() {

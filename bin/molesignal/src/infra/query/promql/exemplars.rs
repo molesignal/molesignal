@@ -65,10 +65,6 @@ impl PromQLEngine {
                 .await?;
 
             for source in sources {
-                let storage = self
-                    .metric_files(&req.org_id, &source.stream, req.time_range)
-                    .await?;
-
                 let projection = source.sample_columns.as_ref().map(|columns| {
                     let mut columns = columns.clone();
 
@@ -89,7 +85,7 @@ impl PromQLEngine {
 
                 let equals = [(METRIC_NAME_FIELD, metric.as_str())];
 
-                for query_file in storage.files {
+                for query_file in source.files {
                     let mut options = ReadOptions::new()
                         .with_time_range(req.time_range.start.0, req.time_range.end.0)
                         .with_equals(&equals)
@@ -119,7 +115,7 @@ impl PromQLEngine {
                     }
                 }
 
-                for batch in storage.buffered_batches {
+                for batch in source.buffered_batches {
                     if append_batch_exemplars(
                         &batch,
                         &metric,

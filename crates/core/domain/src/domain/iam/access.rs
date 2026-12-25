@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    IamAssignedRole,
+    IamAssignedRole, UserStatus,
     catalog::{IamPermissionCatalog, IamPermissionScope},
     navigation::IamRouteCatalog,
 };
@@ -165,6 +165,27 @@ pub struct IamVersions {
     pub route_catalog: u64,
 }
 
+/// What a request with an API token rests on. All of it is read again for every request, so that
+/// revoking the token, or disabling its owner or its organization, takes effect at once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IamTokenRequest {
+    pub versions: IamVersions,
+    /// What the token may still do: `None` once it is revoked or expired, or once the service
+    /// account it authenticates is disabled or deleted.
+    pub grant: Option<IamTokenGrant>,
+    /// The user the request acts as: `None` when there is no such user, as for the token of a
+    /// service account.
+    pub owner: Option<IamTokenOwner>,
+    /// Whether the organization is disabled; `None` once it is deleted.
+    pub organization_disabled: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IamTokenOwner {
+    pub disabled: bool,
+    pub status: UserStatus,
+}
+
 /// The limit an API token puts on its principal's access, read again for every request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IamTokenGrant {
@@ -268,14 +289,15 @@ pub trait IamRepository: Send + Sync {
     /// request, together.
     async fn versions(&self, organization_id: &Id) -> Result<IamVersions>;
     async fn membership_exists(&self, organization_id: &Id, user_id: &Id) -> Result<bool>;
-    /// What an API token may still do: `None` once it is revoked or expired, or once the
-    /// service account it authenticates is disabled or deleted.
-    async fn api_token_grant(
+    /// What a request rests on that `user_id` makes in the organization with the API token, read in
+    /// one statement.
+    async fn token_request(
         &self,
         organization_id: &Id,
         token_id: &Id,
+        user_id: &Id,
         now: TimestampMicros,
-    ) -> Result<Option<IamTokenGrant>>;
+    ) -> Result<IamTokenRequest>;
     async fn active_role_bindings(
         &self,
         organization_id: &Id,

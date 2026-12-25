@@ -17,7 +17,7 @@ use prometheus::{
 use settings::MetaDatabaseSettings;
 use signals::metrics::global_registry;
 use sqlx::{
-    ConnectOptions, PgPool, SqlSafeStr,
+    ConnectOptions, Connection, PgPool, SqlSafeStr,
     migrate::{Migration, MigrationType, Migrator},
     postgres::{PgConnectOptions, PgPoolOptions},
 };
@@ -72,6 +72,10 @@ impl MetaStore {
     }
 }
 
+/// How long a connection may have been idle and still be used without asking the database first
+/// whether it is there. Asking takes as long as a small statement, and each request reads several.
+const TRUSTED_IDLE: Duration = Duration::from_secs(1);
+
 fn pool_options(cfg: &MetaDatabaseSettings) -> PgPoolOptions {
     PgPoolOptions::new()
         .max_connections(cfg.max_connections)
@@ -80,6 +84,17 @@ fn pool_options(cfg: &MetaDatabaseSettings) -> PgPoolOptions {
         // The dedicated tracing layer consumes these events into a histogram. Normal acquires stay
         // at TRACE, so ordinary log levels still emit only SQLx's slow-acquire warnings.
         .acquire_time_level(tracing::log::LevelFilter::Trace)
+        // A connection that fails the check is dropped and the next one is tried.
+        .test_before_acquire(false)
+        .before_acquire(|connection, metadata| {
+            Box::pin(async move {
+                if metadata.idle_for >= TRUSTED_IDLE {
+                    connection.ping().await?;
+                }
+
+                Ok(true)
+            })
+        })
 }
 
 fn observed_meta_pool() -> &'static RwLock<Option<PgPool>> {

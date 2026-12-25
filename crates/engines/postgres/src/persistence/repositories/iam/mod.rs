@@ -15,7 +15,7 @@ use domain::iam::{
     access::{
         IamCrossOrgGrant, IamCrossOrgGrantQuery, IamCrossOrgGrantStatus, IamPlatformGrant,
         IamPrincipalType, IamRelationshipQuery, IamRepository, IamResourceRelationship,
-        IamRoleBinding, IamTokenGrant, IamVersions, ResolvedIamResourceRelationship,
+        IamRoleBinding, IamTokenRequest, IamVersions, ResolvedIamResourceRelationship,
         ResolvedIamRoleBinding,
     },
     catalog::{IamPermissionCatalog, IamPermissionDefinition, IamPermissionScope},
@@ -33,7 +33,7 @@ pub mod platform_administrators;
 pub mod policies;
 pub mod roles;
 pub mod service_accounts;
-mod token_grants;
+mod token_requests;
 
 pub struct PgIamRepository {
     pool: PgPool,
@@ -43,6 +43,10 @@ impl PgIamRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
+}
+
+fn version(stored: i64) -> Result<u64> {
+    u64::try_from(stored).map_err(|_| Error::internal("negative IAM version"))
 }
 
 #[async_trait]
@@ -340,9 +344,6 @@ impl IamRepository for PgIamRepository {
         .await
         .map_err(sqlx_err)?;
 
-        let version =
-            |value: i64| u64::try_from(value).map_err(|_| Error::internal("negative IAM version"));
-
         Ok(IamVersions {
             policy: version(policy)?,
             permission_catalog: version(permission_catalog)?,
@@ -366,13 +367,14 @@ impl IamRepository for PgIamRepository {
         .map_err(sqlx_err)
     }
 
-    async fn api_token_grant(
+    async fn token_request(
         &self,
         organization_id: &Id,
         token_id: &Id,
+        user_id: &Id,
         now: TimestampMicros,
-    ) -> Result<Option<IamTokenGrant>> {
-        token_grants::api_token_grant(&self.pool, organization_id, token_id, now).await
+    ) -> Result<IamTokenRequest> {
+        token_requests::token_request(&self.pool, organization_id, token_id, user_id, now).await
     }
 
     async fn active_role_bindings(

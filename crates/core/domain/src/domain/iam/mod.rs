@@ -89,14 +89,19 @@ impl Organization {
     }
 
     pub fn ensure_enabled(&self) -> Result<()> {
-        if self.disabled {
-            Err(kernel::Error::forbidden(
-                "organization is disabled by a platform administrator",
-            ))
-        } else {
-            Ok(())
-        }
+        refuse_disabled_organization(self.disabled)
     }
+}
+
+/// Refuses whatever is asked of an organization that is `disabled`.
+pub fn refuse_disabled_organization(disabled: bool) -> Result<()> {
+    if disabled {
+        return Err(kernel::Error::forbidden(
+            "organization is disabled by a platform administrator",
+        ));
+    }
+
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

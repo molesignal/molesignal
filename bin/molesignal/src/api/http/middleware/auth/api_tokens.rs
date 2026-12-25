@@ -55,24 +55,19 @@ pub(crate) async fn authenticate_api_token_identity_with_metadata(
     repo: Arc<dyn ApiTokenRepository>,
 ) -> Result<VerifiedApiTokenIdentity, Error> {
     let identity = verify_api_token_with_metadata(token, repo).await?;
-    ensure_token_owner(&identity.context, iam).await?;
+
+    if acts_for_a_user(&identity.context) {
+        iam.ensure_user_access(&identity.context.user_id).await?;
+    }
+
     Ok(identity)
 }
 
-/// The user a personal token acts for must still have access. A public RUM credential is owned by
-/// its application and a service-account token by its account, not by the user who created them:
-/// for those, revocation and organization state are what is enforced.
-pub(super) async fn ensure_token_owner(
-    context: &IamContext,
-    iam: &IamService,
-) -> Result<(), Error> {
-    if context.credential_application_id.is_none()
-        && context.credential_service_account_id.is_none()
-    {
-        iam.ensure_user_access(&context.user_id).await?;
-    }
-
-    Ok(())
+/// Whether the token is a personal one, whose user must still have access. A public RUM credential
+/// is owned by its application and a service-account token by its account, not by the user who
+/// created them: for those, revocation and organization state are what is enforced.
+pub(super) fn acts_for_a_user(context: &IamContext) -> bool {
+    context.credential_application_id.is_none() && context.credential_service_account_id.is_none()
 }
 
 /// API-token-only variant used by endpoints that intentionally reject JWTs.
