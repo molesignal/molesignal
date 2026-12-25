@@ -16,7 +16,11 @@ use tracing::Instrument;
 
 use super::*;
 use crate::infra::{
-    query::scan_limit::ensure_within_scan_limit, storage::series_index::SeriesIndexCache,
+    query::{
+        scan_limit::ensure_within_scan_limit,
+        stats::{self, Path as StatsPath, Stage},
+    },
+    storage::series_index::SeriesIndexCache,
 };
 
 mod indexed;
@@ -107,6 +111,7 @@ impl PromQLEngine {
             ParquetReader::new(store.clone()).with_metadata_cache(self.metadata_cache.clone()),
         );
         let lease = budget::current();
+        let stats = stats::current();
         let max_samples = selector_sample_cap(lease.as_deref());
 
         let selector = Selector {
@@ -122,6 +127,8 @@ impl PromQLEngine {
             let storage = self
                 .metric_files(&req.org_id, &source.stream, window)
                 .await?;
+
+            stats::files(stats.as_deref(), Stage::Candidates, &storage.files);
 
             // 流里放拥有所有权的 key：future 借用 `storage.files` 的元素会让 `Send` 推断失败。
             let mut files = storage
@@ -163,6 +170,8 @@ impl PromQLEngine {
                 (parallel::in_runs(files, &runs), overlapping)
             };
 
+            record_paths(stats.as_deref(), &runs, &overlapping);
+
             let joined = read
                 .joined_files(runs, &selector, &mut builder, lease.as_ref(), |read_rows| {
                     rows += read_rows;
@@ -196,6 +205,22 @@ impl PromQLEngine {
 
         Ok(Some(builder.finish(kept)))
     }
+}
+
+/// Records how the files of `runs` and the `overlapping` ones are read.
+fn record_paths(
+    stats: Option<&stats::QueryStats>,
+    runs: &[Vec<SampleFile>],
+    overlapping: &[SampleFile],
+) {
+    let (indexed, pages) = runs
+        .iter()
+        .flatten()
+        .partition::<Vec<_>, _>(|file| file.series_key.is_some());
+
+    stats::path(stats, StatsPath::SeriesIndex, indexed.len());
+    stats::path(stats, StatsPath::SamplePages, pages.len());
+    stats::path(stats, StatsPath::Overlapping, overlapping.len());
 }
 
 /// The most samples one selector may materialize. A query holding a lease is bounded by the memory

@@ -43,8 +43,15 @@ const PENDING_BATCHES: usize = 2;
 pub async fn collect(dataframe: DataFrame) -> Result<Vec<RecordBatch>> {
     let task_ctx = Arc::new(dataframe.task_ctx());
     let plan = dataframe.create_physical_plan().await?;
+    let stats = super::stats::current().map(|stats| (stats, plan.clone()));
+    let batches = execute(physical_plan::collect(plan, task_ctx)).await;
 
-    execute(physical_plan::collect(plan, task_ctx)).await
+    // The metrics are complete once the plan has run.
+    if let Some((stats, plan)) = stats {
+        stats.add_plan(&plan);
+    }
+
+    batches
 }
 
 /// 一批一批交回的结果。
@@ -60,6 +67,7 @@ pub async fn stream(dataframe: DataFrame) -> Result<Batches> {
     let plan = dataframe.create_physical_plan().await?;
     let schema = plan.schema();
     let (sender, receiver) = mpsc::channel(PENDING_BATCHES);
+    let stats = super::stats::current().map(|stats| (stats, plan.clone()));
 
     let task = spawn(async move {
         let mut batches = match physical_plan::execute_stream(plan, task_ctx) {
@@ -77,6 +85,10 @@ pub async fn stream(dataframe: DataFrame) -> Result<Batches> {
             if sender.send(batch).await.is_err() || failed {
                 break;
             }
+        }
+
+        if let Some((stats, plan)) = stats {
+            stats.add_plan(&plan);
         }
     });
 

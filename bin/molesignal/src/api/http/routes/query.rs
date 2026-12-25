@@ -33,6 +33,7 @@ mod admission;
 mod arrow;
 mod prometheus;
 mod slow;
+mod stats;
 
 use slow::SlowQueryCapture;
 
@@ -180,12 +181,16 @@ fn should_auto_async(req: &QueryRequest, state: &AppState) -> bool {
     estimated_rows >= threshold
 }
 
-/// `?clusters=<csv>` —— 联邦查询目标集群（spec federated-search）。
-/// 省略或仅 `"local"` 表示纯本地查询；其它为 `remote_clusters` 注册的远端 id/name。
+/// The query string of `/query`.
 #[derive(Debug, Deserialize)]
-pub struct ClustersParam {
+pub struct QueryParams {
+    /// `?clusters=<csv>` —— 联邦查询目标集群（spec federated-search）。
+    /// 省略或仅 `"local"` 表示纯本地查询；其它为 `remote_clusters` 注册的远端 id/name。
     #[serde(default)]
     pub clusters: Option<String>,
+    /// `?stats=true`: the JSON answer says what the query read (see [`stats`]).
+    #[serde(default)]
+    pub stats: bool,
 }
 
 /// 解析 `?clusters=` csv → 集群名列表（去空白、去空项）。`None`/空串 → 空 vec。
@@ -204,7 +209,7 @@ fn parse_clusters_csv(raw: Option<&str>) -> Vec<String> {
 async fn execute_query(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
-    Query(cq): Query<ClustersParam>,
+    Query(cq): Query<QueryParams>,
     headers: HeaderMap,
     Json(mut req): Json<QueryRequest>,
 ) -> Result<Response> {
@@ -275,11 +280,15 @@ async fn execute_query(
     // 捕获慢查询采集所需字段（req 随后被 run_tracked 消费）。NDJSON 路径走前面的 early
     // return，不采集。
     let slow = SlowQueryCapture::of(&req);
+    let counters = stats::requested(cq.stats);
 
-    let out = state
-        .query
-        .run_tracked(req, ctx.user_id.clone(), ctx.organization_role_key())
-        .await?;
+    let out = stats::counted(
+        counters.clone(),
+        state
+            .query
+            .run_tracked(req, ctx.user_id.clone(), ctx.organization_role_key()),
+    )
+    .await?;
 
     slow.record(
         &state,
@@ -292,7 +301,7 @@ async fn execute_query(
     Response::builder()
         .status(200)
         .header(CONTENT_TYPE, "application/json")
-        .body(Body::from(serde_json::to_vec(&out).unwrap_or_default()))
+        .body(Body::from(stats::body(&out, counters.as_deref())))
         .map_err(|e| Error::internal(format!("response build: {e}")))
 }
 

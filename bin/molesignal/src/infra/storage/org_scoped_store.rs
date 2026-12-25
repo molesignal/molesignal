@@ -30,6 +30,7 @@ use object_store::{
 };
 
 use super::layout::StorageLayout;
+use crate::infra::query::stats::{self, QueryStats};
 
 /// 把共享读存储限定到 `organization_id` 的对象前缀。
 pub fn scoped_to_org(inner: Arc<dyn ObjectStore>, organization_id: &Id) -> Arc<dyn ObjectStore> {
@@ -70,6 +71,9 @@ pub struct OrgScopedReadStore {
     inner: Arc<dyn ObjectStore>,
     organization: String,
     prefixes: Vec<Path>,
+    /// The counters of the query that opened the store, when its caller asked for them: the store
+    /// is made on the query's task, its reads run wherever the query's plan runs.
+    stats: Option<Arc<QueryStats>>,
 }
 
 impl OrgScopedReadStore {
@@ -78,6 +82,13 @@ impl OrgScopedReadStore {
             inner,
             organization: organization_id.as_str().to_owned(),
             prefixes: org_prefixes(organization_id),
+            stats: stats::current(),
+        }
+    }
+
+    fn counted(&self, bytes: u64) {
+        if let Some(stats) = &self.stats {
+            stats.object_read(bytes);
         }
     }
 
@@ -160,7 +171,15 @@ impl ObjectStore for OrgScopedReadStore {
     ) -> object_store::Result<GetResult> {
         self.check("get", location)?;
 
-        self.inner.get_opts(location, options).await
+        let head = options.head;
+        let result = self.inner.get_opts(location, options).await?;
+
+        self.counted(match head {
+            true => 0,
+            false => result.range.end.saturating_sub(result.range.start),
+        });
+
+        Ok(result)
     }
 
     async fn get_ranges(
@@ -170,7 +189,10 @@ impl ObjectStore for OrgScopedReadStore {
     ) -> object_store::Result<Vec<Bytes>> {
         self.check("get_ranges", location)?;
 
-        self.inner.get_ranges(location, ranges).await
+        let parts = self.inner.get_ranges(location, ranges).await?;
+        self.counted(parts.iter().map(|part| part.len() as u64).sum());
+
+        Ok(parts)
     }
 
     fn delete_stream(

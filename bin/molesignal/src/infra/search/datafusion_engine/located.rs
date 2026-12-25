@@ -31,6 +31,7 @@ use super::{
 use crate::infra::query::{
     page_scan::{self, First, Scan, Tally},
     parquet_table::ParquetMetadataCache,
+    stats::{self, Path},
 };
 
 /// Rows of the largest page found first: the rows of a larger one take most pages anyway.
@@ -97,7 +98,7 @@ impl<'a> Locator<'a> {
         .await
         .map_err(collect_error)?;
 
-        Ok(found.and_then(|found| {
+        let located: Option<Located> = found.and_then(|found| {
             files
                 .iter()
                 .zip(found)
@@ -109,6 +110,12 @@ impl<'a> Locator<'a> {
                     Some((file.clone(), (file.object_key.clone(), selection)))
                 })
                 .collect()
-        }))
+        });
+
+        if let Some((files, _)) = &located {
+            stats::path(stats::current().as_deref(), Path::Located, files.len());
+        }
+
+        Ok(located)
     }
 }
