@@ -788,10 +788,12 @@ CREATE TABLE IF NOT EXISTS wal_writers (
 CREATE INDEX IF NOT EXISTS idx_wal_writers_lease
     ON wal_writers(lease_expires_at) WHERE fenced_at IS NULL;
 
--- One writer's WAL for one dataset, under wal/v1/{org}/{dataset}/{epoch}/ in the object store.
+-- One writer's WAL for one dataset: its sections of the writer's objects under
+-- wal/v1/datasets/{epoch}/ in the object store, which every dataset of the writer shares.
 -- Only publisher_epoch may publish it (FileCatalog commit_flush checks this in the same
--- transaction); a takeover moves it to the claimant. The row goes once every record is published
--- and the objects are deleted. It follows its organization's purge through org_id.
+-- transaction); a takeover moves it to the claimant. The row goes once every record is published.
+-- The writer's objects go once its last row is gone. It follows its organization's purge through
+-- org_id.
 CREATE TABLE IF NOT EXISTS wal_streams (
     org_id             VARCHAR(64)  NOT NULL,
     dataset_id         VARCHAR(64)  NOT NULL,

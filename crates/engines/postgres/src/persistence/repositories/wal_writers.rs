@@ -225,19 +225,41 @@ impl WalWriterRegistry for PgWalWriterRegistry {
         Ok(claimed == 1)
     }
 
-    async fn forget_finished_writers(&self) -> Result<u64> {
+    async fn finished_writers(&self, limit: u32) -> Result<Vec<WriterEpoch>> {
+        let rows = sqlx::query(
+            "SELECT w.writer_epoch FROM wal_writers w
+              WHERE w.fenced_at IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM wal_streams s WHERE s.writer_epoch = w.writer_epoch)
+                AND NOT EXISTS (SELECT 1 FROM wal_streams s
+                                 WHERE s.publisher_epoch = w.writer_epoch)
+              ORDER BY w.writer_epoch
+              LIMIT $1",
+        )
+        .bind(i64::from(limit))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(sqlx_err)?;
+
+        rows.iter()
+            .map(|row| epoch_column(row, "writer_epoch"))
+            .collect()
+    }
+
+    async fn forget_writer(&self, epoch: WriterEpoch) -> Result<bool> {
         let forgotten = sqlx::query(
             "DELETE FROM wal_writers w
-              WHERE w.fenced_at IS NOT NULL
+              WHERE w.writer_epoch = $1
+                AND w.fenced_at IS NOT NULL
                 AND NOT EXISTS (SELECT 1 FROM wal_streams s WHERE s.writer_epoch = w.writer_epoch)
                 AND NOT EXISTS (SELECT 1 FROM wal_streams s
                                  WHERE s.publisher_epoch = w.writer_epoch)",
         )
+        .bind(epoch_param(epoch)?)
         .execute(&self.pool)
         .await
         .map_err(sqlx_err)?
         .rows_affected();
 
-        Ok(forgotten)
+        Ok(forgotten == 1)
     }
 }

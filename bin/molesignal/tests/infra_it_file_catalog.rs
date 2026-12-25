@@ -914,7 +914,19 @@ async fn only_the_current_unfenced_publisher_commits_and_a_claim_moves_it() {
             .await
             .unwrap()
     );
-    assert_eq!(registry.forget_finished_writers().await.expect("forget"), 2);
+    let finished = registry.finished_writers(10).await.expect("finished");
+    assert!(finished.contains(&a) && finished.contains(&b) && !finished.contains(&c));
+
+    for epoch in [a, b] {
+        assert!(registry.forget_writer(epoch).await.expect("forget"));
+    }
+
+    assert!(
+        !registry
+            .forget_writer(c)
+            .await
+            .expect("a live writer stays")
+    );
     assert!(registry.renew(c, lease).await.expect("c lives on"));
     assert!(
         is_stale_writer_epoch(

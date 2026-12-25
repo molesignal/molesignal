@@ -7,23 +7,31 @@
 //! this process's writer lease holds ([`group`]). The node's disk holds nothing acknowledged.
 //!
 //! ```text
-//! wal/v1/{org}/{dataset}/{writer_epoch:020}/{sequence:020}.wal   one group commit
+//! wal/v1/datasets/{writer_epoch:020}/{sequence:020}.wal   one group commit, every dataset's
 //! ```
 //!
+//! - **Shared objects:** the writes of every dataset (and organization) a node takes in share its
+//!   objects, a section per dataset, so a busy node writes `concurrent_objects` objects per round
+//!   trip rather than one per dataset. Object requests follow the node's load, not how many
+//!   datasets it writes.
 //! - **Writer epoch:** taken from [`WalWriterRegistry`] at start, unique across the cluster. A
 //!   flush publishes `(node, epoch, sequence range)` with a deterministic flush id, so publishing
 //!   the same range twice is a no-op, and a node that lost its disk can never reuse an epoch.
-//! - **Cleanup:** after a flush commits, the objects it covers are deleted
-//!   ([`ObjectWal::cleanup`]); a failed deletion is retried and never blocks the flush.
+//! - **Cleanup:** after a flush commits, its dataset lets go of the objects it covers; an object
+//!   is deleted once every dataset in it has let go ([`ObjectWal::cleanup`]). A failed deletion is
+//!   retried and never blocks the flush.
 //! - **Fenced:** when the registry says the writer was fenced (the lease lapsed and another node
 //!   took over), this process stops acknowledging under it, takes a new epoch, and leaves the old
-//!   epoch's objects to the node that claimed them.
+//!   epoch's objects to the nodes that claimed its streams. Once every stream of a fenced writer
+//!   is closed, a takeover round deletes what is left under its prefix.
 //! - **Release:** a draining node fences itself and closes the streams it flushed completely;
 //!   what is left is claimed at once by another node.
 
+mod epoch;
 mod frame;
 mod group;
 mod lease;
+mod ledger;
 mod memory;
 pub(crate) mod metrics;
 
@@ -35,7 +43,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use dashmap::DashMap;
 use domain::storage::{
     DatasetTypeId, PhysicalDatasetId, WalCodecId, WalSequence, WalWriterRegistry, WriterEpoch,
     WriterNodeId,
@@ -48,12 +55,17 @@ use postgres::cipher::CipherRootKey;
 use settings::WalSettings;
 use tokio::{sync::oneshot, task::JoinHandle};
 
-use self::group::{CommitContext, DatasetLog, Pending};
 pub use self::{
-    frame::{decode as decode_object, encode as encode_object},
-    group::{ApplyToBuffer, WalAppend},
+    epoch::{ApplyToBuffer, WalAppend},
+    frame::{
+        Section, decode as decode_object, decode_sections, encode as encode_object, encode_sections,
+    },
     lease::WriterLease,
     memory::MemoryWalWriters,
+};
+use self::{
+    epoch::{EpochLog, Pending},
+    group::CommitContext,
 };
 
 /// Parallel deletions of one cleanup.
@@ -79,6 +91,8 @@ pub struct WalAppendPosition {
 pub struct ObjectWalConfig {
     pub lease: Duration,
     pub max_group_bytes: usize,
+    /// Lanes of the epoch: objects written at once.
+    pub concurrent_objects: usize,
     pub put_timeout: Duration,
     pub put_attempts: u32,
 }
@@ -88,21 +102,20 @@ impl ObjectWalConfig {
         Self {
             lease: settings.lease(),
             max_group_bytes: settings.max_group_bytes(),
+            concurrent_objects: settings.concurrent_objects(),
             put_timeout: settings.put_timeout(),
             put_attempts: settings.put_attempts,
         }
     }
 }
 
-type LogKey = (u64, PhysicalDatasetId);
-
 pub struct ObjectWal {
     registry: Arc<dyn WalWriterRegistry>,
     node_id: WriterNodeId,
     config: ObjectWalConfig,
     context: Arc<CommitContext>,
-    lease: RwLock<Arc<WriterLease>>,
-    logs: DashMap<LogKey, Arc<DatasetLog>>,
+    /// The current epoch's log, with its lease. A fenced epoch's log is dropped.
+    log: RwLock<Arc<EpochLog>>,
     /// No longer acknowledging: draining. The lease is still renewed until the release.
     stopping: AtomicBool,
     released: AtomicBool,
@@ -136,9 +149,11 @@ impl ObjectWal {
             }),
             registry,
             node_id,
+            log: RwLock::new(Arc::new(EpochLog::new(
+                Arc::new(lease),
+                config.concurrent_objects,
+            ))),
             config,
-            lease: RwLock::new(Arc::new(lease)),
-            logs: DashMap::new(),
             stopping: AtomicBool::new(false),
             released: AtomicBool::new(false),
         })
@@ -159,7 +174,11 @@ impl ObjectWal {
     }
 
     pub fn lease(&self) -> Arc<WriterLease> {
-        self.lease.read().clone()
+        self.log.read().lease.clone()
+    }
+
+    fn epoch_log(&self) -> Arc<EpochLog> {
+        self.log.read().clone()
     }
 
     pub fn registry(&self) -> &Arc<dyn WalWriterRegistry> {
@@ -174,13 +193,6 @@ impl ObjectWal {
         self.context.cipher.as_ref()
     }
 
-    fn log(&self, lease: &Arc<WriterLease>, identity: &WalStreamIdentity) -> Arc<DatasetLog> {
-        self.logs
-            .entry((lease.epoch().0, identity.dataset_id.clone()))
-            .or_insert_with(|| Arc::new(DatasetLog::new(lease.clone(), identity.clone())))
-            .clone()
-    }
-
     /// Writes `append` to the WAL of `identity`'s dataset and puts it in the buffer. Returns once
     /// both are done; an error means the write was not acknowledged.
     pub async fn append(
@@ -188,21 +200,27 @@ impl ObjectWal {
         identity: &WalStreamIdentity,
         append: WalAppend,
     ) -> Result<WalAppendPosition> {
-        let lease = self.lease();
+        let log = self.epoch_log();
 
-        if !lease.is_valid() {
+        if !log.lease.is_valid() {
             return Err(Error::unavailable(
                 "this node does not hold its WAL writer lease; retry",
             ));
         }
 
-        let log = self.log(&lease, identity);
-        log.ensure_open(self.registry.as_ref()).await?;
+        let stream = log.stream(identity);
+        stream
+            .ensure_open(self.registry.as_ref(), &log.lease)
+            .await?;
 
         let (done, answer) = oneshot::channel();
 
-        if log.enqueue(Pending { append, done }) {
-            tokio::spawn(group::run(self.context.clone(), log));
+        if let Some(lane) = log.submit(Pending {
+            stream,
+            append,
+            done,
+        }) {
+            tokio::spawn(group::run(self.context.clone(), log, lane));
         }
 
         answer
@@ -210,24 +228,27 @@ impl ObjectWal {
             .map_err(|_| Error::internal("WAL committer stopped before answering"))?
     }
 
-    /// Deletes the objects of `writer_epoch`'s WAL of `dataset_id` up to `sequence`, after a flush
-    /// covering them committed. The objects of an epoch this process no longer writes are left
-    /// to the node that claimed them.
+    /// Lets go of `dataset_id`'s records in `writer_epoch`'s objects up to `sequence`, after a
+    /// flush covering them committed, and deletes the objects no dataset needs any more. The
+    /// objects of an epoch this process no longer writes are left to the nodes that claimed it.
     pub async fn cleanup(
         &self,
         dataset_id: &PhysicalDatasetId,
         writer_epoch: WriterEpoch,
         sequence: u64,
     ) -> Result<()> {
-        let Some(log) = self
-            .logs
-            .get(&(writer_epoch.0, dataset_id.clone()))
-            .map(|entry| entry.clone())
-        else {
-            return Ok(());
-        };
+        let log = self.epoch_log();
 
-        let doomed = log.take_objects_up_to(sequence);
+        if log.lease.epoch() != writer_epoch {
+            return Ok(());
+        }
+
+        let doomed = log.ledger.lock().release(dataset_id, sequence);
+
+        if doomed.is_empty() {
+            return Ok(());
+        }
+
         let failed = delete_objects(self.store(), doomed).await;
 
         if failed.is_empty() {
@@ -235,10 +256,10 @@ impl ObjectWal {
         }
 
         let count = failed.len();
-        log.restore_objects(failed);
+        log.ledger.lock().undeleted(failed);
 
         Err(Error::unavailable(format!(
-            "{count} WAL objects of dataset {dataset_id} could not be deleted"
+            "{count} WAL objects released by dataset {dataset_id} could not be deleted"
         )))
     }
 
@@ -279,8 +300,11 @@ impl ObjectWal {
         match Self::register(self.registry.as_ref(), &self.node_id, self.config.lease).await {
             Ok(lease) => {
                 tracing::info!(writer_epoch = %lease.epoch(), "new WAL writer epoch registered");
-                *self.lease.write() = Arc::new(lease);
-                self.logs.retain(|(epoch, _), _| *epoch != fenced.epoch().0);
+
+                *self.log.write() = Arc::new(EpochLog::new(
+                    Arc::new(lease),
+                    self.config.concurrent_objects,
+                ));
             }
             Err(error) => tracing::error!(%error, "registering a new WAL writer epoch failed"),
         }
@@ -318,24 +342,19 @@ impl ObjectWal {
         self.lease().fence();
         let deadline = Instant::now() + wait;
 
-        while Instant::now() < deadline && self.logs.iter().any(|log| !log.is_idle()) {
+        while Instant::now() < deadline && !self.epoch_log().is_idle() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     }
 
     /// The datasets the current epoch wrote.
     pub fn current_streams(&self) -> Vec<WalStreamIdentity> {
-        let epoch = self.lease().epoch().0;
-
-        self.logs
-            .iter()
-            .filter(|entry| entry.key().0 == epoch)
-            .map(|entry| entry.identity.clone())
-            .collect()
+        self.epoch_log().identities()
     }
 
-    /// Deletes every object of the current epoch's WAL of `identity` and forgets the stream. Only
-    /// for a dataset whose rows are all published.
+    /// Lets go of every record of `identity` in the current epoch's objects, deleting those no
+    /// other dataset needs, and closes the stream. Only for a dataset whose rows are all
+    /// published.
     pub async fn close_flushed_stream(&self, identity: &WalStreamIdentity) -> Result<()> {
         let epoch = self.lease().epoch();
         self.cleanup(&identity.dataset_id, epoch, u64::MAX).await?;
@@ -397,6 +416,7 @@ pub(crate) mod test_support {
         ObjectWalConfig {
             lease,
             max_group_bytes: 8 * 1024 * 1024,
+            concurrent_objects: 4,
             put_timeout: Duration::from_secs(5),
             put_attempts: 2,
         }

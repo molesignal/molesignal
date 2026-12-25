@@ -96,6 +96,10 @@ pub trait WalWriterRegistry: Send + Sync {
     /// claimant already) and the claimant is not fenced. Returns whether `claimant` now holds it.
     async fn claim_stream(&self, stream: &WalStreamRow, claimant: WriterEpoch) -> Result<bool>;
 
-    /// Deletes fenced writers that have no stream left; returns how many.
-    async fn forget_finished_writers(&self) -> Result<u64>;
+    /// Fenced writers that have no stream left, oldest first: what is left of their objects can
+    /// go, and then the writers.
+    async fn finished_writers(&self, limit: u32) -> Result<Vec<WriterEpoch>>;
+
+    /// Deletes a writer that is fenced and has no stream left; returns whether it was deleted.
+    async fn forget_writer(&self, epoch: WriterEpoch) -> Result<bool>;
 }

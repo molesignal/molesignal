@@ -6,7 +6,7 @@
 //! ([`MemoryWalWriters::may_publish`]) that an in-memory catalog applies in `commit_flush`.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -252,20 +252,44 @@ impl WalWriterRegistry for MemoryWalWriters {
         Ok(true)
     }
 
-    async fn forget_finished_writers(&self) -> Result<u64> {
-        let mut state = self.state();
+    async fn finished_writers(&self, limit: u32) -> Result<Vec<WriterEpoch>> {
+        let state = self.state();
+        let busy = busy_epochs(&state);
 
-        let busy: Vec<u64> = state
-            .streams
-            .values()
-            .flat_map(|stream| [stream.writer_epoch.0, stream.publisher_epoch.0])
+        let mut finished: Vec<WriterEpoch> = state
+            .writers
+            .iter()
+            .filter(|(epoch, writer)| writer.fenced && !busy.contains(epoch))
+            .map(|(epoch, _)| WriterEpoch(*epoch))
             .collect();
 
-        let before = state.writers.len();
-        state
-            .writers
-            .retain(|epoch, writer| !writer.fenced || busy.contains(epoch));
-
-        Ok((before - state.writers.len()) as u64)
+        finished.sort_unstable_by_key(|epoch| epoch.0);
+        finished.truncate(limit as usize);
+        Ok(finished)
     }
+
+    async fn forget_writer(&self, epoch: WriterEpoch) -> Result<bool> {
+        let mut state = self.state();
+        let busy = busy_epochs(&state);
+
+        let finished = state
+            .writers
+            .get(&epoch.0)
+            .is_some_and(|writer| writer.fenced && !busy.contains(&epoch.0));
+
+        if finished {
+            state.writers.remove(&epoch.0);
+        }
+
+        Ok(finished)
+    }
+}
+
+/// Epochs a stream names as its writer or publisher.
+fn busy_epochs(state: &State) -> HashSet<u64> {
+    state
+        .streams
+        .values()
+        .flat_map(|stream| [stream.writer_epoch.0, stream.publisher_epoch.0])
+        .collect()
 }

@@ -635,12 +635,16 @@ fn wal_defaults_hold_a_fifteen_second_lease_and_eight_mib_groups() {
     let s: Settings = toml::from_str("[wal]\n").expect("empty [wal] section must parse");
     assert_eq!(s.wal.lease(), std::time::Duration::from_secs(15));
     assert_eq!(s.wal.max_group_bytes(), 8 * 1024 * 1024);
+    assert_eq!(s.wal.concurrent_objects(), 4);
     assert_eq!(s.wal.put_attempts, 3);
     assert_eq!(s.wal.takeover_interval(), std::time::Duration::from_secs(5));
     assert!(!s.wal.encrypt);
 
-    let s: Settings = toml::from_str("[wal]\nlease_secs = 1\nmax_takeover_size = 0\n").unwrap();
+    let s: Settings =
+        toml::from_str("[wal]\nlease_secs = 1\nmax_takeover_size = 0\nconcurrent_objects = 0\n")
+            .unwrap();
     assert_eq!(s.wal.lease(), std::time::Duration::from_secs(3));
+    assert_eq!(s.wal.concurrent_objects(), 1);
     assert_eq!(s.wal.max_takeover_bytes(), 1024 * 1024);
 }
 

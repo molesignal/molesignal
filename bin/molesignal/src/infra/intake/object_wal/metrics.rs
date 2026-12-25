@@ -6,6 +6,7 @@
 //! - `wal_group_commits_total{outcome}`: outcome ∈ {ok, store_error, lease_lost}.
 //! - `wal_group_commit_duration_seconds`: from taking a group to its object being written.
 //! - `wal_group_size_bytes`: the size of each WAL object written.
+//! - `wal_group_datasets`: how many datasets share each WAL object written.
 //! - `wal_takeover_rows_total`: rows a takeover published for another writer.
 //! - `wal_writer_fenced_total`: times this process found its writer fenced and took a new epoch.
 
@@ -56,6 +57,18 @@ fn group_size() -> &'static Histogram {
     })
 }
 
+fn group_datasets() -> &'static Histogram {
+    static H: OnceLock<Histogram> = OnceLock::new();
+
+    H.get_or_init(|| {
+        register_histogram(
+            "wal_group_datasets",
+            "Datasets sharing each WAL object written",
+            prometheus::exponential_buckets(1.0, 2.0, 10).expect("static buckets"),
+        )
+    })
+}
+
 fn takeover_rows() -> &'static IntCounter {
     static C: OnceLock<IntCounter> = OnceLock::new();
 
@@ -85,6 +98,10 @@ pub(crate) fn observe_group(outcome: &str, seconds: f64, bytes: usize) {
     if outcome == OK {
         group_size().observe(bytes as f64);
     }
+}
+
+pub(crate) fn observe_group_datasets(datasets: usize) {
+    group_datasets().observe(datasets as f64);
 }
 
 pub(crate) fn inc_takeover_rows(rows: usize) {

@@ -5,6 +5,7 @@
 //! row is published exactly once, and nothing unacknowledged is reported as written.
 
 use domain::cluster::PeerRole;
+use object_store::ObjectStoreExt;
 
 use super::*;
 use crate::{app::cluster::WorkOwnership, bootstrap::roles::intake::takeover::TakeoverRound};
@@ -48,7 +49,8 @@ async fn rows_acknowledged_before_the_node_and_its_disk_are_lost_are_published_b
         TakeoverRound {
             fenced: 1,
             streams: 1,
-            rows: 12
+            rows: 12,
+            forgotten: 1,
         }
     );
     assert_eq!(fixture.catalog.committed_rows(), vec![12]);
@@ -282,6 +284,144 @@ async fn concurrent_writes_share_wal_objects_and_are_all_acknowledged() {
     assert_eq!(objects(&fixture.store, "wal/").await, 0);
 }
 
+/// Writes one row to each of the two streams, `pairs` times over, all at once while each WAL
+/// object takes 50 ms to write.
+async fn write_both_streams(fixture: &WorkerFixture, node: &IntakeWorker, pairs: i64) {
+    fixture.store.delay_wal_puts(Duration::from_millis(50));
+
+    let writes = (0..pairs).flat_map(|offset| {
+        [&fixture.stream, &fixture.other_stream]
+            .map(|stream| node.write(batch(stream, 1_000_000 + offset * 10, 1)))
+    });
+
+    for write in futures::future::join_all(writes).await {
+        write.unwrap();
+    }
+
+    fixture.store.delay_wal_puts(Duration::ZERO);
+}
+
+/// The datasets each WAL object holds records of.
+async fn wal_object_datasets(fixture: &WorkerFixture) -> Vec<Vec<PhysicalDatasetId>> {
+    let listed: Vec<_> = fixture
+        .store
+        .list(Some(&Path::from("wal/")))
+        .collect()
+        .await;
+
+    let mut datasets = Vec::new();
+
+    for meta in listed {
+        let bytes = fixture
+            .store
+            .get(&meta.unwrap().location)
+            .await
+            .unwrap()
+            .bytes()
+            .await
+            .unwrap();
+
+        let sections = crate::infra::intake::object_wal::decode_sections(&bytes, None).unwrap();
+        datasets.push(
+            sections
+                .into_iter()
+                .map(|section| section.dataset_id)
+                .collect(),
+        );
+    }
+
+    datasets
+}
+
+#[tokio::test]
+async fn datasets_of_two_organizations_share_wal_objects_until_both_have_flushed() {
+    let mut fixture = fixture(IntakeSettings::default()).await;
+    fixture.wal_lanes = 1;
+    let node = fixture.node().await;
+    let app = raw_dataset_key(&fixture).await;
+    let web = dataset_key(&fixture, &fixture.other_stream).await;
+
+    write_both_streams(&fixture, &node, 10).await;
+
+    let written = wal_object_datasets(&fixture).await;
+    assert!(written.len() < 20, "grouped, got {} objects", written.len());
+    assert!(
+        written.iter().any(|datasets| datasets.len() == 2),
+        "some object holds both organizations' records: {written:?}"
+    );
+
+    node.flush_one(&app).await.unwrap();
+    let left = wal_object_datasets(&fixture).await;
+    assert!(
+        !left.is_empty(),
+        "the other dataset still needs the shared objects"
+    );
+    assert!(
+        left.iter().all(|datasets| datasets.contains(&web)),
+        "only objects the other dataset needs are left: {left:?}"
+    );
+
+    node.flush_one(&web).await.unwrap();
+    assert_eq!(objects(&fixture.store, "wal/").await, 0);
+
+    let mut committed = fixture.catalog.committed_rows();
+    committed.sort_unstable();
+    assert_eq!(committed, vec![10, 10]);
+}
+
+#[tokio::test]
+async fn a_takeover_publishes_every_dataset_of_a_writer_from_its_shared_objects() {
+    let mut fixture = fixture(IntakeSettings::default()).await;
+    fixture.wal_lanes = 1;
+    let a = fixture.node().await;
+    let app = raw_dataset_key(&fixture).await;
+
+    write_both_streams(&fixture, &a, 6).await;
+
+    // One dataset was flushed before the node was lost: only the other one is left to publish
+    // from the shared objects.
+    a.flush_one(&app).await.unwrap();
+    assert!(objects(&fixture.store, "wal/").await > 0);
+    lose(&fixture, a);
+
+    let b = fixture.node().await;
+    let round = b.take_over_lapsed(&solo()).await.unwrap();
+
+    assert_eq!(
+        round,
+        TakeoverRound {
+            fenced: 1,
+            streams: 2,
+            rows: 6,
+            forgotten: 1,
+        }
+    );
+    assert_eq!(fixture.catalog.committed_rows(), vec![6, 6]);
+    assert_eq!(objects(&fixture.store, "wal/").await, 0);
+    assert_eq!(
+        fixture.registry.writer_count(),
+        2,
+        "the lost writer is forgotten"
+    );
+}
+
+#[tokio::test]
+async fn a_takeover_publishes_both_datasets_of_a_lost_writer() {
+    let mut fixture = fixture(IntakeSettings::default()).await;
+    fixture.wal_lanes = 1;
+    let a = fixture.node().await;
+
+    write_both_streams(&fixture, &a, 5).await;
+    lose(&fixture, a);
+
+    let b = fixture.node().await;
+    let round = b.take_over_lapsed(&solo()).await.unwrap();
+
+    assert_eq!((round.streams, round.rows, round.forgotten), (2, 10, 1));
+    assert_eq!(fixture.catalog.committed_rows(), vec![5, 5]);
+    assert_eq!(objects(&fixture.store, "wal/").await, 0);
+}
+
 /// The steps of the flush loop's drain branch.
 async fn drain(worker: &IntakeWorker) {
     worker
@@ -319,7 +459,10 @@ async fn draining_publishes_everything_and_leaves_no_wal_behind() {
     let b = fixture.node().await;
     assert_eq!(
         b.take_over_lapsed(&solo()).await.unwrap(),
-        TakeoverRound::default()
+        TakeoverRound {
+            forgotten: 1,
+            ..TakeoverRound::default()
+        }
     );
     assert_eq!(
         fixture.registry.writer_count(),

@@ -27,17 +27,17 @@ use super::*;
 use crate::infra::intake::{
     MemoryWalWriters, ObjectWal,
     dataset_resolver::test_support::{StubFileCatalog, test_catalog_and_resolver},
-    object_wal::test_support::config,
+    object_wal::{ObjectWalConfig, test_support::config},
 };
 
-/// 只有一条流的仓库；`gone` 置位后这条流对读取表现为已被删除。
-struct OneStreamRepository {
-    stream: StreamDefinition,
+/// A repository of a few streams; once `gone` is set, they read as deleted.
+struct FixedStreamRepository {
+    streams: Vec<StreamDefinition>,
     gone: Arc<AtomicBool>,
 }
 
 #[async_trait]
-impl StreamRepository for OneStreamRepository {
+impl StreamRepository for FixedStreamRepository {
     async fn create(&self, definition: StreamDefinition) -> Result<StreamDefinition> {
         Ok(definition)
     }
@@ -52,21 +52,24 @@ impl StreamRepository for OneStreamRepository {
         name: &str,
         stream_type: StreamType,
     ) -> Result<StreamDefinition> {
-        if !self.gone.load(Ordering::SeqCst)
-            && self.stream.org_id == *organization_id
-            && self.stream.name == name
-            && self.stream.stream_type == stream_type
-        {
-            Ok(self.stream.clone())
-        } else {
-            Err(Error::not_found(format!("stream {name}")))
-        }
+        self.streams
+            .iter()
+            .filter(|_| !self.gone.load(Ordering::SeqCst))
+            .find(|stream| {
+                stream.org_id == *organization_id
+                    && stream.name == name
+                    && stream.stream_type == stream_type
+            })
+            .cloned()
+            .ok_or_else(|| Error::not_found(format!("stream {name}")))
     }
 
     async fn list(&self, organization_id: &Id) -> Result<Vec<StreamDefinition>> {
-        Ok((self.stream.org_id == *organization_id)
-            .then(|| self.stream.clone())
-            .into_iter()
+        Ok(self
+            .streams
+            .iter()
+            .filter(|stream| stream.org_id == *organization_id)
+            .cloned()
             .collect())
     }
 
@@ -75,11 +78,11 @@ impl StreamRepository for OneStreamRepository {
     }
 }
 
-fn stream_definition() -> StreamDefinition {
+fn stream_definition(org_id: &str, name: &str) -> StreamDefinition {
     StreamDefinition {
         id: Id::new(),
-        org_id: Id::from_string("org-a"),
-        name: "app".into(),
+        org_id: Id::from_string(org_id),
+        name: name.into(),
         stream_type: StreamType::LOGS,
         schema: Schema {
             fields: vec![FieldDef {
@@ -122,10 +125,14 @@ struct WorkerFixture {
     registry: Arc<MemoryWalWriters>,
     streams: Arc<dyn StreamRepository>,
     stream: StreamDefinition,
+    /// A stream of another organization.
+    other_stream: StreamDefinition,
     stream_gone: Arc<AtomicBool>,
     settings: IntakeSettings,
     /// What nodes started from now on hold before a takeover publishes.
     takeover_byte_cap: usize,
+    /// The WAL objects nodes started from now on write at once.
+    wal_lanes: usize,
 }
 
 async fn fixture(settings: IntakeSettings) -> WorkerFixture {
@@ -136,7 +143,8 @@ async fn fixture_with_budget(
     settings: IntakeSettings,
     memory_budget_bytes: usize,
 ) -> WorkerFixture {
-    let stream = stream_definition();
+    let stream = stream_definition("org-a", "app");
+    let other_stream = stream_definition("org-b", "web");
     let (catalog, resolver) = test_catalog_and_resolver();
     let registry = Arc::new(MemoryWalWriters::default());
     catalog.fence_with(registry.clone());
@@ -144,8 +152,8 @@ async fn fixture_with_budget(
     let store = Arc::new(FaultyStore::default());
     let buffer = Arc::new(BufferPool::with_memory_limit_bytes(memory_budget_bytes));
 
-    let streams: Arc<dyn StreamRepository> = Arc::new(OneStreamRepository {
-        stream: stream.clone(),
+    let streams: Arc<dyn StreamRepository> = Arc::new(FixedStreamRepository {
+        streams: vec![stream.clone(), other_stream.clone()],
         gone: stream_gone.clone(),
     });
 
@@ -158,9 +166,11 @@ async fn fixture_with_budget(
         registry,
         streams,
         stream,
+        other_stream,
         stream_gone,
         settings,
         takeover_byte_cap: DEFAULT_TAKEOVER_BYTE_CAP,
+        wal_lanes: config(Duration::from_secs(30)).concurrent_objects,
     };
 
     fixture.worker = Some(fixture.node_with(buffer, Duration::from_secs(30)).await);
@@ -185,7 +195,10 @@ impl WorkerFixture {
             self.store.clone(),
             self.registry.clone(),
             "node-test",
-            config(lease),
+            ObjectWalConfig {
+                concurrent_objects: self.wal_lanes,
+                ..config(lease)
+            },
             None,
         )
         .await
@@ -217,12 +230,13 @@ async fn objects(store: &FaultyStore, prefix: &str) -> usize {
 }
 
 async fn raw_dataset_key(fixture: &WorkerFixture) -> PhysicalDatasetId {
+    dataset_key(fixture, &fixture.stream).await
+}
+
+async fn dataset_key(fixture: &WorkerFixture, stream: &StreamDefinition) -> PhysicalDatasetId {
     fixture
         .resolver
-        .resolve(
-            &fixture.stream,
-            primary_dataset_type(fixture.stream.stream_type).unwrap(),
-        )
+        .resolve(stream, primary_dataset_type(stream.stream_type).unwrap())
         .await
         .unwrap()
         .dataset
