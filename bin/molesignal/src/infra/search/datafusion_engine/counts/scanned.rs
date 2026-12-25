@@ -21,6 +21,7 @@ use crate::infra::{
         contains::Search,
         page_scan::{self, Bars, Scan, ScannedFile, Tally},
         parquet_table::ParquetMetadataCache,
+        stats::{self, Path as StatsPath},
     },
     search::datafusion_engine::tables::collect_error,
 };
@@ -185,6 +186,9 @@ impl Counted {
             .map_err(collect_error)?;
 
         self.add_scanned(found, taken.contains(&true));
+
+        let counted = taken.iter().filter(|taken| **taken).count();
+        stats::path(stats::current().as_deref(), StatsPath::PageScan, counted);
 
         Ok(files
             .into_iter()

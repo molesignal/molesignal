@@ -24,7 +24,7 @@ use kernel::{
 };
 use serde::Deserialize;
 
-use super::{ClustersParam, execute_query};
+use super::{QueryParams, execute_query};
 use crate::api::AppState;
 
 /// The fields of a query body, flat: `timeRange` as `start` and `end`, the
@@ -45,12 +45,14 @@ pub(super) struct QueryAddress {
     /// PromQL range step in microseconds, the unit of `start` and `end`.
     step: Option<i64>,
     clusters: Option<String>,
+    #[serde(default)]
+    stats: bool,
 }
 
 impl QueryAddress {
     /// The body this address stands for. A stream is named with its type, as
     /// the body's stream hint has both.
-    fn into_request(self, org_id: Id) -> Result<(QueryRequest, ClustersParam)> {
+    fn into_request(self, org_id: Id) -> Result<(QueryRequest, QueryParams)> {
         let stream = match (self.stream, self.stream_type) {
             (Some(name), Some(stream_type)) => Some(StreamHint { name, stream_type }),
             (None, None) => None,
@@ -74,8 +76,9 @@ impl QueryAddress {
 
         Ok((
             request,
-            ClustersParam {
+            QueryParams {
                 clusters: self.clusters,
+                stats: self.stats,
             },
         ))
     }

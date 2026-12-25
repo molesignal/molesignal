@@ -44,6 +44,7 @@ pub mod rewrite;
 pub mod scan_limit;
 pub mod skip_pruner;
 pub mod sql_functions;
+pub mod stats;
 pub mod tantivy_pruner;
 pub mod udafs;
 pub mod udfs;

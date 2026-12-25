@@ -326,3 +326,33 @@ async fn a_scan_filters_only_the_files_on_an_edge_of_the_time_range() {
         [HOUR + 20, HOUR + 30, 2 * HOUR + 10, 2 * HOUR + 20].map(|value| json!(value))
     );
 }
+
+/// What `sql` read, counted as `?stats=true` counts it.
+async fn counted(world: &World, sql: &str) -> Value {
+    let stats = crate::infra::query::stats::QueryStats::new();
+    crate::infra::query::stats::scope(stats.clone(), run(world, sql, everything())).await;
+
+    serde_json::to_value(stats.snapshot()).unwrap()
+}
+
+#[tokio::test]
+async fn a_counted_query_says_which_files_it_read_and_how() {
+    let world = world().await;
+
+    // A scan reads all three files through Parquet.
+    let scanned = counted(&world, "SELECT value FROM logs WHERE level = 'INFO'").await;
+
+    assert_eq!(scanned["files"]["candidates"], 3);
+    assert_eq!(scanned["files"]["toRead"], 3);
+    assert_eq!(scanned["paths"]["counted"], 0);
+    assert!(scanned["objectReads"].as_u64().unwrap() > 0);
+    assert!(scanned["objectReadBytes"].as_u64().unwrap() > 0);
+    assert!(scanned["parquet"]["bytesScanned"].as_u64().unwrap() > 0);
+
+    // A count with no condition takes every file from the catalog's row counts and reads none.
+    let taken = counted(&world, "SELECT count(*) AS n FROM logs").await;
+
+    assert_eq!(taken["files"]["candidates"], 3);
+    assert_eq!(taken["paths"]["counted"], 3);
+    assert_eq!(taken["parquet"]["bytesScanned"], 0);
+}

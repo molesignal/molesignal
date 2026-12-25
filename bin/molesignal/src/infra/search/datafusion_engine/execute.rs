@@ -40,6 +40,7 @@ use crate::infra::{
         refutations::Refutations,
         scan_limit::ensure_within_scan_limit,
         skip_pruner,
+        stats::{self, Path, Stage},
         tantivy_pruner::{self, indexed_atoms, rewrite_match_calls},
     },
     storage::{org_scoped_store::scoped_to_org, parquet::reader::ParquetReader},
@@ -114,6 +115,7 @@ async fn plan(
     primary_dataset: Option<DatasetTypeId>,
 ) -> Result<Planned> {
     let started = Instant::now();
+    let stats = stats::current();
 
     let StreamHint { name, stream_type } = req.stream.clone().ok_or_else(|| {
         Error::invalid("query.stream hint is required; caller must name the target table")
@@ -305,6 +307,8 @@ async fn plan(
         let mut files = loaded.files;
         let tantivy_indexes = loaded.tantivy_indexes;
         let buffered_batches = loaded.buffered_batches;
+        let main_stats = stats.as_deref().filter(|_| table_name == &name);
+        stats::files(main_stats, Stage::Candidates, &files);
 
         // 分片、文件级过滤器与文件统计先排除不可能命中的文件，再打开其余文件的索引。
         if table_name == &name && prunable {
@@ -325,6 +329,8 @@ async fn plan(
             }
         }
 
+        stats::files(main_stats, Stage::AfterFilters, &files);
+
         if !tantivy_atoms.is_empty()
             && !defer
             && table_name == &name
@@ -335,14 +341,17 @@ async fn plan(
                 .await
                 .map_err(|error| Error::internal(format!("tantivy prune: {error}")))?
                 .files;
+            stats::files(main_stats, Stage::AfterIndex, &files);
         }
 
         if let Some(counted) = counted.as_mut()
             && table_name == &name
         {
+            let before = files.len();
             files = counted
                 .take(engine, files, &tantivy_indexes, &loaded.minute_count_keys)
                 .await;
+            stats::path(main_stats, Path::Counted, before - files.len());
         }
 
         if let Some(cap) = sample_cap
@@ -441,6 +450,8 @@ async fn plan(
 
     let rows = match (order, main_table) {
         (Some(order), Some(table)) if paging::applies(&table) => {
+            stats::path(stats.as_deref(), Path::Paging, table.files.len());
+
             let page = Page {
                 engine,
                 ctx: &ctx,
@@ -482,6 +493,7 @@ async fn plan(
                         .await
                         .map_err(|error| Error::internal(format!("tantivy prune: {error}")))?
                         .files;
+                    stats::files(stats.as_deref(), Stage::AfterIndex, &table.files);
                 }
 
                 table.selections = selections(
@@ -514,6 +526,8 @@ async fn plan(
                         )
                         .await?;
                 }
+
+                stats::files(stats.as_deref(), Stage::ToRead, &table.files);
 
                 if table.files.len() != before || !table.selections.is_empty() {
                     let planned = left_to_read(counted.as_ref(), &rewritten_sql);
