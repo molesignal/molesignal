@@ -39,9 +39,9 @@ impl ParquetReader {
         let options = ArrowReaderOptions::new().with_page_index_policy(PageIndexPolicy::Optional);
         let mut reader = ObjectFileReader::new(store.clone(), location.clone(), size_bytes);
 
-        let metadata = match &self.metadata_cache {
-            Some(cache) => {
-                metadata::cached(cache, store.as_ref(), &location, size_bytes, options).await?
+        let metadata = match &self.footers {
+            Some(footers) => {
+                metadata::cached(footers, store.as_ref(), &location, size_bytes, options).await?
             }
             None => metadata::read(&mut reader, options).await?,
         };

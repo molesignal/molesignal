@@ -13,8 +13,7 @@
 use std::{borrow::Cow, sync::Arc};
 
 use datafusion::{
-    catalog::Session,
-    datasource::physical_plan::parquet::{ParquetRowSelection, metadata::DFParquetMetadata},
+    catalog::Session, datasource::physical_plan::parquet::ParquetRowSelection,
     execution::object_store::ObjectStoreUrl,
 };
 use futures::future::try_join_all;
@@ -24,14 +23,17 @@ use parquet::{
     arrow::arrow_reader::{RowSelection, RowSelector},
     basic::{LogicalType, TimeUnit, Type as PhysicalType},
     file::{
-        metadata::{ParquetMetaData, RowGroupMetaData},
+        metadata::{PageIndexPolicy, ParquetMetaData, RowGroupMetaData},
         page_index::column_index::ColumnIndexMetaData,
         statistics::Statistics,
     },
 };
 
-use super::{FOOTER_READ_BYTES, ParquetMetadataCache, groups::ScanFile};
-use crate::infra::storage::{arrow_schema::TS_COL, filters::BLOCK_ROWS};
+use super::groups::ScanFile;
+use crate::infra::{
+    query::scan::footers::Footers,
+    storage::{arrow_schema::TS_COL, filters::BLOCK_ROWS},
+};
 
 /// The fewest rows worth a piece of their own: fewer cost about as much to open as to read.
 const MIN_PIECE_ROWS: usize = 16 * BLOCK_ROWS;
@@ -40,7 +42,7 @@ const MIN_PIECE_ROWS: usize = 16 * BLOCK_ROWS;
 /// cache, where the scan's reader finds them again when it opens the files.
 pub(super) struct Cutter {
     store: Arc<dyn ObjectStore>,
-    cache: ParquetMetadataCache,
+    footers: Footers,
     /// A scan of fewer bytes reads its files whole, as DataFusion splits no scan smaller than its
     /// `repartition_file_min_size`.
     min_bytes: u64,
@@ -53,7 +55,7 @@ impl Cutter {
     pub(super) fn new(
         state: &dyn Session,
         url: &ObjectStoreUrl,
-        cache: Option<&ParquetMetadataCache>,
+        footers: Option<&Footers>,
     ) -> Option<Self> {
         let optimizer = &state.config().options().optimizer;
 
@@ -61,11 +63,11 @@ impl Cutter {
             return None;
         }
 
-        let cache = cache?.clone();
+        let footers = footers?.clone();
 
         Some(Self {
             store: state.runtime_env().object_store(url).ok()?,
-            cache,
+            footers,
             min_bytes: u64::try_from(optimizer.repartition_file_min_size).unwrap_or(u64::MAX),
         })
     }
@@ -89,10 +91,12 @@ impl Cutter {
         }
 
         let footers = try_join_all(files.iter().map(|scanned| async move {
-            DFParquetMetadata::new(self.store.as_ref(), &scanned.file.object_meta)
-                .with_file_metadata_cache(Some(self.cache.clone()))
-                .with_metadata_size_hint(Some(FOOTER_READ_BYTES))
-                .fetch_metadata()
+            self.footers
+                .read(
+                    self.store.as_ref(),
+                    &scanned.file.object_meta,
+                    PageIndexPolicy::Optional,
+                )
                 .await
         }))
         .await

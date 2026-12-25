@@ -56,11 +56,7 @@ use kernel::{
 };
 use molesignal::infra::{
     caching::{IndexHandleCache, StreamingAggCache, TantivyFooterCache, TantivyResultCache},
-    query::{
-        parquet_table::{ParquetMetadataCache, parquet_metadata_cache},
-        promql::PromQLEngine,
-        tantivy_pruner::TantivyPruner,
-    },
+    query::{promql::PromQLEngine, scan::footers::Footers, tantivy_pruner::TantivyPruner},
     search::{datafusion_engine::DataFusionEngine, tantivy_index::IndexHandle},
     storage::{
         object_reader::ObjectReader,
@@ -681,7 +677,7 @@ struct ProcessCaches {
     handles: Arc<IndexHandleCache<Arc<IndexHandle>>>,
     footers: Arc<TantivyFooterCache>,
     results: Arc<TantivyResultCache>,
-    parquet: Option<ParquetMetadataCache>,
+    parquet: Option<Footers>,
 }
 
 impl ProcessCaches {
@@ -696,7 +692,7 @@ impl ProcessCaches {
                 capacity: 1_000_000,
                 ttl_secs: 600,
             })),
-            parquet: parquet_metadata_cache(256 * 1024 * 1024),
+            parquet: Footers::sized(256 * 1024 * 1024),
         }
     }
 }
@@ -714,7 +710,7 @@ fn engine(
         .with_streams(Arc::new(OneStream(layout.stream.clone())) as Arc<dyn StreamRepository>)
         .with_tantivy_pruner(Arc::new(pruner))
         .with_tantivy_index_keys(layout.index_keys.clone())
-        .with_parquet_metadata_cache(caches.parquet.clone())
+        .with_footers(caches.parquet.clone())
 }
 
 fn read_store(layout: &Layout, cache_root: Option<&std::path::Path>) -> Arc<dyn ObjectStore> {

@@ -20,7 +20,7 @@ use crate::infra::{
     query::{
         contains::Search,
         page_scan::{self, Bars, Scan, ScannedFile, Tally},
-        parquet_table::ParquetMetadataCache,
+        scan::footers::{self, Footers},
         stats::{self, Path as StatsPath},
     },
     search::datafusion_engine::tables::collect_error,
@@ -166,7 +166,7 @@ impl Counted {
     pub(in crate::infra::search::datafusion_engine) async fn scan(
         &mut self,
         store: &Arc<dyn ObjectStore>,
-        footers: Option<&ParquetMetadataCache>,
+        footers: Option<&Footers>,
         files: Vec<QueryFile>,
         selections: &HashMap<String, ParquetRowSelection>,
         width: usize,
@@ -243,13 +243,7 @@ pub(in crate::infra::search::datafusion_engine) fn scanned_files(
     files
         .iter()
         .map(|file| ScannedFile {
-            object: object_store::ObjectMeta {
-                location: Path::from(file.object_key.as_str()),
-                last_modified: Default::default(),
-                size: file.size_bytes,
-                e_tag: None,
-                version: None,
-            },
+            object: footers::object(Path::from(file.object_key.as_str()), file.size_bytes),
             inside: within(window, file.time_range),
             selection: selections
                 .get(&file.object_key)

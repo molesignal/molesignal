@@ -33,8 +33,8 @@ use crate::infra::{
         batches::{BatchQueryEngine, QueryBatches},
         catalog_source::CatalogQuerySource,
         current_views,
-        parquet_table::ParquetMetadataCache,
         planner::ensure_stream_in_org,
+        scan::footers::Footers,
         tantivy_pruner::{TantivyPruner, rewrite_match_calls},
         udfs::{build_extract_pattern_udf, build_mask_udf, compile_patterns},
     },
@@ -96,7 +96,7 @@ pub struct DataFusionEngine {
     /// Segment id → where its minute counts are kept, for the same isolated callers.
     explicit_minute_count_keys: HashMap<String, MinuteCountsKeys>,
     /// Parsed Parquet footers shared by every query of this engine (`[cache.parquet_metadata]`).
-    parquet_metadata: Option<ParquetMetadataCache>,
+    footers: Option<Footers>,
     /// Segments' minute counts read back for counts, shared by every query of this engine.
     minute_counts: MinuteCountsCache,
 }
@@ -117,7 +117,7 @@ impl DataFusionEngine {
             catalog_source: None,
             explicit_tantivy_indexes: HashMap::new(),
             explicit_minute_count_keys: HashMap::new(),
-            parquet_metadata: None,
+            footers: None,
             minute_counts: MinuteCountsCache::default(),
         }
     }
@@ -193,8 +193,8 @@ impl DataFusionEngine {
         self
     }
 
-    pub fn with_parquet_metadata_cache(mut self, cache: Option<ParquetMetadataCache>) -> Self {
-        self.parquet_metadata = cache;
+    pub fn with_footers(mut self, footers: Option<Footers>) -> Self {
+        self.footers = footers;
         self
     }
 

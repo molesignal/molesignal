@@ -41,6 +41,7 @@ pub mod promql;
 pub mod refutations;
 pub mod remote;
 pub mod rewrite;
+pub mod scan;
 pub mod scan_limit;
 pub mod skip_pruner;
 pub mod sql_functions;

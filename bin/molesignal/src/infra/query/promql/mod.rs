@@ -71,7 +71,7 @@ use promql_parser::{
 use regex::{Captures, Regex};
 
 use crate::infra::{
-    query::{catalog_source::CatalogQuerySource, parquet_table::ParquetMetadataCache},
+    query::{catalog_source::CatalogQuerySource, scan::footers::Footers},
     storage::{
         org_scoped_store::scoped_to_org,
         parquet::reader::{ParquetReader, ReadOptions},
@@ -207,7 +207,7 @@ pub struct PromQLEngine {
     /// Memory all running queries may hold in samples; `None` leaves it unbounded.
     budget: Option<Arc<SampleBudget>>,
     /// Parsed Parquet footers, shared with the SQL engine; `None` reads each footer every time.
-    metadata_cache: Option<ParquetMetadataCache>,
+    footers: Option<Footers>,
     /// Decoded series indexes of the sample files read lately.
     series_indexes: SeriesIndexCache,
 }
@@ -223,15 +223,15 @@ impl PromQLEngine {
             metric_sources: None,
             max_scan_rows: 0,
             budget: None,
-            metadata_cache: None,
+            footers: None,
             series_indexes: SeriesIndexCache::default(),
         }
     }
 
-    /// Opens sample files with the footers kept in `cache`: a file a query opened is not read and
-    /// parsed again by the next query that opens it.
-    pub fn with_parquet_metadata_cache(mut self, cache: Option<ParquetMetadataCache>) -> Self {
-        self.metadata_cache = cache;
+    /// Opens sample files with the footers kept in `footers`: a file a query opened is not read
+    /// and parsed again by the next query that opens it.
+    pub fn with_footers(mut self, footers: Option<Footers>) -> Self {
+        self.footers = footers;
         self
     }
 

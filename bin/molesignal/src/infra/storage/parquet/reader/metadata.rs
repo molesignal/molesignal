@@ -2,27 +2,24 @@
 // Copyright (c) 2026 MoleSignal Authors
 
 //! A file's metadata, with its stored text columns read as text. Read from the object, or taken
-//! from the metadata cache the SQL engine keeps: footers and page indexes, keyed by object key.
-//! Objects are immutable, so a footer parsed once serves every later query that opens the file;
-//! a query reading a few series otherwise spends most of its time reading and parsing them again.
+//! from the footers queries keep ([`Footers`]): a query reading a few series otherwise spends most
+//! of its time reading and parsing them again.
 
 use std::sync::Arc;
 
 use arrow::datatypes::{DataType, Field, Schema};
-use chrono::{DateTime, Utc};
-use datafusion::{
-    datasource::physical_plan::parquet::metadata::DFParquetMetadata,
-    execution::cache::cache_manager::FileMetadataCache,
-};
 use kernel::{Error, Result};
-use object_store::{ObjectMeta, ObjectStore, path::Path};
+use object_store::{ObjectStore, path::Path};
 use parquet::{
     arrow::arrow_reader::{ArrowReaderMetadata, ArrowReaderOptions},
     file::metadata::PageIndexPolicy,
 };
 
-use super::{FOOTER_READ_BYTES, ObjectFileReader, read_error};
-use crate::infra::storage::parquet::stored_text::read_schema;
+use super::{ObjectFileReader, read_error};
+use crate::infra::{
+    query::scan::footers::{self, Footers},
+    storage::parquet::stored_text::read_schema,
+};
 
 /// The file's metadata read from the object, its stored text columns read as text, without the
 /// UTF-8 validation a text annotation would cost (see [`stored_text`](super::super::stored_text)).
@@ -37,24 +34,16 @@ pub(super) async fn read(
     text_columns(metadata, options)
 }
 
-/// The file's metadata from `cache`, read from the object and kept there on a miss. The page index
-/// is read when `options` asks for it; an entry kept without one gets it added.
+/// The file's metadata from `footers`, read from the object and kept there on a miss. The page
+/// index is read when `options` asks for it; an entry kept without one gets it added.
 pub(super) async fn cached(
-    cache: &Arc<FileMetadataCache>,
+    footers: &Footers,
     store: &dyn ObjectStore,
     location: &Path,
     size: u64,
     options: ArrowReaderOptions,
 ) -> Result<ArrowReaderMetadata> {
-    // The SQL engine keys its entries the same way: the object key, the catalog's size, and no
-    // modification time (objects are never rewritten in place).
-    let object = ObjectMeta {
-        location: location.clone(),
-        last_modified: DateTime::<Utc>::UNIX_EPOCH,
-        size,
-        e_tag: None,
-        version: None,
-    };
+    let object = footers::object(location.clone(), size);
 
     let page_index = if options.column_index_policy() != PageIndexPolicy::Skip
         || options.offset_index_policy() != PageIndexPolicy::Skip
@@ -64,11 +53,8 @@ pub(super) async fn cached(
         PageIndexPolicy::Skip
     };
 
-    let metadata = DFParquetMetadata::new(store, &object)
-        .with_file_metadata_cache(Some(cache.clone()))
-        .with_metadata_size_hint(Some(FOOTER_READ_BYTES))
-        .with_page_index_policy(Some(page_index))
-        .fetch_metadata()
+    let metadata = footers
+        .read(store, &object, page_index)
         .await
         .map_err(|e| Error::internal(format!("parquet metadata: {e}")))?;
 

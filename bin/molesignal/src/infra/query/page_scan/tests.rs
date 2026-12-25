@@ -18,7 +18,7 @@ use parquet::{
 };
 
 use super::*;
-use crate::infra::{query::parquet_table::parquet_metadata_cache, storage::arrow_schema::TS_COL};
+use crate::infra::storage::arrow_schema::TS_COL;
 
 #[derive(Debug, Clone)]
 struct Row {
@@ -266,7 +266,7 @@ fn scans(tally: &Tally, last: i64) -> Vec<Scan> {
 
 #[tokio::test]
 async fn scans_count_what_the_rows_say() {
-    let cache = parquet_metadata_cache(16 << 20).unwrap();
+    let cache = Footers::sized(16 << 20).unwrap();
 
     for nulls in [false, true] {
         let rows = rows(60_000, nulls);
@@ -278,7 +278,7 @@ async fn scans_count_what_the_rows_say() {
             // Each layout is another file: the footers are cached by its key.
             let cache = match index {
                 0 if !nulls => cache.clone(),
-                _ => parquet_metadata_cache(16 << 20).unwrap(),
+                _ => Footers::sized(16 << 20).unwrap(),
             };
 
             let bars = |origin, width| Bars { origin, width };
@@ -323,7 +323,7 @@ async fn only_selected_rows_are_counted() {
 
     for layout in &LAYOUTS {
         let (store, object) = stored(&rows, layout).await;
-        let cache = parquet_metadata_cache(16 << 20).unwrap();
+        let cache = Footers::sized(16 << 20).unwrap();
         let scan = scans(&Tally::Values("service".into()), 1).remove(13);
 
         let file = ScannedFile {
@@ -347,7 +347,7 @@ async fn only_selected_rows_are_counted() {
 #[tokio::test]
 async fn a_file_with_a_column_of_another_kind_is_not_counted() {
     let (store, object) = stored(&rows(100, false), &LAYOUTS[0]).await;
-    let cache = parquet_metadata_cache(16 << 20).unwrap();
+    let cache = Footers::sized(16 << 20).unwrap();
 
     for (equal, tally) in [
         (vec![("ratio".to_owned(), "x".to_owned())], Tally::Rows),
@@ -389,7 +389,7 @@ async fn the_first_rows_are_found_with_those_of_the_same_time() {
             .collect();
 
         for layout in &LAYOUTS {
-            let cache = parquet_metadata_cache(16 << 20).unwrap();
+            let cache = Footers::sized(16 << 20).unwrap();
             let store = InMemory::new();
             let mut files = Vec::new();
 
@@ -503,7 +503,7 @@ fn only_neighbours_are_joined() {
 async fn runs_that_cannot_pass_are_left_out() {
     let rows = rows(60_000, false);
     let (store, object) = stored(&rows, &LAYOUTS[1]).await;
-    let cache = parquet_metadata_cache(16 << 20).unwrap();
+    let cache = Footers::sized(16 << 20).unwrap();
 
     let file = |inside, selection| ScannedFile {
         object: object.clone(),

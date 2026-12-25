@@ -27,9 +27,9 @@ use crate::{
             batches::BatchQueryEngine,
             federated::FederatedDistributedEngine,
             language_router::LanguageRoutedEngine,
-            parquet_table::parquet_metadata_cache,
             promql::{PromQLEngine, SampleBudget},
             remote::{RemotePromqlEngine, RemoteQueryClient, RemoteSqlEngine},
+            scan::footers::Footers,
             tantivy_pruner::TantivyPruner,
         },
         search::{
@@ -89,7 +89,7 @@ impl QueryRuntime {
 
         // Parsed Parquet footers, shared by the SQL and PromQL engines: both open the same
         // immutable objects.
-        let metadata_cache = parquet_metadata_cache(settings.cache.parquet_metadata.max_bytes());
+        let footers = Footers::sized(settings.cache.parquet_metadata.max_bytes());
 
         let local_engine = Arc::new(
             DataFusionEngine::new(storage.catalog_files.clone(), read_store.clone())
@@ -102,7 +102,7 @@ impl QueryRuntime {
                 .with_max_scan_rows(settings.querier.max_scan_rows)
                 .with_parallelism(settings.querier.concurrency as usize)
                 .with_field_keys(core.field_key_service.clone())
-                .with_parquet_metadata_cache(metadata_cache.clone()),
+                .with_footers(footers.clone()),
         );
 
         let local_promql: Arc<PromQLEngine> = {
@@ -119,7 +119,7 @@ impl QueryRuntime {
                 .with_catalog_source(storage.catalog_query.clone())
                 .with_max_scan_rows(settings.querier.max_scan_rows)
                 .with_sample_budget(budget)
-                .with_parquet_metadata_cache(metadata_cache);
+                .with_footers(footers);
 
             let settings = &settings.search.stream_agg_cache;
 

@@ -32,7 +32,7 @@ use settings::ObjectCacheSettings;
 use super::DataFusionEngine;
 use crate::infra::{
     intake::{BufferPool, dataset_resolver::test_support::test_catalog_and_resolver},
-    query::{catalog_source::CatalogQuerySource, parquet_table::parquet_metadata_cache},
+    query::{catalog_source::CatalogQuerySource, scan::footers::Footers},
     storage::{
         filters::BLOCK_ROWS, manifest::PartitionManifestReader, object_reader::ObjectReader,
         parquet::writer::ParquetWriter,
@@ -232,9 +232,7 @@ async fn a_like_reads_only_the_blocks_that_may_hold_its_literal() {
 /// With the footers cached, a count is taken on the pages of the files instead of from their rows.
 #[tokio::test]
 async fn a_count_on_pages_reads_only_those_blocks() {
-    let engine = engine()
-        .await
-        .with_parquet_metadata_cache(parquet_metadata_cache(1024 * 1024));
+    let engine = engine().await.with_footers(Footers::sized(1024 * 1024));
     reads_only_the_blocks_that_may_hold_the_literal(&engine).await;
 }
 
@@ -315,7 +313,7 @@ async fn counts_on_pages_are_what_datafusion_counts() {
         from_rows.push(run(&engine, statement).await);
     }
 
-    let engine = engine.with_parquet_metadata_cache(parquet_metadata_cache(1024 * 1024));
+    let engine = engine.with_footers(Footers::sized(1024 * 1024));
 
     for (statement, expected) in statements.iter().zip(from_rows) {
         let counted = run(&engine, statement).await;
@@ -356,7 +354,7 @@ async fn a_page_found_on_encoded_pages_is_what_datafusion_reads() {
         from_rows.push(run(&engine, statement).await);
     }
 
-    let engine = engine.with_parquet_metadata_cache(parquet_metadata_cache(1024 * 1024));
+    let engine = engine.with_footers(Footers::sized(1024 * 1024));
 
     for (statement, expected) in statements.iter().zip(from_rows) {
         let found = run(&engine, statement).await;
