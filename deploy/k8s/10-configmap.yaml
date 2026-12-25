@@ -89,7 +89,7 @@ data:
 
     [compactor]
     interval_secs = 300
-    target_size = 512
+    target_size = 1024
     max_concurrent_groups = 4
 
     [alert]

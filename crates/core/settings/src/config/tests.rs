@@ -489,7 +489,7 @@ fn defaults_roundtrip_through_toml() {
     assert_eq!(s.alert.eval_timeout_secs, 10);
     assert_eq!(s.cluster.heartbeat_interval_secs, 5);
     assert_eq!(s.cluster.advertise_addr, "127.0.0.1:5082");
-    assert_eq!(s.compactor.target_size, 512);
+    assert_eq!(s.compactor.target_size, 1024);
     assert_eq!(s.compactor.max_concurrent_groups, 4);
     assert_eq!(s.router.rate_limit.intake_qps, 1000);
     assert_eq!(s.cache.index_handle.capacity, 10_000);
@@ -501,7 +501,7 @@ fn defaults_roundtrip_through_toml() {
     let text = toml::to_string(&s).unwrap();
     let s2: Settings = toml::from_str(&text).unwrap();
     assert_eq!(s2.alert.dispatch_interval_secs, 10);
-    assert_eq!(s2.compactor.target_size, 512);
+    assert_eq!(s2.compactor.target_size, 1024);
     assert_eq!(s2.cluster.advertise_addr, "127.0.0.1:5082");
     assert_eq!(s2.cache.query_result.capacity, 1_000);
 }

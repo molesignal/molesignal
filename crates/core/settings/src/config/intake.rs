@@ -273,7 +273,7 @@ fn default_compact_interval() -> u32 {
 }
 
 fn default_compact_size() -> u32 {
-    512
+    1024
 }
 
 fn default_compact_concurrency() -> u32 {
@@ -290,9 +290,10 @@ impl Default for CompactorSettings {
     }
 }
 
-/// Largest `[compactor].target_size`, in MiB. A merge streams its inputs and its output, so the
-/// limit is not memory: it keeps one merged file within 4096 parts of a multipart upload and a
-/// merge within minutes.
+/// Largest `[compactor].target_size`, in MiB. A merge streams its inputs and its output, so this
+/// limit keeps one merged file within 4096 parts of a multipart upload and a merge within minutes;
+/// the merge's peak memory still grows with the target (1.8 GiB at 512, 3.0 GiB at 2048 in one
+/// measurement).
 const MAX_COMPACT_TARGET_SIZE: u32 = 64 * 1024;
 
 impl CompactorSettings {

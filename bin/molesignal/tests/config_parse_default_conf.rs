@@ -19,7 +19,7 @@ fn repo_default_conf_parses() {
     assert_eq!(s.router.rate_limit.intake_qps, 1000);
     assert_eq!(s.cluster.heartbeat_interval_secs, 5);
     assert_eq!(s.cluster.advertise_addr, "127.0.0.1:5082");
-    assert_eq!(s.compactor.target_size, 512);
+    assert_eq!(s.compactor.target_size, 1024);
     assert_eq!(s.compactor.max_concurrent_groups, 4);
     assert_eq!(s.cache.object.block_size, 4);
     assert_eq!(s.cache.index_handle.ttl_secs, 600);
