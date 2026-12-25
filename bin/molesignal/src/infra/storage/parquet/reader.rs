@@ -531,6 +531,7 @@ mod tests {
     use arrow::array::{Int64Array, StringArray, TimestampMicrosecondArray};
     use domain::stream::{
         FieldDef, FieldType, Retention, Schema, StreamDefinition, StreamIndexType, StreamType,
+        TextCompression,
     };
     use kernel::{ids::Id, time::TimestampMicros};
     use object_store::{ObjectStoreExt, PutPayload, local::LocalFileSystem, path::Path};
@@ -566,7 +567,7 @@ mod tests {
 
     async fn write_sample(store: &dyn ObjectStore, key: &str) {
         let (stream, batch) = sample();
-        let bytes = encode_parquet(&stream, &batch).unwrap();
+        let bytes = encode_parquet(&stream, &batch, TextCompression::Lz4).unwrap();
         store
             .put(&Path::from(key), PutPayload::from(bytes))
             .await

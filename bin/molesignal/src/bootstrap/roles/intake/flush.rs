@@ -19,10 +19,13 @@ use futures::{StreamExt, stream};
 use kernel::{Error, Result, drain::DrainController};
 use tokio::task::JoinHandle;
 
-use super::{FileLayout, IntakeWorker, LAYOUT_TTL, PendingWalCleanup};
-use crate::infra::intake::{
-    BufferKey, BufferedRecordBatch, DatasetBuffer, FlushInflightGuard, RotationReason,
-    inc_flush_error, inc_rotation,
+use super::{IntakeWorker, LAYOUT_TTL, PendingWalCleanup};
+use crate::infra::{
+    intake::{
+        BufferKey, BufferedRecordBatch, DatasetBuffer, FlushInflightGuard, RotationReason,
+        inc_flush_error, inc_rotation,
+    },
+    storage::parquet::writer::FileLayout,
 };
 
 /// How long a draining node waits for WAL groups in flight once it stops acknowledging.
@@ -51,10 +54,10 @@ impl IntakeWorker {
         self.flush_one_inner(key, None).await
     }
 
-    /// The partition fields and the clustering of `stream`, read from its settings at most once
-    /// per [`LAYOUT_TTL`]: flushes every few seconds do not read the settings each time. Only logs
-    /// and traces are partitioned, and only logs are clustered. A failed read keeps the last
-    /// answer.
+    /// The partition fields, the clustering and the text codec of `stream`, read from its settings
+    /// at most once per [`LAYOUT_TTL`]: flushes every few seconds do not read the settings each
+    /// time. Only logs and traces are partitioned, and only logs are clustered or have a text codec
+    /// of their own. A failed read keeps the last answer.
     async fn layout(&self, stream: &StreamDefinition) -> FileLayout {
         if !matches!(stream.stream_type, StreamType::LOGS | StreamType::TRACES) {
             return FileLayout::default();
@@ -82,6 +85,7 @@ impl IntakeWorker {
                         && !clustering.is_empty()
                         && clustering.validate().is_ok()
                 }),
+                text_compression: settings.text_compression,
             },
             Err(error) => {
                 tracing::warn!(
@@ -270,13 +274,12 @@ impl IntakeWorker {
 
         let segments = self
             .parquet_writer
-            .flush_catalog_clustered(
+            .flush_catalog_with_layout(
                 &physical_stream,
                 dataset,
                 &provenance,
                 generation.batch.clone(),
-                layout.sharding.as_ref(),
-                layout.clustering.as_ref(),
+                &layout,
             )
             .await
             .map_err(PublishError::Write)?;

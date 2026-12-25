@@ -16,7 +16,7 @@ use domain::{
         OrganizationScope, Partition, PhysicalDataset, ReplaceSegments, SegmentId,
         TombstoneSegments, type_id,
     },
-    stream::{Downsample, StreamDefinition, StreamType},
+    stream::{Downsample, StreamDefinition, StreamType, TextCompression},
 };
 use futures::stream::BoxStream;
 use kernel::{
@@ -138,6 +138,7 @@ impl Compactor {
         dataset: &PhysicalDataset,
         group: &[DataSegment],
         partition: Partition,
+        text: TextCompression,
     ) -> Result<bool> {
         let physical_stream =
             crate::infra::intake::physical_schema::project(stream, &dataset.dataset_type);
@@ -207,6 +208,7 @@ impl Compactor {
                 partition,
                 schema,
                 clustered,
+                text,
                 rows,
             )
             .await?;
@@ -430,7 +432,7 @@ mod tests {
             ArtifactRole, ArtifactState, CommitFlush, FlushProvenance, SequenceRange, WalSequence,
             WriterEpoch, WriterNodeId, primary_dataset_type, type_id,
         },
-        stream::{Clustering, FieldDef, FieldType, Schema, StreamIndexType},
+        stream::{Clustering, FieldDef, FieldType, Schema, StreamIndexType, StreamSettings},
     };
     use futures::StreamExt;
     use kernel::ids::Id;
@@ -443,7 +445,7 @@ mod tests {
             dataset_resolver::test_support::{StubFileCatalog, test_catalog_and_resolver},
         },
         search::tantivy_index::{BarQuery, BarTally, TantivyArchiveOpener},
-        storage::{arrow_schema, minute_counts::MinuteCounts},
+        storage::{arrow_schema, minute_counts::MinuteCounts, parquet::writer::FileLayout},
     };
 
     fn stream() -> StreamDefinition {
@@ -601,7 +603,7 @@ mod tests {
                 .sweep_one(
                     &stream,
                     TimeRange::new(TimestampMicros(0), TimestampMicros(100)),
-                    true,
+                    &StreamSettings::default(),
                 )
                 .await
                 .unwrap(),
@@ -652,13 +654,31 @@ mod tests {
         )
         .await;
 
-        assert_eq!(compactor.sweep_changed(&stream).await.unwrap(), 1);
+        assert_eq!(
+            compactor
+                .sweep_changed(&stream, &StreamSettings::default())
+                .await
+                .unwrap(),
+            1
+        );
 
         // The merge changed the dataset: it is read again, and now left with nothing to merge.
-        assert_eq!(compactor.sweep_changed(&stream).await.unwrap(), 0);
+        assert_eq!(
+            compactor
+                .sweep_changed(&stream, &StreamSettings::default())
+                .await
+                .unwrap(),
+            0
+        );
         let read = catalog.snapshot_calls();
 
-        assert_eq!(compactor.sweep_changed(&stream).await.unwrap(), 0);
+        assert_eq!(
+            compactor
+                .sweep_changed(&stream, &StreamSettings::default())
+                .await
+                .unwrap(),
+            0
+        );
         assert_eq!(catalog.snapshot_calls(), read);
 
         // A new file changes it again.
@@ -671,7 +691,10 @@ mod tests {
             5,
         )
         .await;
-        compactor.sweep_changed(&stream).await.unwrap();
+        compactor
+            .sweep_changed(&stream, &StreamSettings::default())
+            .await
+            .unwrap();
         assert_eq!(catalog.snapshot_calls(), read + 1);
     }
 
@@ -694,7 +717,7 @@ mod tests {
                 .sweep_one(
                     &stream,
                     TimeRange::new(TimestampMicros(0), TimestampMicros(100)),
-                    true,
+                    &StreamSettings::default(),
                 )
                 .await
                 .unwrap(),
@@ -732,7 +755,7 @@ mod tests {
                 .sweep_one(
                     &stream,
                     TimeRange::new(TimestampMicros(0), TimestampMicros(100)),
-                    true,
+                    &StreamSettings::default(),
                 )
                 .await
                 .unwrap(),
@@ -829,7 +852,7 @@ mod tests {
                 .sweep_one(
                     &stream,
                     TimeRange::new(TimestampMicros(0), TimestampMicros(100)),
-                    true,
+                    &StreamSettings::default(),
                 )
                 .await
                 .unwrap(),
@@ -943,13 +966,15 @@ mod tests {
             );
 
             let segments = writer
-                .flush_catalog_clustered(
+                .flush_catalog_with_layout(
                     &stream,
                     &dataset.dataset,
                     &provenance,
                     level_batch(&stream, &times),
-                    None,
-                    Some(&clustering),
+                    &FileLayout {
+                        clustering: Some(clustering.clone()),
+                        ..FileLayout::default()
+                    },
                 )
                 .await
                 .unwrap();
@@ -971,7 +996,13 @@ mod tests {
         let compactor = compactor(catalog.clone(), writer, store.clone());
         let hour = TimeRange::new(TimestampMicros(0), TimestampMicros(3_600 * SECOND));
 
-        assert_eq!(compactor.sweep_one(&stream, hour, true).await.unwrap(), 1);
+        assert_eq!(
+            compactor
+                .sweep_one(&stream, hour, &StreamSettings::default())
+                .await
+                .unwrap(),
+            1
+        );
 
         let mut segments = catalog
             .snapshot(
@@ -1102,10 +1133,24 @@ mod tests {
         };
 
         // A stream that turned the daily merge off keeps its hours.
-        assert_eq!(compactor.sweep_one(&stream, day, false).await.unwrap(), 0);
+        let no_days = StreamSettings {
+            daily_merge: false,
+            ..StreamSettings::default()
+        };
+
+        assert_eq!(
+            compactor.sweep_one(&stream, day, &no_days).await.unwrap(),
+            0
+        );
         assert_eq!(segments().await.len(), 3);
 
-        assert_eq!(compactor.sweep_one(&stream, day, true).await.unwrap(), 1);
+        assert_eq!(
+            compactor
+                .sweep_one(&stream, day, &StreamSettings::default())
+                .await
+                .unwrap(),
+            1
+        );
 
         let segments = segments().await;
 

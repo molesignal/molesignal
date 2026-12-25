@@ -34,7 +34,7 @@ use object_store::{ObjectStore, local::LocalFileSystem};
 use serde_json::{Value, json};
 
 use super::DataFusionEngine;
-use crate::infra::storage::parquet::writer::ParquetWriter;
+use crate::infra::storage::parquet::writer::{FileLayout, ParquetWriter};
 
 const HOUR: i64 = 3_600_000_000;
 const SECOND: i64 = 1_000_000;
@@ -171,13 +171,15 @@ async fn write(
     let clustering = Clustering::new(vec!["service".into()], 60 * SECOND);
 
     let mut segments = writer
-        .flush_catalog_clustered(
+        .flush_catalog_with_layout(
             stream,
             &dataset,
             &provenance,
             batch(rows),
-            None,
-            Some(&clustering),
+            &FileLayout {
+                clustering: Some(clustering.clone()),
+                ..FileLayout::default()
+            },
         )
         .await
         .expect("write the fixture");

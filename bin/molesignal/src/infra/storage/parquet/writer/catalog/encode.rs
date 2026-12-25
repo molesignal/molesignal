@@ -104,6 +104,7 @@ fn encode(
         shard,
         sharding,
         clustering,
+        text_compression,
     } = piece;
 
     // A file records the clustering only where it applies, so that it never claims an order its
@@ -150,7 +151,11 @@ fn encode(
         .any(|index| index == &IndexTypeId::builtin(type_id::builtin::INDEX_TANTIVY));
 
     let (parquet, archive, summary) = thread::scope(|scope| {
-        let parquet = scope.spawn(|| timed(EncodeStep::Parquet, || encode_parquet(stream, &batch)));
+        let parquet = scope.spawn(|| {
+            timed(EncodeStep::Parquet, || {
+                encode_parquet(stream, &batch, text_compression)
+            })
+        });
 
         let archive = scope.spawn(|| {
             wants_tantivy
@@ -294,7 +299,7 @@ mod tests {
             DatasetState, IndexPolicy, PartitionPolicy, PhysicalDatasetId, StoragePolicy,
             primary_dataset_type,
         },
-        stream::{FieldDef, FieldType, Schema, StreamIndexType, StreamType},
+        stream::{FieldDef, FieldType, Schema, StreamIndexType, StreamType, TextCompression},
     };
     use kernel::ids::Id;
     use parquet::file::metadata::ParquetMetaDataReader;
@@ -388,6 +393,7 @@ mod tests {
             shard: 0,
             sharding: None,
             clustering: None,
+            text_compression: TextCompression::Lz4,
         };
 
         let encoded = encode(&stream, &dataset, piece).unwrap();

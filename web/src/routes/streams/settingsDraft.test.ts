@@ -99,6 +99,16 @@ describe('stream settings draft', () => {
     expect(toDraft(metrics()).clusteringInterval).toBe(600_000_000);
   });
 
+  it('keeps the text codec, LZ4 when the stream names none', () => {
+    const stream = metrics();
+
+    expect(toDraft(stream).textCompression).toBe('lz4');
+
+    stream.settings.textCompression = 'zstd';
+
+    expect(payloadForDraft(toDraft(stream)).settings?.textCompression).toBe('zstd');
+  });
+
   it('gives a new partition field as many hash shards as the cap leaves, at most 8', () => {
     expect(newPartition('service', [])).toEqual({ field: 'service', scheme: 'hash', buckets: 8 });
     expect(newPartition('service', [{ field: 'pod', scheme: 'prefix', buckets: 8 }]).buckets).toBe(4);

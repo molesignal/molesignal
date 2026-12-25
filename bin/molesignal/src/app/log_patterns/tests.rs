@@ -69,18 +69,24 @@ fn schema(names: &[&str]) -> Schema {
 }
 
 #[test]
-fn the_message_and_level_fields_are_found_as_the_logs_page_finds_them() {
-    let fields = schema(&["_timestamp", "Body", "log.level", "message"]);
+fn the_level_field_is_found_as_the_logs_page_finds_it() {
+    let level = |fields: &[&str]| {
+        schema(fields)
+            .find_field(LEVEL_FIELDS)
+            .map(|field| field.name.clone())
+    };
 
-    assert_eq!(find_field(&fields, MESSAGE_FIELDS), Some("message"));
-    assert_eq!(find_field(&fields, LEVEL_FIELDS), Some("log.level"));
+    assert_eq!(
+        level(&["_timestamp", "Body", "log.level"]).as_deref(),
+        Some("log.level")
+    );
 
     // Named another way, a field is still found by its letters.
-    let fields = schema(&["_timestamp", "Body", "LogLevel"]);
-
-    assert_eq!(find_field(&fields, MESSAGE_FIELDS), Some("Body"));
-    assert_eq!(find_field(&fields, LEVEL_FIELDS), Some("LogLevel"));
-    assert_eq!(find_field(&schema(&["_timestamp"]), MESSAGE_FIELDS), None);
+    assert_eq!(
+        level(&["_timestamp", "LogLevel"]).as_deref(),
+        Some("LogLevel")
+    );
+    assert_eq!(level(&["_timestamp"]), None);
 }
 
 #[test]

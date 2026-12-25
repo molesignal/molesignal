@@ -33,7 +33,7 @@ use object_store::{ObjectStore, local::LocalFileSystem};
 use serde_json::{Value, json};
 
 use super::DataFusionEngine;
-use crate::infra::storage::parquet::writer::ParquetWriter;
+use crate::infra::storage::parquet::writer::{FileLayout, ParquetWriter};
 
 const MINUTE: i64 = 60_000_000;
 const SECOND: i64 = 1_000_000;
@@ -191,7 +191,13 @@ async fn world() -> World {
     );
 
     let segment = ParquetWriter::new(store.clone())
-        .flush_catalog_clustered(&stream, &dataset, &provenance, batch(), None, None)
+        .flush_catalog_with_layout(
+            &stream,
+            &dataset,
+            &provenance,
+            batch(),
+            &FileLayout::default(),
+        )
         .await
         .expect("write the fixture")
         .remove(0);

@@ -135,7 +135,7 @@ mod tests {
     use object_store::memory::InMemory;
 
     use super::*;
-    use crate::infra::storage::parquet::writer::ParquetWriter;
+    use crate::infra::storage::parquet::writer::{FileLayout, ParquetWriter};
 
     fn stream() -> StreamDefinition {
         StreamDefinition {
@@ -229,13 +229,15 @@ mod tests {
 
             segments.extend(
                 writer
-                    .flush_catalog_clustered(
+                    .flush_catalog_with_layout(
                         &stream,
                         &dataset,
                         &provenance,
                         batch(levels),
-                        None,
-                        clustered.then_some(&clustering),
+                        &FileLayout {
+                            clustering: clustered.then(|| clustering.clone()),
+                            ..FileLayout::default()
+                        },
                     )
                     .await
                     .unwrap(),

@@ -14,7 +14,9 @@ use arrow::{
     datatypes::{DataType, Schema as ArrowSchema},
 };
 use bytes::Bytes;
-use domain::stream::{FieldDef, FieldType, StreamDefinition, StreamIndexType, StreamType};
+use domain::stream::{
+    FieldDef, FieldType, StreamDefinition, StreamIndexType, StreamType, TextCompression,
+};
 use kernel::{Error, Result};
 use object_store::ObjectStore;
 use parquet::{
@@ -40,6 +42,8 @@ mod streaming;
 mod trace_columns;
 pub(crate) mod upload;
 
+pub use catalog::FileLayout;
+
 /// zstd level of every Parquet file written: about as fast to write as snappy, a smaller file
 /// to read from object storage, and decoding speed hardly depends on the level.
 const ZSTD_LEVEL: i32 = 1;
@@ -55,7 +59,8 @@ const NGRAM_PAGE_BYTES: usize = 64 * 1024 * 1024;
 /// values, and the file as a whole is no larger.
 const DICTIONARY_BYTES: usize = 64 * 1024;
 
-/// The codec of every Parquet file written: data files and partition manifests.
+/// The codec of every Parquet file written, data files and partition manifests, except the text
+/// columns of logs that [`TextCompression`] covers.
 pub(crate) fn compression() -> Compression {
     Compression::ZSTD(ZstdLevel::try_new(ZSTD_LEVEL).expect("a valid zstd level"))
 }
@@ -192,10 +197,12 @@ pub(crate) async fn upload_tantivy_archive(
 /// whose rows start over with every series: hardly two rows of any other stream share a time, so a
 /// dictionary would hold all of them, and even a query for a few rows would decompress it.
 /// Integers with too many values for a dictionary (see [`DICTIONARY_BYTES`]) are stored the same
-/// way. Some columns of traces have settings of their own besides, see [`trace_columns`].
+/// way. Some columns of traces have settings of their own besides, see [`trace_columns`], and the
+/// text columns of logs are in the codec `text` names, see [`text_columns`].
 pub(super) fn writer_properties(
     stream: &StreamDefinition,
     schema: &ArrowSchema,
+    text: TextCompression,
 ) -> WriterPropertiesBuilder {
     let mut properties = WriterProperties::builder().set_compression(compression());
 
@@ -247,7 +254,35 @@ pub(super) fn writer_properties(
             properties.set_column_data_page_size_limit(ColumnPath::from(column), NGRAM_PAGE_BYTES);
     }
 
+    if text == TextCompression::Lz4 {
+        for column in text_columns(stream, schema) {
+            properties =
+                properties.set_column_compression(ColumnPath::from(column), Compression::LZ4_RAW);
+        }
+    }
+
     properties
+}
+
+/// The columns of `schema` a full-text query of a logs `stream` scans: its message field and its
+/// `ngram` fields. Encrypted columns hold cipher text, which no codec makes smaller.
+fn text_columns(stream: &StreamDefinition, schema: &ArrowSchema) -> Vec<String> {
+    if stream.stream_type != StreamType::LOGS {
+        return Vec::new();
+    }
+
+    let mut columns = ngram_columns(stream, schema);
+
+    if let Some(message) = stream.schema.message_field()
+        && message.data_type == FieldType::Utf8
+        && !message.encrypted
+        && schema.index_of(&message.name).is_ok()
+        && !columns.contains(&message.name)
+    {
+        columns.push(message.name.clone());
+    }
+
+    columns
 }
 
 /// Whether the column of `field` gets a Parquet Bloom filter: a `bloom` field's, and an `exact`
@@ -302,8 +337,12 @@ pub(super) fn ngram_columns(stream: &StreamDefinition, schema: &ArrowSchema) -> 
         .collect()
 }
 
-pub(super) fn encode_parquet(stream: &StreamDefinition, batch: &RecordBatch) -> Result<Bytes> {
-    let properties = writer_properties(stream, batch.schema().as_ref()).build();
+pub(super) fn encode_parquet(
+    stream: &StreamDefinition,
+    batch: &RecordBatch,
+    text: TextCompression,
+) -> Result<Bytes> {
+    let properties = writer_properties(stream, batch.schema().as_ref(), text).build();
     let stored = super::stored_text::stored_batch(batch)?;
     let mut buffer = Vec::with_capacity(64 * 1024);
 
@@ -405,7 +444,8 @@ mod tests {
             let mut stream = sample_stream();
             stream.schema.fields[0].index_type = text;
             stream.schema.fields[1].index_type = number;
-            let bytes = encode_parquet(&stream, &sample_batch(&stream)).expect("encode parquet");
+            let bytes = encode_parquet(&stream, &sample_batch(&stream), TextCompression::Lz4)
+                .expect("encode parquet");
             let metadata = ParquetMetaDataReader::new()
                 .parse_and_finish(&bytes)
                 .expect("read parquet metadata");
@@ -416,6 +456,58 @@ mod tests {
 
             assert_eq!(written, blooms, "{text:?} text, {number:?} number");
         }
+    }
+
+    /// The message field and the `ngram` fields of logs are in LZ4 unless the stream says zstd;
+    /// every other column, and every column of any other stream, is in zstd.
+    #[test]
+    fn the_text_columns_of_logs_are_in_the_codec_the_stream_names() {
+        use parquet::file::metadata::ParquetMetaDataReader;
+
+        let codecs = |stream: &StreamDefinition, text| {
+            let bytes = encode_parquet(stream, &sample_batch(stream), text).unwrap();
+            let metadata = ParquetMetaDataReader::new()
+                .parse_and_finish(&bytes)
+                .unwrap();
+            let row_group = metadata.row_group(0);
+
+            [0, 1, 2].map(|column| match row_group.column(column).compression() {
+                Compression::LZ4_RAW => "lz4",
+                Compression::ZSTD(_) => "zstd",
+                _ => "other",
+            })
+        };
+
+        let mut message = sample_stream();
+        message.schema.fields[0].name = "message".into();
+
+        assert_eq!(
+            codecs(&message, TextCompression::Lz4),
+            ["zstd", "lz4", "zstd"]
+        );
+        assert_eq!(
+            codecs(&message, TextCompression::Zstd),
+            ["zstd", "zstd", "zstd"]
+        );
+
+        let mut ngram = sample_stream();
+        ngram.schema.fields[0].index_type = StreamIndexType::Ngram;
+
+        assert_eq!(
+            codecs(&ngram, TextCompression::Lz4),
+            ["zstd", "lz4", "zstd"]
+        );
+        assert_eq!(
+            codecs(&sample_stream(), TextCompression::Lz4),
+            ["zstd", "zstd", "zstd"]
+        );
+
+        // Traces keep their text in zstd; their times have a codec of their own, see
+        // `trace_columns`.
+        let mut traces = message.clone();
+        traces.stream_type = StreamType::TRACES;
+
+        assert_eq!(codecs(&traces, TextCompression::Lz4)[1], "zstd");
     }
 
     /// A stream with an `ngram` field, or of metrics, writes a page for every block; any other the
@@ -451,7 +543,7 @@ mod tests {
             stream.stream_type = stream_type;
             let batch = sample_batch(&stream);
 
-            let encoded = encode_parquet(&stream, &batch).unwrap();
+            let encoded = encode_parquet(&stream, &batch, TextCompression::Lz4).unwrap();
             let reader = ParquetRecordBatchReaderBuilder::try_new(encoded).unwrap();
 
             let column = reader.metadata().row_group(0).column(0);
@@ -492,7 +584,7 @@ mod tests {
         )
         .unwrap();
 
-        let encoded = encode_parquet(&stream, &batch).unwrap();
+        let encoded = encode_parquet(&stream, &batch, TextCompression::Lz4).unwrap();
         let reader = ParquetRecordBatchReaderBuilder::try_new(encoded).unwrap();
         let group = reader.metadata().row_group(0);
 
@@ -549,7 +641,8 @@ mod tests {
         };
 
         let pages = |stream: &StreamDefinition| {
-            let bytes = encode_parquet(stream, &batch(stream)).expect("encode parquet");
+            let bytes = encode_parquet(stream, &batch(stream), TextCompression::Lz4)
+                .expect("encode parquet");
             let options =
                 ArrowReaderOptions::new().with_page_index_policy(PageIndexPolicy::Optional);
             let metadata = ArrowReaderMetadata::load(&bytes, options).expect("read metadata");
