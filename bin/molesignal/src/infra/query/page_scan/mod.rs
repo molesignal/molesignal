@@ -28,7 +28,7 @@ mod tally;
 mod tests;
 mod unit;
 
-use std::{ops::Range, sync::Arc};
+use std::sync::Arc;
 
 use datafusion::error::{DataFusionError, Result};
 use file::{File, Run, joined};
@@ -43,14 +43,11 @@ use parquet::{
 pub(crate) use tally::{Bars, Counted};
 use unit::Unit;
 
-use super::{contains::Search, executor, scan::footers::Footers};
-
-/// The most rows of a unit: large enough that opening its columns costs little next to reading
-/// them, small enough that no partition is left with much more to do than the others.
-const UNIT_ROWS: usize = 256 * 1024;
-
-/// The fewest rows worth a unit of their own.
-const MIN_UNIT_ROWS: usize = 16 * 1024;
+use super::{
+    contains::Search,
+    executor,
+    scan::{footers::Footers, morsels},
+};
 
 /// Which rows to count, and by what.
 #[derive(Clone)]
@@ -113,7 +110,7 @@ pub(crate) async fn count(
         .flat_map(|(_, runs)| runs)
         .map(|run| run.rows.len())
         .sum();
-    let unit_rows = (rows / (width * 4)).clamp(MIN_UNIT_ROWS, UNIT_ROWS);
+    let unit_rows = morsels::morsel_rows(rows, width);
 
     // A unit holds a flag for each of its rows: only those being counted exist.
     let units = left.into_iter().flat_map(move |(file, runs)| {
@@ -165,27 +162,4 @@ async fn open(
         .zip(footers)
         .map(|(file, footer)| File::open(file, footer, scan).map(Arc::new))
         .collect())
-}
-
-/// `rows` cut after about `unit_rows` rows each, only at `starts`, which are in ascending order.
-fn cut(
-    rows: Range<usize>,
-    unit_rows: usize,
-    starts: impl Iterator<Item = usize>,
-) -> Vec<Range<usize>> {
-    let mut units = Vec::new();
-    let mut from = rows.start;
-
-    for start in starts {
-        if start >= from + unit_rows && start < rows.end {
-            units.push(from..start);
-            from = start;
-        }
-    }
-
-    if from < rows.end {
-        units.push(from..rows.end);
-    }
-
-    units
 }

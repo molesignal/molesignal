@@ -3,8 +3,9 @@
 
 //! Files, or pieces of them, read and folded several at a time on the query execution threads, and
 //! joined in file order. A scan that keeps its samples reads every file so. One that folds them
-//! joins runs of files that follow each other in time: a compacted hour is a run of one file, and
-//! the files of an hour not yet compacted, whose times overlap, are one run read by one task.
+//! joins runs of files that follow each other in time ([`morsels::time_runs`]): a compacted hour
+//! is a run of one file, and the files of an hour not yet compacted, whose times overlap, are one
+//! run read by one task. Pieces are cut as every scan cuts its rows ([`morsels::morsel_rows`]).
 
 use std::ops::Range;
 
@@ -12,25 +13,6 @@ use domain::storage::QueryFile;
 
 use super::{indexed::Piece, *};
 use crate::infra::query::executor;
-
-/// The files in runs, by the catalog's event times: each sample of a run comes before every sample
-/// of the runs after it, and a file overlaps another of its run. The files are in order of their
-/// first times.
-pub(super) fn runs(files: &[QueryFile]) -> Vec<Range<usize>> {
-    let mut runs: Vec<Range<usize>> = Vec::new();
-    let mut end = i64::MIN;
-
-    for (at, file) in files.iter().enumerate() {
-        match runs.last_mut() {
-            Some(run) if file.time_range.start.0 <= end => run.end = at + 1,
-            _ => runs.push(at..at + 1),
-        }
-
-        end = end.max(file.time_range.end.0);
-    }
-
-    runs
-}
 
 /// How many of the files, from the first, come before `after`, the first time of the samples read
 /// after them: the runs that end before it.
@@ -43,17 +25,6 @@ pub(super) fn before(files: &[QueryFile], runs: &[Range<usize>], after: i64) -> 
         })
         .last()
         .map_or(0, |run| run.end)
-}
-
-/// `files` cut into the `runs` they fill, from the first; the runs past the last file are left
-/// out.
-pub(super) fn in_runs<T>(files: Vec<T>, runs: &[Range<usize>]) -> Vec<Vec<T>> {
-    let mut files = files.into_iter();
-
-    runs.iter()
-        .map(|run| files.by_ref().take(run.len()).collect::<Vec<_>>())
-        .take_while(|run| !run.is_empty())
-        .collect()
 }
 
 /// What one task reads: some series of a file with a series index, a file by its label columns,
@@ -94,7 +65,7 @@ impl FileRead {
         });
 
         // 按文件的顺序收齐：同一 series 同一时刻的重复样本仍以后面的文件为准。
-        let mut reads = stream::iter(reads).buffered(CONCURRENT_FILE_READS);
+        let mut reads = stream::iter(reads).buffered(self.width);
 
         while let Some(Folded { rows, series }) = reads.try_next().await? {
             count(rows)?;
@@ -115,46 +86,59 @@ impl FileRead {
         Ok(true)
     }
 
-    /// The runs in order: a file on its own as the pieces its series index gives for the
-    /// selector, or whole, and the files of a run that overlap as one part.
+    /// The runs in order: a file on its own as the pieces of what its series index chooses for
+    /// the selector, or whole, and the files of a run that overlap as one part. The pieces are cut
+    /// for the rows the indexes choose in all.
     async fn parts(&self, runs: Vec<Vec<SampleFile>>, selector: &Selector) -> Vec<Part> {
-        let mut parts = Vec::with_capacity(runs.len());
-
-        let mut indexed = stream::iter(runs.into_iter().map(|mut run| async move {
+        let whole: Vec<Option<Part>> = stream::iter(runs.into_iter().map(|mut run| async move {
             if run.len() > 1 {
-                return vec![Part::Overlapping(run)];
+                return Some(Part::Overlapping(run));
             }
 
-            let Some(file) = run.pop() else {
-                return Vec::new();
-            };
+            let file = run.pop()?;
 
-            match self.pieces(&file, selector).await {
-                Some(pieces) => pieces
+            Some(match self.chosen(&file, selector).await {
+                Some(piece) => Part::Series(file, piece),
+                None => Part::Rows(file),
+            })
+        }))
+        .buffered(self.width)
+        .collect()
+        .await;
+
+        let rows = whole
+            .iter()
+            .map(|part| match part {
+                Some(Part::Series(_, piece)) => piece.rows(),
+                _ => 0,
+            })
+            .sum();
+
+        let most_rows = morsels::morsel_rows(rows, self.width);
+
+        whole
+            .into_iter()
+            .flatten()
+            .flat_map(|part| match part {
+                Part::Series(file, piece) => piece
+                    .cut(most_rows)
                     .into_iter()
                     .map(|piece| Part::Series(file.clone(), piece))
                     .collect(),
-                None => vec![Part::Rows(file)],
-            }
-        }))
-        .buffered(CONCURRENT_FILE_READS);
-
-        while let Some(run) = indexed.next().await {
-            parts.extend(run);
-        }
-
-        parts
+                part => vec![part],
+            })
+            .collect()
     }
 
-    /// The pieces of `file` its series index gives for the selector, or `None` when it is read by
-    /// its label columns.
-    async fn pieces(&self, file: &SampleFile, selector: &Selector) -> Option<Vec<Piece>> {
+    /// What the series index of `file` chooses for the selector, or `None` when the file is read
+    /// by its label columns.
+    async fn chosen(&self, file: &SampleFile, selector: &Selector) -> Option<Piece> {
         let index = self
             .series
             .get(self.store.as_ref(), file.series_key.as_ref()?)
             .await?;
 
-        indexed::pieces(&index, selector, self.projection.as_deref(), self.window)
+        indexed::chosen(&index, selector, self.projection.as_deref(), self.window)
     }
 
     async fn fold_part<S: SeriesSink>(
@@ -243,17 +227,11 @@ impl FileRead {
         for (file, bound) in files.into_iter().zip(bounds) {
             builder.read_until(bound);
 
-            rows += match self.pieces(&file, selector).await {
-                Some(pieces) => {
-                    let mut rows = 0;
-
-                    for piece in &pieces {
-                        rows += self
-                            .read_piece(&file.object_key, file.size_bytes, piece, builder)
-                            .await?;
-                    }
-
-                    rows
+            rows += match self.chosen(&file, selector).await {
+                Some(piece) if piece.rows() == 0 => 0,
+                Some(piece) => {
+                    self.read_piece(&file.object_key, file.size_bytes, &piece, builder)
+                        .await?
                 }
                 None => self.read_rows(file, builder).await?,
             };

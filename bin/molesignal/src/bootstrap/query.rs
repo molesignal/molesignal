@@ -118,6 +118,7 @@ impl QueryRuntime {
                 .with_metric_directory(core.metric_directory.clone())
                 .with_catalog_source(storage.catalog_query.clone())
                 .with_max_scan_rows(settings.querier.max_scan_rows)
+                .with_parallelism(settings.querier.concurrency as usize)
                 .with_sample_budget(budget)
                 .with_footers(footers);
 

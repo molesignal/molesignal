@@ -210,6 +210,8 @@ pub struct PromQLEngine {
     footers: Option<Footers>,
     /// Decoded series indexes of the sample files read lately.
     series_indexes: SeriesIndexCache,
+    /// `[querier].concurrency`: the threads a query reads with, 0 for every CPU.
+    parallelism: usize,
 }
 
 impl PromQLEngine {
@@ -225,7 +227,15 @@ impl PromQLEngine {
             budget: None,
             footers: None,
             series_indexes: SeriesIndexCache::default(),
+            parallelism: 0,
         }
+    }
+
+    /// Reads a query's sample files with `parallelism` threads, as the SQL engine reads its scans
+    /// (`[querier].concurrency`, 0 for every CPU).
+    pub fn with_parallelism(mut self, parallelism: usize) -> Self {
+        self.parallelism = parallelism;
+        self
     }
 
     /// Opens sample files with the footers kept in `footers`: a file a query opened is not read

@@ -459,18 +459,6 @@ fn first_of(files: &[&Vec<Row>], scan: &Scan, first: First) -> Vec<Vec<u64>> {
 }
 
 #[test]
-fn units_are_cut_only_where_pages_start() {
-    let starts = || (0..10_000).step_by(700);
-
-    assert_eq!(
-        cut(0..10_000, 3_000, starts()),
-        [0..3_500, 3_500..7_000, 7_000..10_000]
-    );
-    assert_eq!(cut(0..3_500, 3_000, starts()).len(), 1);
-    assert_eq!(cut(0..0, 3_000, starts()), Vec::<Range<usize>>::new());
-}
-
-#[test]
 fn only_neighbours_are_joined() {
     let run = |group, first, rows| Run { group, first, rows };
     let runs = vec![

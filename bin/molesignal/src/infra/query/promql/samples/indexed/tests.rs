@@ -313,6 +313,7 @@ async fn read<S: SeriesSink + Send + 'static>(
         projection: Some(Arc::from(columns.map(str::to_string))),
         equals: Arc::from(page_equals(&filter, &vs.matchers)),
         series: SeriesIndexCache::default(),
+        width: 8,
     };
 
     let selector = Selector {
@@ -419,9 +420,8 @@ async fn an_index_is_used_only_when_it_says_enough() {
             filter: Arc::new(MetricFilter::Name(metric.into())),
         };
 
-        let pieces = pieces(&index, &selector, Some(&columns), window)?;
-        let rows = pieces.iter().flat_map(|piece| &piece.runs).map(Run::len);
-        Some(rows.sum::<usize>())
+        let piece = chosen(&index, &selector, Some(&columns), window)?;
+        Some(piece.rows())
     };
 
     let labels = &["host", "zone"];
@@ -518,10 +518,9 @@ async fn an_aggregation_groups_the_same_by_the_labels_it_asks_for() {
     assert!(error.to_string().contains("same labelset"), "{error}");
 }
 
-/// Files whose catalog times overlap one of a run join it; a run ends where the next file starts
-/// after every file of it, and the files before a time are the runs that end before it.
+/// The files before a time are the runs that end before it.
 #[test]
-fn files_whose_times_overlap_are_one_run() {
+fn the_files_before_a_time_are_the_runs_that_end_before_it() {
     let org = Id::from_string("org");
 
     let files = [
@@ -538,7 +537,7 @@ fn files_whose_times_overlap_are_one_run() {
         catalog_row(&org, "metrics", StreamType::METRICS, range)
     });
 
-    let runs = parallel::runs(&files);
+    let runs = morsels::time_runs(files.iter().map(|file| file.time_range));
 
     assert_eq!(runs, [0..1, 1..4, 4..6, 6..7]);
     assert_eq!(parallel::before(&files, &runs, i64::MAX), 7);
@@ -546,11 +545,6 @@ fn files_whose_times_overlap_are_one_run() {
     assert_eq!(parallel::before(&files, &runs, 31), 4);
     assert_eq!(parallel::before(&files, &runs, 30), 1);
     assert_eq!(parallel::before(&files, &runs, 0), 0);
-
-    let cut = parallel::in_runs((0..4).collect(), &runs);
-
-    assert_eq!(cut, [vec![0], vec![1, 2, 3]]);
-    assert!(parallel::runs(&[]).is_empty());
 }
 
 /// The files of an hour not yet compacted, whose times overlap, fold as the hour's compacted file

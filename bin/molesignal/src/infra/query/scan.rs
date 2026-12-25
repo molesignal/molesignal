@@ -5,3 +5,4 @@
 //! counts and lookups answered on encoded pages, and PromQL's sample reads.
 
 pub mod footers;
+pub mod morsels;

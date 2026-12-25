@@ -17,6 +17,7 @@ use tracing::Instrument;
 use super::*;
 use crate::infra::{
     query::{
+        scan::morsels,
         scan_limit::ensure_within_scan_limit,
         stats::{self, Path as StatsPath, Stage},
     },
@@ -25,9 +26,6 @@ use crate::infra::{
 
 mod indexed;
 mod parallel;
-
-/// 同时读的样本文件数。对象存储上每个文件至少一次往返，一个接一个读时延迟随文件数相加。
-const CONCURRENT_FILE_READS: usize = 8;
 
 impl PromQLEngine {
     /// 拉取整个查询时间范围，以及 range 函数计算所需的前置窗口。
@@ -145,6 +143,7 @@ impl PromQLEngine {
                 projection: source.sample_columns.clone().map(Arc::<[String]>::from),
                 equals: Arc::from(page_equals(&filter, &vs.matchers)),
                 series: self.series_indexes.clone(),
+                width: morsels::width(self.parallelism),
             };
 
             // The batches not yet written to a file come after the files and may hold any time.
@@ -158,10 +157,10 @@ impl PromQLEngine {
                 let runs = files.drain(..).map(|file| vec![file]).collect();
                 (runs, Vec::new())
             } else {
-                let runs = parallel::runs(&source.files);
+                let runs = morsels::time_runs(source.files.iter().map(|file| file.time_range));
                 let joined = parallel::before(&source.files, &runs, after_files);
                 let overlapping = files.split_off(joined);
-                (parallel::in_runs(files, &runs), overlapping)
+                (morsels::in_runs(files, &runs), overlapping)
             };
 
             record_paths(stats.as_deref(), &runs, &overlapping);
@@ -287,6 +286,10 @@ struct FileRead {
     projection: Option<Arc<[String]>>,
     equals: Arc<[(String, String)]>,
     series: SeriesIndexCache,
+    /// Parts read at once: the threads the query reads with (see [`morsels::width`]). On object
+    /// storage each file costs at least one round trip, which add up when files are read one by
+    /// one.
+    width: usize,
 }
 
 impl FileRead {
@@ -309,10 +312,10 @@ impl FileRead {
             .collect::<Vec<_>>();
 
         let mut files = files.into_iter();
-        let mut ahead = VecDeque::with_capacity(CONCURRENT_FILE_READS);
+        let mut ahead = VecDeque::with_capacity(self.width);
 
         for bound in bounds {
-            while ahead.len() < CONCURRENT_FILE_READS
+            while ahead.len() < self.width
                 && let Some(file) = files.next()
             {
                 ahead.push_back(self.stream(file));

@@ -12,13 +12,18 @@ use parquet::{
 };
 
 use super::{
-    MIN_UNIT_ROWS, Scan, ScannedFile, Tally,
+    Scan, ScannedFile, Tally,
     column::Column,
     condition::{Proof, Test},
-    cut,
     tally::Bars,
 };
-use crate::infra::{query::parquet_table::timestamp_column, storage::arrow_schema::TS_COL};
+use crate::infra::{
+    query::{
+        parquet_table::timestamp_column,
+        scan::morsels::{MIN_MORSEL_ROWS, cut_at},
+    },
+    storage::arrow_schema::TS_COL,
+};
 
 /// A condition on a column of a file.
 pub(super) struct Condition {
@@ -187,7 +192,7 @@ impl File {
         })
     }
 
-    /// The rows of the file in runs of about [`MIN_UNIT_ROWS`], without the runs that the page index
+    /// The rows of the file in runs of about [`MIN_MORSEL_ROWS`], without the runs that the page index
     /// or the selection rules out as a whole.
     pub(super) fn runs(&self) -> Vec<Run> {
         if self.barren {
@@ -211,8 +216,10 @@ impl File {
 
             // The last condition reads the most: units that start where its pages do share none.
             let cut = match tested.last() {
-                Some((column, _)) => cut(0..rows, MIN_UNIT_ROWS, column.page_starts(&(0..rows))),
-                None => cut(0..rows, MIN_UNIT_ROWS, (0..rows).step_by(MIN_UNIT_ROWS)),
+                Some((column, _)) => {
+                    cut_at(0..rows, MIN_MORSEL_ROWS, column.page_starts(&(0..rows)))
+                }
+                None => cut_at(0..rows, MIN_MORSEL_ROWS, (0..rows).step_by(MIN_MORSEL_ROWS)),
             };
 
             // No page index says what a text holds.
