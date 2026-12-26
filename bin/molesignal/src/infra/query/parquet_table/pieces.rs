@@ -13,8 +13,7 @@
 use std::{borrow::Cow, sync::Arc};
 
 use datafusion::{
-    catalog::Session,
-    datasource::physical_plan::parquet::{ParquetRowSelection, metadata::DFParquetMetadata},
+    catalog::Session, datasource::physical_plan::parquet::ParquetRowSelection,
     execution::object_store::ObjectStoreUrl,
 };
 use futures::future::try_join_all;
@@ -24,23 +23,26 @@ use parquet::{
     arrow::arrow_reader::{RowSelection, RowSelector},
     basic::{LogicalType, TimeUnit, Type as PhysicalType},
     file::{
-        metadata::{ParquetMetaData, RowGroupMetaData},
+        metadata::{PageIndexPolicy, ParquetMetaData, RowGroupMetaData},
         page_index::column_index::ColumnIndexMetaData,
         statistics::Statistics,
     },
 };
 
-use super::{FOOTER_READ_BYTES, ParquetMetadataCache, groups::ScanFile};
-use crate::infra::storage::{arrow_schema::TS_COL, filters::BLOCK_ROWS};
-
-/// The fewest rows worth a piece of their own: fewer cost about as much to open as to read.
-const MIN_PIECE_ROWS: usize = 16 * BLOCK_ROWS;
+use super::groups::ScanFile;
+use crate::infra::{
+    query::scan::{
+        footers::Footers,
+        morsels::{allocate, cut_selection},
+    },
+    storage::arrow_schema::TS_COL,
+};
 
 /// Cuts the files of a query's scans into pieces. It reads their footers through the metadata
 /// cache, where the scan's reader finds them again when it opens the files.
 pub(super) struct Cutter {
     store: Arc<dyn ObjectStore>,
-    cache: ParquetMetadataCache,
+    footers: Footers,
     /// A scan of fewer bytes reads its files whole, as DataFusion splits no scan smaller than its
     /// `repartition_file_min_size`.
     min_bytes: u64,
@@ -53,7 +55,7 @@ impl Cutter {
     pub(super) fn new(
         state: &dyn Session,
         url: &ObjectStoreUrl,
-        cache: Option<&ParquetMetadataCache>,
+        footers: Option<&Footers>,
     ) -> Option<Self> {
         let optimizer = &state.config().options().optimizer;
 
@@ -61,11 +63,11 @@ impl Cutter {
             return None;
         }
 
-        let cache = cache?.clone();
+        let footers = footers?.clone();
 
         Some(Self {
             store: state.runtime_env().object_store(url).ok()?,
-            cache,
+            footers,
             min_bytes: u64::try_from(optimizer.repartition_file_min_size).unwrap_or(u64::MAX),
         })
     }
@@ -89,10 +91,12 @@ impl Cutter {
         }
 
         let footers = try_join_all(files.iter().map(|scanned| async move {
-            DFParquetMetadata::new(self.store.as_ref(), &scanned.file.object_meta)
-                .with_file_metadata_cache(Some(self.cache.clone()))
-                .with_metadata_size_hint(Some(FOOTER_READ_BYTES))
-                .fetch_metadata()
+            self.footers
+                .read(
+                    self.store.as_ref(),
+                    &scanned.file.object_meta,
+                    PageIndexPolicy::Optional,
+                )
                 .await
         }))
         .await
@@ -130,17 +134,19 @@ impl Cutter {
         {
             let group_rows: Vec<usize> = footer.row_groups().iter().map(rows_of).collect();
 
-            pieces.extend(cut(selection, &group_rows, count).into_iter().map(|piece| {
-                ScanFile {
-                    file: scanned
-                        .file
-                        .clone()
-                        .with_extension(ParquetRowSelection::new(piece)),
-                    time: scanned.time,
-                    clustered: scanned.clustered,
-                    piece: true,
-                }
-            }));
+            pieces.extend(
+                cut_selection(selection, &group_rows, count)
+                    .into_iter()
+                    .map(|piece| ScanFile {
+                        file: scanned
+                            .file
+                            .clone()
+                            .with_extension(ParquetRowSelection::new(piece)),
+                        time: scanned.time,
+                        clustered: scanned.clustered,
+                        piece: true,
+                    }),
+            );
         }
 
         Some(pieces)
@@ -162,101 +168,6 @@ pub(super) async fn read<'a>(
     };
 
     pieces.map_or(Cow::Borrowed(files), Cow::Owned)
-}
-
-/// How many pieces each file of `rows` rows gets: `width` in all at most, at least one each. The
-/// next piece goes to the file whose pieces are the largest, while its pieces keep
-/// [`MIN_PIECE_ROWS`] each.
-fn allocate(rows: &[usize], width: usize) -> Vec<usize> {
-    let mut counts = vec![1; rows.len()];
-
-    for _ in rows.len()..width {
-        let largest = (0..rows.len())
-            .filter(|&file| rows[file] / (counts[file] + 1) >= MIN_PIECE_ROWS)
-            .max_by(|&left, &right| {
-                (rows[left] * counts[right])
-                    .cmp(&(rows[right] * counts[left]))
-                    .then(right.cmp(&left))
-            });
-
-        let Some(file) = largest else {
-            break;
-        };
-
-        counts[file] += 1;
-    }
-
-    counts
-}
-
-/// `selection`, over every row of a file whose row groups hold `group_rows` rows each, cut into
-/// `count` pieces that select about as many rows each. A piece selects only in its own run of the
-/// file's rows; the runs follow each other, and each starts on a block of the row group it begins
-/// in, so that pieces of a file with block filters share no page. A piece that would select no row
-/// is left out.
-fn cut(selection: &RowSelection, group_rows: &[usize], count: usize) -> Vec<RowSelection> {
-    let total: usize = group_rows.iter().sum();
-    let selected = selection.row_count();
-
-    if count <= 1 || selected == 0 {
-        return vec![selection.clone()];
-    }
-
-    let mut bounds = vec![0];
-    bounds.extend(
-        (1..count)
-            .map(|piece| block_start(group_rows, row_of(selection, selected * piece / count))),
-    );
-    bounds.push(total);
-
-    bounds
-        .windows(2)
-        .filter(|run| run[0] < run[1])
-        .map(|run| {
-            selection.intersection(&RowSelection::from(vec![
-                RowSelector::skip(run[0]),
-                RowSelector::select(run[1] - run[0]),
-                RowSelector::skip(total - run[1]),
-            ]))
-        })
-        .filter(RowSelection::selects_any)
-        .collect()
-}
-
-/// The row of the file that holds the selected row numbered `target`, counting from 0.
-fn row_of(selection: &RowSelection, target: usize) -> usize {
-    let mut row = 0;
-    let mut seen = 0;
-
-    for selector in selection.iter() {
-        if !selector.skip {
-            if seen + selector.row_count > target {
-                return row + (target - seen);
-            }
-
-            seen += selector.row_count;
-        }
-
-        row += selector.row_count;
-    }
-
-    row
-}
-
-/// `row` moved to the nearest start of a block of the row group holding it, or to that group's end.
-fn block_start(group_rows: &[usize], row: usize) -> usize {
-    let mut start = 0;
-
-    for &rows in group_rows {
-        if row < start + rows {
-            let offset = (row - start + BLOCK_ROWS / 2) / BLOCK_ROWS * BLOCK_ROWS;
-            return start + offset.min(rows);
-        }
-
-        start += rows;
-    }
-
-    start
 }
 
 /// The rows of the file of `footer` that may hold a time in `window`: all of them without a
@@ -417,6 +328,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::infra::storage::filters::BLOCK_ROWS;
 
     /// The runs of rows `selection` selects, as `[start, end)` row numbers of the file.
     fn runs(selection: &RowSelection) -> Vec<(usize, usize)> {
@@ -436,85 +348,6 @@ mod tests {
 
     fn rows_covered(selection: &RowSelection) -> usize {
         selection.row_count() + selection.skipped_row_count()
-    }
-
-    /// Each piece covers every row of the file, no row is selected by two pieces, and together
-    /// they select exactly the rows of `selection`.
-    fn assert_pieces_of(selection: &RowSelection, pieces: &[RowSelection]) {
-        let total = rows_covered(selection);
-        let mut union = RowSelection::from(vec![RowSelector::skip(total)]);
-
-        for piece in pieces {
-            assert_eq!(rows_covered(piece), total, "{piece:?}");
-            assert!(!union.intersection(piece).selects_any(), "{pieces:?}");
-
-            union = union.union(piece);
-        }
-
-        assert_eq!(runs(&union), runs(selection));
-    }
-
-    #[test]
-    fn the_next_piece_goes_to_the_file_whose_pieces_are_largest() {
-        assert_eq!(allocate(&[3_225_806, 72_645], 3), [2, 1]);
-        assert_eq!(allocate(&[806_452], 3), [3]);
-        assert_eq!(allocate(&[100_000, 100_000], 3), [2, 1]);
-        assert_eq!(allocate(&[100_000, 300_000], 4), [1, 3]);
-    }
-
-    #[test]
-    fn a_piece_keeps_the_fewest_rows_worth_opening_a_file_for() {
-        assert_eq!(allocate(&[2 * MIN_PIECE_ROWS - 1], 4), [1]);
-        assert_eq!(allocate(&[2 * MIN_PIECE_ROWS], 4), [2]);
-        assert_eq!(allocate(&[0, 0], 3), [1, 1]);
-    }
-
-    #[test]
-    fn pieces_select_as_many_rows_each_and_start_on_blocks() {
-        let groups = [4 * BLOCK_ROWS, 4 * BLOCK_ROWS, 1_000];
-        let all = RowSelection::from(vec![RowSelector::select(groups.iter().sum())]);
-
-        let pieces = cut(&all, &groups, 3);
-
-        assert_pieces_of(&all, &pieces);
-        assert_eq!(
-            pieces.iter().map(runs).collect::<Vec<_>>(),
-            [
-                vec![(0, 3 * BLOCK_ROWS)],
-                vec![(3 * BLOCK_ROWS, 6 * BLOCK_ROWS)],
-                vec![(6 * BLOCK_ROWS, 8 * BLOCK_ROWS + 1_000)],
-            ]
-        );
-    }
-
-    #[test]
-    fn pieces_share_out_the_selected_rows_not_the_file() {
-        let groups = [8 * BLOCK_ROWS, 8 * BLOCK_ROWS];
-
-        // 1,000 rows selected near the start, 6,000 in the second row group.
-        let chosen = RowSelection::from(vec![
-            RowSelector::skip(100),
-            RowSelector::select(1_000),
-            RowSelector::skip(9_000 - 1_100),
-            RowSelector::select(6_000),
-            RowSelector::skip(16 * BLOCK_ROWS - 15_000),
-        ]);
-
-        let pieces = cut(&chosen, &groups, 2);
-
-        assert_pieces_of(&chosen, &pieces);
-        assert_eq!(
-            pieces.iter().map(runs).collect::<Vec<_>>(),
-            [vec![(100, 1_100), (9_000, 11_264)], vec![(11_264, 15_000)]]
-        );
-    }
-
-    #[test]
-    fn a_selection_of_no_rows_stays_whole() {
-        let groups = [4 * BLOCK_ROWS];
-        let none = RowSelection::from(vec![RowSelector::skip(4 * BLOCK_ROWS)]);
-
-        assert_eq!(cut(&none, &groups, 3), std::slice::from_ref(&none));
     }
 
     /// One file of rows at the times `0..rows`, newest first, in row groups of `group_rows` rows

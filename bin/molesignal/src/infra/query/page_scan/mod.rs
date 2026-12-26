@@ -28,33 +28,26 @@ mod tally;
 mod tests;
 mod unit;
 
-use std::{ops::Range, sync::Arc};
+use std::sync::Arc;
 
-use datafusion::{
-    datasource::physical_plan::parquet::metadata::DFParquetMetadata,
-    error::{DataFusionError, Result},
-};
+use datafusion::error::{DataFusionError, Result};
 use file::{File, Run, joined};
 pub(crate) use first::{First, first_rows};
 use futures::{StreamExt, TryStreamExt, future::try_join_all, stream};
 use kernel::time::TimeRange;
 use object_store::{ObjectMeta, ObjectStore};
-use parquet::{arrow::arrow_reader::RowSelection, file::metadata::ParquetMetaData};
+use parquet::{
+    arrow::arrow_reader::RowSelection,
+    file::metadata::{PageIndexPolicy, ParquetMetaData},
+};
 pub(crate) use tally::{Bars, Counted};
 use unit::Unit;
 
 use super::{
     contains::Search,
     executor,
-    parquet_table::{FOOTER_READ_BYTES, ParquetMetadataCache},
+    scan::{footers::Footers, morsels},
 };
-
-/// The most rows of a unit: large enough that opening its columns costs little next to reading
-/// them, small enough that no partition is left with much more to do than the others.
-const UNIT_ROWS: usize = 256 * 1024;
-
-/// The fewest rows worth a unit of their own.
-const MIN_UNIT_ROWS: usize = 16 * 1024;
 
 /// Which rows to count, and by what.
 #[derive(Clone)]
@@ -93,13 +86,13 @@ pub(crate) struct ScannedFile {
 /// for each file whether it was counted; one that was not has a column this module does not read.
 pub(crate) async fn count(
     store: Arc<dyn ObjectStore>,
-    cache: &ParquetMetadataCache,
+    footers: &Footers,
     files: Vec<ScannedFile>,
     scan: &Scan,
     width: usize,
 ) -> Result<(Counted, Vec<bool>)> {
     let width = width.max(1);
-    let opened = open(store.clone(), cache, files, scan).await?;
+    let opened = open(store.clone(), footers, files, scan).await?;
     let taken = opened.iter().map(Option::is_some).collect();
 
     // Only what the page index leaves is shared out, so a window that cuts a large file is too.
@@ -117,7 +110,7 @@ pub(crate) async fn count(
         .flat_map(|(_, runs)| runs)
         .map(|run| run.rows.len())
         .sum();
-    let unit_rows = (rows / (width * 4)).clamp(MIN_UNIT_ROWS, UNIT_ROWS);
+    let unit_rows = morsels::morsel_rows(rows, width, morsels::MAX_MORSEL_ROWS);
 
     // A unit holds a flag for each of its rows: only those being counted exist.
     let units = left.into_iter().flat_map(move |(file, runs)| {
@@ -149,7 +142,7 @@ pub(crate) async fn count(
 /// The files with their footers read; `None` for one with a column that is not read here.
 async fn open(
     store: Arc<dyn ObjectStore>,
-    cache: &ParquetMetadataCache,
+    footers: &Footers,
     files: Vec<ScannedFile>,
     scan: &Scan,
 ) -> Result<Vec<Option<Arc<File>>>> {
@@ -157,10 +150,8 @@ async fn open(
         let store = store.clone();
 
         async move {
-            DFParquetMetadata::new(store.as_ref(), &file.object)
-                .with_file_metadata_cache(Some(cache.clone()))
-                .with_metadata_size_hint(Some(FOOTER_READ_BYTES))
-                .fetch_metadata()
+            footers
+                .read(store.as_ref(), &file.object, PageIndexPolicy::Optional)
                 .await
         }
     }))
@@ -171,27 +162,4 @@ async fn open(
         .zip(footers)
         .map(|(file, footer)| File::open(file, footer, scan).map(Arc::new))
         .collect())
-}
-
-/// `rows` cut after about `unit_rows` rows each, only at `starts`, which are in ascending order.
-fn cut(
-    rows: Range<usize>,
-    unit_rows: usize,
-    starts: impl Iterator<Item = usize>,
-) -> Vec<Range<usize>> {
-    let mut units = Vec::new();
-    let mut from = rows.start;
-
-    for start in starts {
-        if start >= from + unit_rows && start < rows.end {
-            units.push(from..start);
-            from = start;
-        }
-    }
-
-    if from < rows.end {
-        units.push(from..rows.end);
-    }
-
-    units
 }

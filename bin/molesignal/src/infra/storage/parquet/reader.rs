@@ -47,15 +47,11 @@ mod metadata;
 mod pages;
 mod rows;
 
-use datafusion::execution::cache::cache_manager::FileMetadataCache;
 use failure::read_error;
 use pages::RowTest;
 
 use super::stored_text::read_schema;
-
-/// Footer bytes fetched with the first request: the Thrift footer and the page index before it
-/// usually fit, so the metadata loads in one request.
-const FOOTER_READ_BYTES: usize = 512 * 1024;
+use crate::infra::query::scan::footers::{FOOTER_READ_BYTES, Footers};
 
 /// [`AsyncFileReader`] over one immutable object whose size is known.
 #[derive(Clone)]
@@ -208,21 +204,21 @@ impl<'a> ReadOptions<'a> {
 pub struct ParquetReader {
     object_store: Arc<dyn ObjectStore>,
     /// Parsed footers shared with the SQL engine; `None` reads every footer from its object.
-    metadata_cache: Option<Arc<FileMetadataCache>>,
+    footers: Option<Footers>,
 }
 
 impl ParquetReader {
     pub fn new(object_store: Arc<dyn ObjectStore>) -> Self {
         Self {
             object_store,
-            metadata_cache: None,
+            footers: None,
         }
     }
 
-    /// Takes the footers [`stream_from_store`](Self::stream_from_store) opens from `cache`, and
+    /// Takes the footers [`stream_from_store`](Self::stream_from_store) opens from `footers`, and
     /// keeps there the ones it reads.
-    pub fn with_metadata_cache(mut self, cache: Option<Arc<FileMetadataCache>>) -> Self {
-        self.metadata_cache = cache;
+    pub fn with_footers(mut self, footers: Option<Footers>) -> Self {
+        self.footers = footers;
         self
     }
 
@@ -343,9 +339,9 @@ impl ParquetReader {
 
         let mut reader = ObjectFileReader::new(store.clone(), location.clone(), size);
 
-        let metadata = match &self.metadata_cache {
-            Some(cache) => {
-                metadata::cached(cache, store.as_ref(), &location, size, options.clone()).await?
+        let metadata = match &self.footers {
+            Some(footers) => {
+                metadata::cached(footers, store.as_ref(), &location, size, options.clone()).await?
             }
             None => metadata::read(&mut reader, options.clone()).await?,
         };
@@ -631,8 +627,8 @@ mod tests {
         write_sample(store.as_ref(), object_key).await;
 
         let size = store.head(&Path::from(object_key)).await.unwrap().size;
-        let cache = crate::infra::query::parquet_table::parquet_metadata_cache(16 << 20).unwrap();
-        let reader = ParquetReader::new(store.clone()).with_metadata_cache(Some(cache.clone()));
+        let footers = Footers::sized(16 << 20).unwrap();
+        let reader = ParquetReader::new(store.clone()).with_footers(Some(footers.clone()));
 
         let read = || async {
             let equals = [("msg", "world")];
@@ -654,7 +650,7 @@ mod tests {
         };
 
         let first = read().await;
-        let cached = cache.get(&Path::from(object_key)).expect("footer kept");
+        let cached = footers.kept(&Path::from(object_key)).expect("footer kept");
         let extra = cached.file_metadata.extra_info();
 
         assert_eq!(extra.get("page_index").map(String::as_str), Some("true"));

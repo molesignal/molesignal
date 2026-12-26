@@ -519,7 +519,7 @@ async fn plan(
                     table.files = counted
                         .scan(
                             &store,
-                            engine.parquet_metadata.as_ref(),
+                            engine.footers.as_ref(),
                             std::mem::take(&mut table.files),
                             &table.selections,
                             ctx.copied_config().target_partitions(),

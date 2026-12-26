@@ -80,7 +80,7 @@ impl TableInput {
                 self.dataset.clone(),
             )
             .with_buffered_batches(self.buffered.clone())
-            .with_metadata_cache(engine.parquet_metadata.clone())
+            .with_footers(engine.footers.clone())
             .with_row_selections(selections),
         );
 

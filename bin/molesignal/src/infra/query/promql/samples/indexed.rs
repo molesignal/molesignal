@@ -18,9 +18,10 @@ use parquet::arrow::arrow_reader::{RowSelection, RowSelector};
 use super::*;
 use crate::infra::storage::series_index::{SeriesColumn, SeriesIndex, SeriesSemantics};
 
-/// Rows one task decodes: a file with more selected rows is cut into pieces between two series,
-/// so that a metric of many series is decoded on several threads.
-const PIECE_ROWS: usize = 512 * 1024;
+/// The most rows one task decodes. A piece costs more to open than a morsel of a column scan (a
+/// place to find in its pages and a label set to build for each series), so it is twice as large:
+/// with the column scan's 256K rows, a busy querier read 6–7% fewer queries a second.
+pub(super) const PIECE_ROWS: usize = 512 * 1024;
 
 /// Series one task reads. A short window takes a few rows of each series, but each still costs a
 /// place to find in its page and a label set to build: without this, a metric of many series would
@@ -49,6 +50,43 @@ pub(super) struct Piece {
 }
 
 impl Piece {
+    /// The rows the piece selects.
+    pub(super) fn rows(&self) -> usize {
+        self.runs.iter().map(Run::len).sum()
+    }
+
+    /// The piece cut between two series after about `most_rows` rows (see
+    /// [`morsels`](crate::infra::query::scan::morsels)), and after [`PIECE_SERIES`] series, so
+    /// that a metric of many series is decoded on several threads. None when it selects no row.
+    pub(super) fn cut(self, most_rows: usize) -> Vec<Piece> {
+        let mut pieces = Vec::new();
+        let mut runs = Vec::new();
+        let mut rows = 0;
+
+        for run in self.runs {
+            rows += run.len();
+            runs.push(run);
+
+            if rows >= most_rows || runs.len() >= PIECE_SERIES {
+                pieces.push(Piece {
+                    index: self.index.clone(),
+                    runs: std::mem::take(&mut runs),
+                });
+
+                rows = 0;
+            }
+        }
+
+        if !runs.is_empty() {
+            pieces.push(Piece {
+                index: self.index,
+                runs,
+            });
+        }
+
+        pieces
+    }
+
     /// The rows of the piece, as the reader wants them.
     fn selection(&self) -> RowSelection {
         let mut selectors: Vec<RowSelector> = Vec::new();
@@ -81,16 +119,16 @@ impl Piece {
     }
 }
 
-/// The pieces of a file to read for the selector in `window`, none when it selects no series of the
-/// file or no row of one. `None` when the index does not say all the query needs, and the file is
-/// read by its label columns: a selected series has a meaning of its own on every row, or the index
-/// has a label the query does not read (`columns`).
-pub(super) fn pieces(
+/// What the selector chooses of a file in `window`, as one piece, which selects no row when the
+/// selector chooses no series of the file or no row of one. `None` when the index does not say
+/// all the query needs, and the file is read by its label columns: a selected series has a meaning
+/// of its own on every row, or the index has a label the query does not read (`columns`).
+pub(super) fn chosen(
     index: &Arc<SeriesIndex>,
     selector: &Selector,
     columns: Option<&[String]>,
     window: (i64, i64),
-) -> Option<Vec<Piece>> {
+) -> Option<Piece> {
     let known = columns.is_none_or(|columns| {
         index
             .label_columns()
@@ -103,9 +141,7 @@ pub(super) fn pieces(
     }
 
     let within = index.rows_within(window.0, window.1);
-    let mut pieces = Vec::new();
     let mut runs = Vec::new();
-    let mut rows = 0;
 
     for series in selected(index, &selector.filter, &selector.matchers) {
         if index.semantics(series) == SeriesSemantics::PerRow {
@@ -122,31 +158,15 @@ pub(super) fn pieces(
             },
         };
 
-        if run.rows.is_empty() {
-            continue;
-        }
-
-        rows += run.len();
-        runs.push(run);
-
-        if rows >= PIECE_ROWS || runs.len() >= PIECE_SERIES {
-            pieces.push(Piece {
-                index: index.clone(),
-                runs: std::mem::take(&mut runs),
-            });
-
-            rows = 0;
+        if !run.rows.is_empty() {
+            runs.push(run);
         }
     }
 
-    if !runs.is_empty() {
-        pieces.push(Piece {
-            index: index.clone(),
-            runs,
-        });
-    }
-
-    Some(pieces)
+    Some(Piece {
+        index: index.clone(),
+        runs,
+    })
 }
 
 /// The series of `index` the selector selects, in file order: a matcher is asked once about each

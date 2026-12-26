@@ -12,7 +12,7 @@ use futures::{StreamExt, TryStreamExt, stream};
 use object_store::ObjectStore;
 
 use super::{Scan, ScannedFile, open, unit::Unit};
-use crate::infra::query::{executor, parquet_table::ParquetMetadataCache};
+use crate::infra::query::{executor, scan::footers::Footers};
 
 /// Most units looked at in one round, for each partition of the query.
 const MAX_ROUND: usize = 16;
@@ -33,7 +33,7 @@ type Found = (i64, usize, u64);
 /// module does not read.
 pub(crate) async fn first_rows(
     store: Arc<dyn ObjectStore>,
-    cache: &ParquetMetadataCache,
+    footers: &Footers,
     files: Vec<ScannedFile>,
     scan: &Scan,
     first: First,
@@ -41,7 +41,7 @@ pub(crate) async fn first_rows(
 ) -> Result<Option<Vec<Vec<u64>>>> {
     let count = files.len();
 
-    let opened = open(store.clone(), cache, files, scan)
+    let opened = open(store.clone(), footers, files, scan)
         .await?
         .into_iter()
         .map(|file| {

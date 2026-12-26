@@ -22,18 +22,9 @@ use datafusion::{
     common::{DFSchema, ScalarValue},
     datasource::{
         listing::PartitionedFile,
-        physical_plan::{
-            FileScanConfigBuilder, ParquetSource,
-            parquet::{CachedParquetFileReaderFactory, ParquetRowSelection},
-        },
+        physical_plan::{FileScanConfigBuilder, ParquetSource, parquet::ParquetRowSelection},
     },
-    execution::{
-        cache::{
-            cache_manager::{CachedFileMetadataEntry, FileMetadataCache},
-            default_cache::DefaultCache,
-        },
-        object_store::ObjectStoreUrl,
-    },
+    execution::object_store::ObjectStoreUrl,
     logical_expr::{Expr, TableProviderFilterPushDown, TableType},
     physical_expr::LexOrdering,
     physical_plan::{ExecutionPlan, Partitioning, empty::EmptyExec, union::UnionExec},
@@ -45,30 +36,11 @@ use kernel::time::TimeRange;
 use pieces::Cutter;
 pub(super) use pieces::timestamp_column;
 
+use super::scan::footers::{FOOTER_READ_BYTES, Footers};
 use crate::infra::storage::{
     arrow_schema::TS_COL,
     parquet::partition::{storage_ordering, storage_sort_column_names},
 };
-
-/// Footer bytes read with the first request to each file: the Thrift footer and the page index
-/// that precedes it usually fit, so opening a file costs one request instead of two or three.
-pub(super) const FOOTER_READ_BYTES: usize = 512 * 1024;
-
-/// Parsed Parquet footers (with page indexes) shared across queries, keyed by object key.
-/// Primary Artifact objects are immutable, so an entry never goes stale.
-pub type ParquetMetadataCache = Arc<FileMetadataCache>;
-
-/// `None` when `max_bytes` is 0 (the cache is off).
-pub fn parquet_metadata_cache(max_bytes: u64) -> Option<ParquetMetadataCache> {
-    let limit = usize::try_from(max_bytes).unwrap_or(usize::MAX);
-
-    (limit > 0).then(|| {
-        Arc::new(
-            DefaultCache::<object_store::path::Path, CachedFileMetadataEntry>::new(limit)
-                .with_name("parquet_metadata"),
-        ) as ParquetMetadataCache
-    })
-}
 
 #[derive(Debug)]
 pub struct PrunedParquetTable {
@@ -83,7 +55,7 @@ pub struct PrunedParquetTable {
     time_range: TimeRange,
     dataset_type: Option<DatasetTypeId>,
     buffered_batches: Vec<RecordBatch>,
-    metadata_cache: Option<ParquetMetadataCache>,
+    footers: Option<Footers>,
 }
 
 impl PrunedParquetTable {
@@ -129,7 +101,7 @@ impl PrunedParquetTable {
             time_range,
             dataset_type,
             buffered_batches: Vec::new(),
-            metadata_cache: None,
+            footers: None,
         }
     }
 
@@ -138,8 +110,8 @@ impl PrunedParquetTable {
         self
     }
 
-    pub fn with_metadata_cache(mut self, cache: Option<ParquetMetadataCache>) -> Self {
-        self.metadata_cache = cache;
+    pub fn with_footers(mut self, footers: Option<Footers>) -> Self {
+        self.footers = footers;
         self
     }
 
@@ -202,13 +174,11 @@ impl PrunedParquetTable {
             source = source.with_predicate(state.create_physical_expr(filter, &df_schema)?);
         }
 
-        if let Some(cache) = &self.metadata_cache {
+        if let Some(footers) = &self.footers {
             // The org-scoped store this query registered; the cache only skips footer reads.
             let store = state.runtime_env().object_store(&self.object_store_url)?;
 
-            source = source.with_parquet_file_reader_factory(Arc::new(
-                CachedParquetFileReaderFactory::new(store, cache.clone()),
-            ));
+            source = source.with_parquet_file_reader_factory(footers.reader_factory(store));
         }
 
         let (file_groups, order) = group(files, width, self.by_time);
@@ -320,7 +290,7 @@ impl TableProvider for PrunedParquetTable {
 
         // A scan of fewer files than its partitions reads them in pieces, so that every partition
         // reads about as many rows; the files the window cuts count only the rows it may hold.
-        let cutter = Cutter::new(state, &self.object_store_url, self.metadata_cache.as_ref());
+        let cutter = Cutter::new(state, &self.object_store_url, self.footers.as_ref());
 
         let (inside, cut) = futures::join!(
             pieces::read(cutter.as_ref(), &inside, inside_width, None),
@@ -751,7 +721,7 @@ mod tests {
     }
 
     fn cached(table: PrunedParquetTable) -> PrunedParquetTable {
-        table.with_metadata_cache(parquet_metadata_cache(64 * 1024 * 1024))
+        table.with_footers(Footers::sized(64 * 1024 * 1024))
     }
 
     const THREE_PIECES: &str = "file_groups={3 groups: [[f0.parquet], [f0.parquet], [f0.parquet]]}";

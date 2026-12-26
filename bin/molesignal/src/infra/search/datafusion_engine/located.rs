@@ -30,7 +30,7 @@ use super::{
 };
 use crate::infra::query::{
     page_scan::{self, First, Scan, Tally},
-    parquet_table::ParquetMetadataCache,
+    scan::footers::Footers,
     stats::{self, Path},
 };
 
@@ -42,7 +42,7 @@ type Located = (Vec<QueryFile>, HashMap<String, ParquetRowSelection>);
 
 pub(super) struct Locator<'a> {
     store: &'a Arc<dyn ObjectStore>,
-    footers: &'a ParquetMetadataCache,
+    footers: &'a Footers,
     scan: Arc<Scan>,
     first: First,
     width: usize,
@@ -70,7 +70,7 @@ impl<'a> Locator<'a> {
 
         Some(Self {
             store: page.store,
-            footers: page.engine.parquet_metadata.as_ref()?,
+            footers: page.engine.footers.as_ref()?,
             scan: Conditions::from(&conditions).scan(window, Tally::Rows, page.definition)?,
             first: First {
                 newest: order.descending,
