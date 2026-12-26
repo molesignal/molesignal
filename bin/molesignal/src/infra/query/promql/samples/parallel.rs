@@ -88,8 +88,9 @@ impl FileRead {
     }
 
     /// The runs in order: a file on its own as the pieces of what its series index chooses for
-    /// the selector, or whole, and the files of a run that overlap as one part. The pieces are cut
-    /// for the rows the indexes choose in all.
+    /// the selector, or whole, and the files of a run that overlap as one part. A file is cut
+    /// finer than [`PIECE_ROWS`](indexed::PIECE_ROWS) only when the parts do not fill the threads,
+    /// and then for the rows the indexes choose in all.
     async fn parts(&self, runs: Vec<Vec<SampleFile>>, selector: &Selector) -> Vec<Part> {
         let whole: Vec<Option<Part>> = stream::iter(runs.into_iter().map(|mut run| async move {
             if run.len() > 1 {
@@ -107,15 +108,22 @@ impl FileRead {
         .collect()
         .await;
 
-        let rows = whole
-            .iter()
-            .map(|part| match part {
-                Some(Part::Series(_, piece)) => piece.rows(),
-                _ => 0,
-            })
-            .sum();
+        let (mut rows, mut filled) = (0, 0);
 
-        let most_rows = morsels::morsel_rows(rows, self.width, indexed::PIECE_ROWS);
+        for part in whole.iter().flatten() {
+            match part {
+                Part::Series(_, piece) if piece.rows() == 0 => {}
+                Part::Series(_, piece) => (rows, filled) = (rows + piece.rows(), filled + 1),
+                _ => filled += 1,
+            }
+        }
+
+        // A day of hourly files already fills the threads: cut finer, it folded 25–45% slower.
+        let most_rows = if filled >= self.width {
+            indexed::PIECE_ROWS
+        } else {
+            morsels::morsel_rows(rows, self.width, indexed::PIECE_ROWS)
+        };
 
         whole
             .into_iter()
