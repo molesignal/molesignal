@@ -3,8 +3,8 @@
 
 //! The filters of a sealed partition, all in one object beside its manifest: one filter per
 //! segment for every exact field, built from the segment's Tantivy dictionary, and the filters of
-//! `bloom` and `ngram` fields copied from each segment's own filter artifact (see
-//! [`crate::infra::storage::filters`]).
+//! `bloom` and `ngram` fields copied from each segment's own filters (see
+//! [`crate::infra::storage::filters`]), both in the segment's index bundle.
 //!
 //! A query for `trace_id = '…'` over many sealed partitions reads one object per partition and
 //! drops the segments whose filter says the value is absent, instead of opening the index or the
@@ -14,7 +14,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use domain::{
-    storage::{ArtifactRole, ArtifactState, DataSegment, ObjectKey, type_id},
+    storage::{DataSegment, ObjectKey},
     stream::{FieldType, StreamDefinition, StreamIndexType},
 };
 use kernel::{Error, Result};
@@ -23,7 +23,10 @@ use query_language::key_value_field;
 
 use crate::infra::{
     search::tantivy_index::TantivyArchiveOpener,
-    storage::filters::{Bloom, FilterKind, Filters},
+    storage::{
+        filters::{Bloom, FilterKind, Filters},
+        index_bundle::{self, sections},
+    },
 };
 
 /// The key of the filters of a manifest: beside it, so it shares its prefix and is collected with
@@ -33,7 +36,7 @@ pub(crate) fn bloom_key(manifest_key: &ObjectKey) -> String {
 }
 
 /// The filters of `segments`: the ones `previous` holds are kept, the rest are read from each
-/// segment's Tantivy archive and filter artifact. A segment without either gets none. A segment in
+/// segment's index bundle, its Tantivy index and its filters. A segment without them gets none. A segment in
 /// `rebuilt` was indexed again under the stream's current settings: its exact fields come from its
 /// new archive and the rest from the filters it was rebuilt with, never from what came before.
 pub(crate) async fn build(
@@ -83,8 +86,8 @@ pub(crate) async fn build(
     filters
 }
 
-/// The filters of one segment: its exact `fields` from its Tantivy archive, everything its filter
-/// artifact holds. Either that cannot be read is only logged.
+/// The filters of one segment: its exact `fields` from its Tantivy index, everything its own
+/// filters hold. Either that cannot be read is only logged.
 async fn segment_filters(
     store: Arc<dyn ObjectStore>,
     segment: &DataSegment,
@@ -97,7 +100,7 @@ async fn segment_filters(
         Ok(Some(filters)) => built.extend(filters.of_segment(id)),
         Ok(None) => {}
         Err(error) => {
-            tracing::warn!(segment_id = id, %error, "segment filter artifact skipped");
+            tracing::warn!(segment_id = id, %error, "segment filters skipped");
         }
     }
 
@@ -127,48 +130,43 @@ async fn archive_filters(
     }
 }
 
-/// What the segment's own filter artifact holds, when it has a ready one.
+/// What the segment's own filters hold, when its ready index bundle has them.
 async fn artifact_filters(
     store: Arc<dyn ObjectStore>,
     segment: &DataSegment,
 ) -> Result<Option<Filters>> {
-    let Some(artifact) = segment.auxiliaries.iter().find(|artifact| {
-        artifact.role == ArtifactRole::Index
-            && artifact.state == ArtifactState::Ready
-            && artifact.artifact_type.as_str() == type_id::builtin::ARTIFACT_BLOOM
-    }) else {
+    let Some(filters) = index_bundle::ready_bundle(segment).and_then(index_bundle::filters) else {
+        return Ok(None);
+    };
+
+    let Some((offset, head)) = filters.head else {
         return Ok(None);
     };
 
     let bytes = store
-        .get(&Path::from(artifact.object.key.as_str()))
+        .get_range(&Path::from(filters.key.as_str()), offset..offset + head)
         .await
-        .map_err(|error| Error::internal(format!("read filter artifact: {error}")))?
-        .bytes()
-        .await
-        .map_err(|error| Error::internal(format!("collect filter artifact: {error}")))?;
+        .map_err(|error| Error::internal(format!("read segment filters: {error}")))?;
 
-    Filters::decode(&bytes).map(Some)
+    Filters::decode_head(&bytes, offset, filters.len as usize).map(Some)
 }
 
-/// One filter per field from the term dictionaries of the segment's Tantivy archive.
+/// One filter per field from the term dictionaries of the segment's Tantivy index.
 async fn archive_blooms(
     store: Arc<dyn ObjectStore>,
     segment: &DataSegment,
     fields: &[String],
 ) -> Result<Vec<(String, Bloom)>> {
-    let Some(archive) = segment.auxiliaries.iter().find(|artifact| {
-        artifact.role == ArtifactRole::Index
-            && artifact.state == ArtifactState::Ready
-            && artifact.artifact_type.as_str() == type_id::builtin::ARTIFACT_TANTIVY
-    }) else {
+    let Some(bundle) = index_bundle::ready_bundle(segment)
+        .filter(|bundle| bundle.section(sections::TANTIVY).is_some())
+    else {
         return Ok(Vec::new());
     };
 
     let handle = TantivyArchiveOpener::open_from_object_store(
         store,
-        Path::from(archive.object.key.as_str()),
-        archive.object.size_bytes,
+        Path::from(bundle.object.key.as_str()),
+        bundle.object.size_bytes,
     )
     .await
     .map_err(|error| Error::internal(format!("open index for blooms: {error}")))?;
@@ -212,7 +210,7 @@ mod tests {
     use domain::{
         storage::{
             DatasetState, IndexPolicy, IndexTypeId, PartitionPolicy, PhysicalDataset,
-            PhysicalDatasetId, StoragePolicy, primary_dataset_type,
+            PhysicalDatasetId, StoragePolicy, primary_dataset_type, type_id,
         },
         stream::{FieldDef, Schema, StreamType},
     };
@@ -301,8 +299,10 @@ mod tests {
         .unwrap()
     }
 
-    /// 每个段的整值字段从它的索引词典建出过滤器，`bloom` 字段的过滤器从段自己的过滤器 Artifact
-    /// 拷来；下一代清单沿用已有段的过滤器，不再读索引；什么都读不到的段没有过滤器。
+    /// Exact fields get their filters from each segment's Tantivy dictionary and `bloom` fields
+    /// theirs from the segment's own filters, both in its index bundle; the next generation of the
+    /// manifest keeps the filters of the segments it keeps without reading an index; a segment
+    /// with nothing to read gets none.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn filters_come_from_the_archives_and_are_kept_across_generations() {
         let stream = stream();

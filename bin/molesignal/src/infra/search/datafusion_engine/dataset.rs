@@ -15,17 +15,19 @@ use kernel::{Error, Result, ids::Id, time::TimeRange};
 
 use crate::infra::{
     query::catalog_source::{CatalogQuerySource, StreamStorageSnapshot},
-    storage::{minute_counts::MinuteCountsKeys, org_scoped_store::owned_by_org},
+    storage::{
+        filters::FilterRef, minute_counts::MinuteCountsKeys, org_scoped_store::owned_by_org,
+    },
 };
 
 pub(super) struct LoadedDataset {
     pub files: Vec<QueryFile>,
-    /// Explicit Primary Artifact key → ready Tantivy Artifact key relationships.
+    /// Primary object key → key of the index bundle holding the segment's Tantivy index.
     pub tantivy_indexes: HashMap<String, String>,
     /// Segment id of a sealed partition → object key of that partition's Bloom filters.
     pub bloom_keys: HashMap<String, String>,
-    /// Segment id → object key of the segment's own filter artifact.
-    pub filter_keys: HashMap<String, String>,
+    /// Segment id → where the segment's own filters lie, in its index bundle.
+    pub filter_keys: HashMap<String, FilterRef>,
     /// Segment id → where the segment's minute counts are kept.
     pub minute_count_keys: HashMap<String, MinuteCountsKeys>,
     pub buffered_batches: Vec<RecordBatch>,
@@ -47,11 +49,11 @@ impl LoadedDataset {
             .tantivy_indexes
             .values()
             .chain(self.bloom_keys.values())
-            .chain(self.filter_keys.values())
+            .chain(self.filter_keys.values().map(|filters| &filters.key))
             .chain(
                 self.minute_count_keys
                     .values()
-                    .flat_map(|keys| std::iter::once(&keys.own).chain(keys.sealed.as_ref())),
+                    .flat_map(|keys| std::iter::once(&keys.own.key).chain(keys.sealed.as_ref())),
             );
 
         let foreign = self

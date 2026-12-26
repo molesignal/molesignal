@@ -3,7 +3,7 @@
 
 //! The indexes of an active segment rebuilt under its stream's current index settings. The
 //! segment keeps its id, rows and primary file; its column statistics are overwritten, its live
-//! Tantivy index is tombstoned and queued for GC, and the rebuilt archive, if there is one, takes
+//! index bundle is tombstoned and queued for GC, and the rebuilt bundle, if there is one, takes
 //! its place. All of it in one transaction under the dataset's version lock, so it is serialized
 //! with compaction, sealing and retention, and conflicts once any of them retired the segment.
 
@@ -24,13 +24,13 @@ pub(super) async fn replace_segment_indexes(
     scope: &OrganizationScope,
     command: ReplaceSegmentIndexes,
 ) -> Result<u64> {
-    if let Some(archive) = &command.archive
-        && (archive.role != ArtifactRole::Index
-            || archive.artifact_type.as_str() != type_id::builtin::ARTIFACT_TANTIVY
-            || archive.state != ArtifactState::Ready)
+    if let Some(bundle) = &command.bundle
+        && (bundle.role != ArtifactRole::Index
+            || bundle.artifact_type.as_str() != type_id::builtin::ARTIFACT_INDEX
+            || bundle.state != ArtifactState::Ready)
     {
         return Err(Error::invalid(
-            "a rebuilt segment archive must be a ready Tantivy index",
+            "a rebuilt segment index must be a ready index bundle",
         ));
     }
 
@@ -76,13 +76,13 @@ pub(super) async fn replace_segment_indexes(
         .try_get::<String, _>("primary_checksum")
         .map_err(sqlx_err)?;
 
-    if let Some(archive) = &command.archive
-        && (archive.source_artifact_id.as_ref().map(|id| id.as_str()) != Some(primary_id.as_str())
-            || archive.source_checksum.as_ref().map(ObjectChecksum::as_str)
+    if let Some(bundle) = &command.bundle
+        && (bundle.source_artifact_id.as_ref().map(|id| id.as_str()) != Some(primary_id.as_str())
+            || bundle.source_checksum.as_ref().map(ObjectChecksum::as_str)
                 != Some(primary_checksum.as_str()))
     {
         return Err(Error::invalid(format!(
-            "rebuilt archive of segment {} was not built from its primary file",
+            "rebuilt index bundle of segment {} was not built from its primary file",
             command.segment_id
         )));
     }
@@ -95,7 +95,7 @@ pub(super) async fn replace_segment_indexes(
     )
     .bind(scope.organization_id.as_str())
     .bind(command.segment_id.as_str())
-    .bind(type_id::builtin::ARTIFACT_TANTIVY)
+    .bind(type_id::builtin::ARTIFACT_INDEX)
     .bind(TimestampMicros::now())
     .fetch_all(&mut *tx)
     .await
@@ -129,8 +129,8 @@ pub(super) async fn replace_segment_indexes(
     .await
     .map_err(sqlx_err)?;
 
-    if let Some(archive) = &command.archive {
-        insert_artifact(&mut tx, scope, &command.segment_id, archive).await?;
+    if let Some(bundle) = &command.bundle {
+        insert_artifact(&mut tx, scope, &command.segment_id, bundle).await?;
     }
 
     bump_dataset_version(&mut tx, scope, &command.dataset_id, new_version).await?;

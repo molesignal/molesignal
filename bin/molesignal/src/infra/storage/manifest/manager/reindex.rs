@@ -4,10 +4,10 @@
 //! Active segments indexed before the stream's indexes last changed. A sealed segment is rebuilt
 //! with the next generation of its partition's manifest (see [`super::upgrade`]), but a segment
 //! is sealed only once it has been written long enough, so a freshly flushed or merged segment
-//! would serve its old indexes for days. Such a segment is rebuilt in place instead: its archive
-//! and its statistics from its file, swapped in by the catalog in one transaction while the
-//! segment is still active. Active segments have no filter object; theirs is built when they are
-//! sealed, from the settings of that time.
+//! would serve its old indexes for days. Such a segment is rebuilt in place instead: its index
+//! bundle and its statistics from its file, swapped in by the catalog in one transaction while
+//! the segment is still active. The filters of its partition are made when it is sealed, from the
+//! settings of that time.
 
 use domain::{
     storage::{DataSegment, OrganizationScope, PhysicalDataset, ReplaceSegmentIndexes},
@@ -64,17 +64,16 @@ impl PartitionManifestManager {
             self.object_store.clone(),
             self.object_store.clone(),
             stream,
-            &scope.organization_id,
-            &dataset.id,
+            dataset,
             segment,
             true,
         )
         .await?;
 
-        let archive_key = rebuilt
-            .archive
+        let bundle_key = rebuilt
+            .bundle
             .as_ref()
-            .map(|archive| archive.object.key.clone());
+            .map(|bundle| bundle.object.key.clone());
 
         let not_before = TimestampMicros::now()
             .0
@@ -84,7 +83,7 @@ impl PartitionManifestManager {
             dataset_id: dataset.id.clone(),
             segment_id: segment.id.clone(),
             column_stats: rebuilt.stats,
-            archive: rebuilt.archive,
+            bundle: rebuilt.bundle,
             gc_not_before_micros: not_before,
         };
 
@@ -92,9 +91,9 @@ impl PartitionManifestManager {
             return Ok(());
         };
 
-        // Nothing names the rebuilt archive: compaction, sealing or retention retired the segment
+        // Nothing names the rebuilt bundle: compaction, sealing or retention retired the segment
         // first.
-        if let Some(key) = archive_key {
+        if let Some(key) = bundle_key {
             let _ = self.catalog.enqueue_orphan(scope, &key, not_before).await;
         }
 
@@ -168,6 +167,7 @@ mod tests {
                 schema_fingerprint: None,
                 state: ArtifactState::Ready,
                 failure_reason: None,
+                sections: Vec::new(),
             },
             auxiliaries: Vec::new(),
             state: SegmentState::Active,

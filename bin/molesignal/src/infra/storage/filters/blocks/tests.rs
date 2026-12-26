@@ -45,7 +45,7 @@ fn stored(blocks: GramBlocks, at: usize) -> (Bytes, Blocks) {
     encode(&section, &mut out).unwrap();
 
     let object = out.freeze();
-    let decoded = decode(&object, at).unwrap();
+    let decoded = decode(&object, at, 0, object.len()).unwrap();
 
     (object, decoded)
 }
@@ -220,9 +220,9 @@ fn a_section_cut_short_is_invalid_and_none_is_empty() {
     let built = blocks_of(&["needle"; BLOCK_ROWS + 1]).unwrap();
     let (object, _) = stored(built, 0);
 
-    assert!(decode(&object[..object.len() - 8], 0).is_err());
-    assert!(decode(b"", 0).unwrap().is_empty());
-    assert!(decode(b"MSPB....", 8).unwrap().is_empty());
+    assert!(decode(&object[..object.len() - 8], 0, 0, object.len() - 8).is_err());
+    assert!(decode(b"", 0, 0, 0).unwrap().is_empty());
+    assert!(decode(b"MSPB....", 8, 0, 8).unwrap().is_empty());
 }
 
 #[test]
@@ -244,7 +244,7 @@ fn grams_of_another_length_are_left_out() {
     out.put_slice(&header);
     out.put_slice(&[0; GROUP_SLICES * 8]);
 
-    assert!(decode(&out, 0).unwrap().is_empty());
+    assert!(decode(&out, 0, 0, out.len()).unwrap().is_empty());
 }
 
 /// The trigram section of an older segment: one filter of ten bits per trigram for each block of
@@ -294,7 +294,7 @@ fn trigram_section(blocks: &[&[&str]]) -> Vec<u8> {
 #[test]
 fn older_segments_keep_their_trigram_blocks() {
     let section = trigram_section(&[&["request processed"], &["request failed: needle"]]);
-    let blocks = decode(&section, 0).unwrap();
+    let blocks = decode(&section, 0, 0, section.len()).unwrap();
     let old = &blocks["message"]["old"];
 
     assert_eq!(old.len(), 2);

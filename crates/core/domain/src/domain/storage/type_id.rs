@@ -271,13 +271,9 @@ pub mod builtin {
 
     // Artifact types
     pub const ARTIFACT_PARQUET: &str = "builtin.parquet";
-    pub const ARTIFACT_TANTIVY: &str = "builtin.tantivy";
-    /// 一个段的文件级过滤器：`bloom` 字段的整值、`ngram` 字段的三元组。
-    pub const ARTIFACT_BLOOM: &str = "builtin.bloom";
-    /// A segment's rows in each minute, by the values of its clustering fields.
-    pub const ARTIFACT_MINUTE_COUNTS: &str = "builtin.minute_counts";
-    /// The series of a metrics segment and the rows of each.
-    pub const ARTIFACT_SERIES_INDEX: &str = "builtin.series_index";
+    /// A segment's index bundle: one Puffin object with every index built from its primary file,
+    /// each a section (Tantivy, file filters, minute counts, a series index).
+    pub const ARTIFACT_INDEX: &str = "builtin.index";
     pub const ARTIFACT_PARTITION_MANIFEST: &str = "builtin.partition_manifest";
 
     // Index types
@@ -347,10 +343,7 @@ mod tests {
             builtin::DATASET_TRACE_SUMMARY,
             builtin::DATASET_PROFILE_SAMPLES,
             builtin::ARTIFACT_PARQUET,
-            builtin::ARTIFACT_TANTIVY,
-            builtin::ARTIFACT_BLOOM,
-            builtin::ARTIFACT_MINUTE_COUNTS,
-            builtin::ARTIFACT_SERIES_INDEX,
+            builtin::ARTIFACT_INDEX,
             builtin::ARTIFACT_PARTITION_MANIFEST,
             builtin::INDEX_TANTIVY,
             builtin::WAL_CODEC_ROW_BATCH,

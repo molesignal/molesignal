@@ -16,18 +16,16 @@ use domain::{
 use kernel::{Error, Result, time::TimestampMicros};
 use object_store::{ObjectStore, ObjectStoreExt, PutMode, PutOptions, PutPayload, path::Path};
 
-use super::{ParquetWriter, index_objects::SegmentObjects};
-use crate::infra::{
-    search::tantivy_index,
-    storage::{
-        parquet::partition::{rows_by_partition, rows_by_shard, take_rows},
-        write_metrics::{WriteStage, record_written},
-    },
+use super::ParquetWriter;
+use crate::infra::storage::{
+    index_bundle::BundleTarget,
+    parquet::partition::{rows_by_partition, rows_by_shard, take_rows},
+    write_metrics::{WriteStage, record_written},
 };
 
 mod encode;
 
-use encode::{EncodedPiece, IndexBuild, encode_piece};
+use encode::{EncodedPiece, encode_piece};
 
 /// The rows of one segment: a time partition, or one shard of it.
 struct Piece {
@@ -237,10 +235,8 @@ impl ParquetWriter {
             parquet,
             parquet_checksum,
             schema_fingerprint,
-            index,
-            filters,
-            minute_counts,
-            series_index,
+            bundle,
+            bundle_bytes,
             column_stats,
             row_count,
         } = encode_piece(stream, dataset, piece).await?;
@@ -264,91 +260,23 @@ impl ParquetWriter {
             schema_fingerprint: Some(schema_fingerprint),
             state: ArtifactState::Ready,
             failure_reason: None,
+            sections: Vec::new(),
         };
 
-        let mut auxiliaries = Vec::with_capacity(usize::from(index.is_some()));
-
-        if let Some(index) = index {
-            let (artifact_id, artifact_type, object, state, failure_reason) = match index {
-                IndexBuild::Ready {
-                    artifact_id,
-                    artifact_type,
-                    key,
-                    bytes,
-                    checksum: object_checksum,
-                } => {
-                    let size_bytes = bytes.len() as u64;
-
-                    match put_immutable(store, &key, bytes).await {
-                        Ok(put) => (
-                            artifact_id,
-                            artifact_type,
-                            StoredObject {
-                                key,
-                                size_bytes,
-                                checksum: object_checksum,
-                                etag: put.e_tag,
-                            },
-                            ArtifactState::Ready,
-                            None,
-                        ),
-                        Err(error) => (
-                            artifact_id,
-                            artifact_type,
-                            pending_object(key),
-                            ArtifactState::Failed,
-                            Some(truncate_failure(&error.to_string())),
-                        ),
-                    }
-                }
-                IndexBuild::Failed {
-                    artifact_id,
-                    artifact_type,
-                    key,
-                    reason,
-                } => (
-                    artifact_id,
-                    artifact_type,
-                    pending_object(key),
-                    ArtifactState::Failed,
-                    Some(reason),
-                ),
-            };
-
-            auxiliaries.push(Artifact {
-                id: artifact_id,
-                role: ArtifactRole::Index,
-                artifact_type,
-                format_version: tantivy_index::FORMAT_VERSION,
-                object,
-                source_artifact_id: Some(primary_id),
-                source_checksum: Some(primary.object.checksum.clone()),
-                schema_fingerprint: Some(schema_fingerprint),
-                state,
-                failure_reason,
-            });
-        }
-
-        let objects = SegmentObjects {
-            store,
-            stream,
-            dataset,
+        let target = BundleTarget {
+            organization_id: &dataset.organization_id,
+            stream_type: stream.stream_type,
+            dataset_id: &dataset.id,
             partition: &partition,
             segment_id: &segment_id,
             primary: &primary,
         };
 
-        if let Some(filters) = filters {
-            auxiliaries.extend(objects.publish_filters(filters).await);
-        }
-
-        if let Some(counts) = minute_counts {
-            auxiliaries.extend(objects.publish_minute_counts(counts).await);
-        }
-
-        if let Some(series) = series_index {
-            auxiliaries.extend(objects.publish_series_index(series).await);
-        }
+        let auxiliaries = target
+            .publish_bytes(store, bundle, bundle_bytes)
+            .await
+            .into_iter()
+            .collect();
 
         Ok(DataSegment {
             id: segment_id,
@@ -397,7 +325,7 @@ impl ParquetWriter {
     }
 }
 
-pub(super) async fn put_immutable(
+pub(crate) async fn put_immutable(
     store: &dyn ObjectStore,
     key: &ObjectKey,
     bytes: Bytes,
@@ -415,21 +343,17 @@ pub(super) async fn put_immutable(
         .map_err(|error| Error::internal(format!("object_store put immutable {key}: {error}")))
 }
 
-pub(super) fn checksum(bytes: &[u8]) -> ObjectChecksum {
+pub(crate) fn checksum(bytes: &[u8]) -> ObjectChecksum {
     ObjectChecksum::from_string(format!("b3:{}", blake3::hash(bytes).to_hex()))
 }
 
-pub(super) fn pending_object(key: ObjectKey) -> StoredObject {
+pub(crate) fn pending_object(key: ObjectKey) -> StoredObject {
     StoredObject {
         key,
         size_bytes: 0,
         checksum: checksum(&[]),
         etag: None,
     }
-}
-
-pub(super) fn truncate_failure(error: &str) -> String {
-    error.chars().take(1024).collect()
 }
 
 pub(super) fn schema_fingerprint(schema: &arrow::datatypes::Schema) -> SchemaFingerprint {

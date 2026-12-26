@@ -2,19 +2,22 @@
 // Copyright (c) 2026 MoleSignal Authors
 
 //! The minute counts of a sealed partition's segments, all in one object beside its manifest (see
-//! [`PartitionCounts`]). It is written before the manifest is published, from each segment's own
-//! object, and the Catalog collects it with the manifest; a segment it does not hold, or a
-//! partition without it, is answered from the segment's own object.
+//! [`PartitionCounts`]). It is written before the manifest is published, from each segment's index
+//! bundle, and the Catalog collects it with the manifest; a segment it does not hold, or a
+//! partition without it, is answered from the segment's bundle.
 
 use std::sync::Arc;
 
-use domain::storage::{ArtifactRole, ArtifactState, DataSegment, ObjectKey, type_id};
+use domain::storage::{DataSegment, ObjectKey};
 use futures::{StreamExt, stream};
-use object_store::{ObjectStore, ObjectStoreExt, PutMode, PutOptions, PutPayload, path::Path};
+use object_store::{ObjectStore, PutMode, PutOptions, PutPayload, path::Path};
 
-use crate::infra::storage::minute_counts::{FORMAT_VERSION, MinuteCounts, PartitionCounts};
+use crate::infra::storage::{
+    index_bundle::{self, SectionRef, sections},
+    minute_counts::{MinuteCounts, PartitionCounts},
+};
 
-/// Segment objects read at once.
+/// Segments' counts read at once.
 const CONCURRENT_READS: usize = 16;
 
 /// The key of the minute counts of a manifest: beside it, like its filters.
@@ -61,23 +64,17 @@ pub(crate) async fn write(
     }
 }
 
-/// The minute counts of `segments`, read from each one's own object; a segment without them, or
-/// whose object cannot be read, is left out.
+/// The minute counts of `segments`, read from each one's index bundle; a segment without them, or
+/// whose counts cannot be read, is left out.
 async fn gather(store: &dyn ObjectStore, segments: &[DataSegment]) -> PartitionCounts {
     let read = stream::iter(segments.iter().filter_map(own_counts))
-        .map(|(segment, key)| async move {
-            let bytes = store
-                .get(&Path::from(key.as_str()))
-                .await
-                .ok()?
-                .bytes()
-                .await
-                .ok()?;
+        .map(|(segment, counts)| async move {
+            let bytes = counts.read(store).await.ok()?;
 
             match MinuteCounts::decode(&bytes) {
-                Ok(counts) => Some((segment, counts)),
+                Ok(decoded) => Some((segment, decoded)),
                 Err(error) => {
-                    tracing::warn!(object_key = key, %error, "segment minute counts unreadable");
+                    tracing::warn!(object_key = counts.key, %error, "segment minute counts unreadable");
                     None
                 }
             }
@@ -95,24 +92,12 @@ async fn gather(store: &dyn ObjectStore, segments: &[DataSegment]) -> PartitionC
     partition
 }
 
-/// The segment's id and the key of its own ready minute counts, built from its primary file.
-fn own_counts(segment: &DataSegment) -> Option<(String, String)> {
-    segment
-        .auxiliaries
-        .iter()
-        .find(|artifact| {
-            artifact.role == ArtifactRole::Index
-                && artifact.state == ArtifactState::Ready
-                && artifact.artifact_type.as_str() == type_id::builtin::ARTIFACT_MINUTE_COUNTS
-                && artifact.format_version <= FORMAT_VERSION
-                && artifact.source_artifact_id.as_ref() == Some(&segment.primary.id)
-        })
-        .map(|artifact| {
-            (
-                segment.id.as_str().to_owned(),
-                artifact.object.key.as_str().to_owned(),
-            )
-        })
+/// The segment's id and where the minute counts of its ready index bundle lie.
+fn own_counts(segment: &DataSegment) -> Option<(String, SectionRef)> {
+    let bundle = index_bundle::ready_bundle(segment)?;
+    let counts = index_bundle::section(bundle, sections::MINUTE_COUNTS)?;
+
+    Some((segment.id.as_str().to_owned(), counts))
 }
 
 #[cfg(test)]
@@ -125,14 +110,14 @@ mod tests {
         storage::{
             DatasetState, FlushProvenance, IndexPolicy, IndexTypeId, PartitionPolicy,
             PhysicalDataset, PhysicalDatasetId, SequenceRange, StoragePolicy, WalSequence,
-            WriterEpoch, WriterNodeId, primary_dataset_type,
+            WriterEpoch, WriterNodeId, primary_dataset_type, type_id,
         },
         stream::{
             Clustering, FieldDef, FieldType, Schema, StreamDefinition, StreamIndexType, StreamType,
         },
     };
     use kernel::{ids::Id, time::TimestampMicros};
-    use object_store::memory::InMemory;
+    use object_store::{ObjectStoreExt, memory::InMemory};
 
     use super::*;
     use crate::infra::storage::parquet::writer::{FileLayout, ParquetWriter};

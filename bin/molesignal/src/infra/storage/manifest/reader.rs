@@ -14,7 +14,10 @@ use prometheus::{Histogram, IntCounter};
 use signals::metrics::{register_histogram, register_int_counter};
 
 use super::codec;
-use crate::infra::storage::{filters::Filters, object_reader::ObjectReader};
+use crate::infra::storage::{
+    filters::{FilterRef, Filters},
+    object_reader::ObjectReader,
+};
 
 struct CachedManifest {
     manifest: Arc<PartitionManifest>,
@@ -24,8 +27,8 @@ struct CachedManifest {
 pub struct PartitionManifestReader {
     objects: Arc<ObjectReader>,
     cache: Cache<String, Arc<CachedManifest>>,
-    /// Filter objects by key: a partition's beside its manifest, or a segment's own filter
-    /// artifact. `None` for a key with no object.
+    /// Filters by the key of their object: a partition's beside its manifest, or a segment's index
+    /// bundle, which holds one section of filters. `None` for filters with no object.
     blooms: Cache<String, Option<Arc<Filters>>>,
 }
 
@@ -52,23 +55,38 @@ impl PartitionManifestReader {
         }
     }
 
-    /// The filters stored at `key`, beside a manifest or as a segment's filter artifact, or `None`
-    /// when there is no such object. Filters are written before the manifest or segment that names
+    /// The filters at `filters`, beside a manifest or in a segment's index bundle, or `None` when
+    /// there is no such object. Filters are written before the manifest or segment that names
     /// them is published and never change, so an answer is kept, absence included. Callers that
-    /// miss the same key at once share one read: each would otherwise hold its own decoded copy.
-    pub async fn blooms(&self, key: &str) -> Result<Option<Arc<Filters>>> {
+    /// miss the same filters at once share one read: each would otherwise hold its own decoded
+    /// copy. Of a segment's filters only the bytes up to the slices of its block filters are read.
+    pub async fn blooms(&self, filters: &FilterRef) -> Result<Option<Arc<Filters>>> {
         self.blooms
-            .try_get_with(key.to_owned(), async {
-                match self.objects.origin().get(&Path::from(key)).await {
-                    Ok(result) => {
-                        let bytes = result.bytes().await.map_err(|error| {
-                            Error::internal(format!("collect partition blooms: {error}"))
-                        })?;
+            .try_get_with(filters.key.clone(), async {
+                let path = Path::from(filters.key.as_str());
 
-                        Ok(Some(Arc::new(Filters::decode(&bytes)?)))
+                let read = match filters.head {
+                    Some((offset, head)) => self
+                        .objects
+                        .origin()
+                        .get_range(&path, offset..offset + head)
+                        .await
+                        .map(|bytes| (bytes, offset, filters.len as usize)),
+                    None => match self.objects.origin().get(&path).await {
+                        Ok(result) => result.bytes().await.map(|bytes| {
+                            let len = bytes.len();
+                            (bytes, 0, len)
+                        }),
+                        Err(error) => Err(error),
+                    },
+                };
+
+                match read {
+                    Ok((bytes, base, len)) => {
+                        Ok(Some(Arc::new(Filters::decode_head(&bytes, base, len)?)))
                     }
                     Err(object_store::Error::NotFound { .. }) => Ok(None),
-                    Err(error) => Err(Error::internal(format!("read partition blooms: {error}"))),
+                    Err(error) => Err(Error::internal(format!("read filters: {error}"))),
                 }
             })
             .await
@@ -277,8 +295,8 @@ mod tests {
             ObjectReader::build(store.clone(), "local", &ObjectCacheSettings::default()).unwrap();
         let reader = PartitionManifestReader::new(objects, 1024 * 1024);
 
-        let loads =
-            futures::future::join_all((0..8).map(|_| reader.blooms("manifests/p.bloom"))).await;
+        let filters = FilterRef::whole("manifests/p.bloom");
+        let loads = futures::future::join_all((0..8).map(|_| reader.blooms(&filters))).await;
 
         let first = loads[0].as_ref().unwrap().clone().unwrap();
 
@@ -292,8 +310,20 @@ mod tests {
         assert_eq!(store.gets.load(Ordering::SeqCst), 1);
 
         // 没有的对象也只问一次，之后由缓存回答。
-        assert!(reader.blooms("manifests/q.bloom").await.unwrap().is_none());
-        assert!(reader.blooms("manifests/q.bloom").await.unwrap().is_none());
+        assert!(
+            reader
+                .blooms(&FilterRef::whole("manifests/q.bloom"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            reader
+                .blooms(&FilterRef::whole("manifests/q.bloom"))
+                .await
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(store.gets.load(Ordering::SeqCst), 2);
     }
 }

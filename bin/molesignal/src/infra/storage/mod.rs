@@ -15,6 +15,7 @@ pub mod catalog_cleanup;
 pub mod compactor;
 pub mod downsample;
 pub mod filters;
+pub mod index_bundle;
 pub mod index_rebuild;
 pub mod layout;
 pub mod manifest;

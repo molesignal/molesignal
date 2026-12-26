@@ -2,11 +2,11 @@
 // Copyright (c) 2026 MoleSignal Authors
 
 //! Indexes of sealed partitions written in an older format, or under index settings the stream has
-//! changed since. A sealed segment is never merged again, so its index is rebuilt and published
-//! with the next generation of its partition's manifest, in the transaction that swaps the index
-//! rows. A segment indexed before the stream's indexes last changed gets everything rebuilt from
-//! its file: its archive, its statistics and its filters in the partition's filter object. Missing
-//! indexes and older formats of active segments are rebuilt by
+//! changed since. A sealed segment is never merged again, so its index bundle is rebuilt and
+//! published with the next generation of its partition's manifest, in the transaction that swaps
+//! the index rows. A segment indexed before the stream's indexes last changed gets everything
+//! rebuilt from its file: its bundle, its statistics and its filters in the partition's filter
+//! object. Missing indexes and older formats of active segments are rebuilt by
 //! [`crate::infra::storage::index_rebuild`], and active segments indexed under old settings by
 //! [`super::reindex`].
 
@@ -23,19 +23,17 @@ use domain::{
 use kernel::{Error, Result, time::TimestampMicros};
 
 use super::{PartitionManifestManager, PartitionWork, bloom_key, minute_counts, minute_counts_key};
-use crate::infra::{
-    search::tantivy_index,
-    storage::{
-        filters::Filters,
-        index_rebuild::{build_index_artifact, reindex_segment},
-    },
+use crate::infra::storage::{
+    filters::Filters,
+    index_bundle,
+    index_rebuild::{build_index_artifact, reindex_segment},
 };
 
 /// What a sealed segment needs rebuilt, by its position among the partition's segments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stale {
-    /// Its archive, the auxiliary at `archive`, is in an older format.
-    Format { segment: usize, archive: usize },
+    /// Its index bundle, the auxiliary at `bundle`, is in an older format.
+    Format { segment: usize, bundle: usize },
     /// It was indexed before the stream's indexes last changed: everything.
     Settings { segment: usize },
 }
@@ -108,9 +106,9 @@ impl PartitionManifestManager {
         let mut reindexed: HashMap<String, Filters> = HashMap::new();
 
         for stale in stale {
-            let (segment_index, archive_index) = match *stale {
-                Stale::Format { segment, archive } => (segment, Some(archive)),
-                Stale::Settings { segment } => (segment, ready_archive(&segments[segment])),
+            let (segment_index, bundle_index) = match *stale {
+                Stale::Format { segment, bundle } => (segment, Some(bundle)),
+                Stale::Settings { segment } => (segment, ready_bundle(&segments[segment])),
             };
 
             let segment = &segments[segment_index];
@@ -120,26 +118,26 @@ impl PartitionManifestManager {
                     self.object_store.clone(),
                     self.object_store.clone(),
                     stream,
-                    &scope.organization_id,
-                    &dataset.id,
+                    dataset,
                     segment,
                 )
                 .await
-                .map(|archive| (Some(archive), None)),
+                .map(|bundle| (Some(bundle), None)),
+                // A segment without a bundle has no row to swap a new one into: only its
+                // statistics and filters are rebuilt.
                 Stale::Settings { .. } => reindex_segment(
                     self.object_store.clone(),
                     self.object_store.clone(),
                     stream,
-                    &scope.organization_id,
-                    &dataset.id,
+                    dataset,
                     segment,
-                    archive_index.is_some(),
+                    bundle_index.is_some(),
                 )
                 .await
-                .map(|rebuilt| (rebuilt.archive, Some((rebuilt.filters, rebuilt.stats)))),
+                .map(|rebuilt| (rebuilt.bundle, Some((rebuilt.filters, rebuilt.stats)))),
             };
 
-            let (archive, reindex) = match rebuilt {
+            let (bundle, reindex) = match rebuilt {
                 Ok(rebuilt) => rebuilt,
                 Err(error) => {
                     tracing::warn!(segment_id = %segment.id, %error, "sealed index rebuild failed");
@@ -147,14 +145,14 @@ impl PartitionManifestManager {
                 }
             };
 
-            if let (Some(archive), Some(archive_index)) = (archive, archive_index) {
+            if let (Some(bundle), Some(bundle_index)) = (bundle, bundle_index) {
                 replacements.push(ArtifactReplacement {
                     segment_id: segment.id.clone(),
-                    artifact_id: segment.auxiliaries[archive_index].id.clone(),
-                    replacement: archive.clone(),
+                    artifact_id: segment.auxiliaries[bundle_index].id.clone(),
+                    replacement: bundle.clone(),
                 });
 
-                segments[segment_index].auxiliaries[archive_index] = archive;
+                segments[segment_index].auxiliaries[bundle_index] = bundle;
             }
 
             if let Some((filters, stats)) = reindex {
@@ -225,7 +223,7 @@ impl PartitionManifestManager {
             return Ok(true);
         };
 
-        // Nothing names the new manifest, its filters or the rebuilt archives unless the switch
+        // Nothing names the new manifest, its filters or the rebuilt bundles unless the switch
         // went through after all.
         if let Ok(false) = self
             .catalog
@@ -248,7 +246,7 @@ impl PartitionManifestManager {
 }
 
 /// What `segments` need rebuilt, at most `limit`: the segments indexed before `index_changed_at`
-/// (a segment without the time was indexed before there was one), and the ready Tantivy indexes of
+/// (a segment without the time was indexed before there was one), and the ready index bundles of
 /// an older format in the rest.
 fn stale_indexes(
     segments: &[DataSegment],
@@ -269,12 +267,12 @@ fn stale_indexes(
                 });
             }
 
-            let archive = ready_archive(segment)?;
+            let bundle = ready_bundle(segment)?;
 
-            (segment.auxiliaries[archive].format_version < tantivy_index::FORMAT_VERSION).then_some(
+            (segment.auxiliaries[bundle].format_version < index_bundle::FORMAT_VERSION).then_some(
                 Stale::Format {
                     segment: segment_index,
-                    archive,
+                    bundle,
                 },
             )
         })
@@ -282,12 +280,13 @@ fn stale_indexes(
         .collect()
 }
 
-/// Where among `segment`'s auxiliaries its ready Tantivy archive of its primary file is.
-fn ready_archive(segment: &DataSegment) -> Option<usize> {
+/// Where among `segment`'s auxiliaries its ready index bundle of its primary file is, of any
+/// format.
+fn ready_bundle(segment: &DataSegment) -> Option<usize> {
     segment.auxiliaries.iter().position(|artifact| {
         artifact.role == ArtifactRole::Index
             && artifact.state == ArtifactState::Ready
-            && artifact.artifact_type.as_str() == type_id::builtin::ARTIFACT_TANTIVY
+            && artifact.artifact_type.as_str() == type_id::builtin::ARTIFACT_INDEX
             && artifact.source_artifact_id.as_ref() == Some(&segment.primary.id)
     })
 }
@@ -328,6 +327,7 @@ mod tests {
             schema_fingerprint: None,
             state: ArtifactState::Ready,
             failure_reason: None,
+            sections: Vec::new(),
         }
     }
 
@@ -343,7 +343,7 @@ mod tests {
         let index = artifact(
             &format!("{id}-index"),
             ArtifactRole::Index,
-            type_id::builtin::ARTIFACT_TANTIVY,
+            type_id::builtin::ARTIFACT_INDEX,
             index_format,
             Some(&primary.id),
         );
@@ -373,19 +373,19 @@ mod tests {
         }
     }
 
+    /// A format before the current one.
+    const OLDER: u32 = index_bundle::FORMAT_VERSION - 1;
+
     #[test]
-    fn only_ready_tantivy_indexes_of_an_older_format_are_stale() {
+    fn only_ready_bundles_of_an_older_format_are_stale() {
         let segments = vec![
-            segment("a", 1),
-            segment("b", tantivy_index::FORMAT_VERSION),
-            segment("c", 2),
-            segment("d", 1),
+            segment("a", OLDER),
+            segment("b", index_bundle::FORMAT_VERSION),
+            segment("c", OLDER),
+            segment("d", OLDER),
         ];
 
-        let format = |segment| Stale::Format {
-            segment,
-            archive: 0,
-        };
+        let format = |segment| Stale::Format { segment, bundle: 0 };
 
         assert_eq!(
             stale_indexes(&segments, None, 10),
@@ -405,10 +405,10 @@ mod tests {
     #[test]
     fn segments_indexed_before_the_indexes_changed_are_stale_whole() {
         let mut segments = vec![
-            segment("before", tantivy_index::FORMAT_VERSION),
-            segment("after", tantivy_index::FORMAT_VERSION),
-            segment("unknown", tantivy_index::FORMAT_VERSION),
-            segment("old-format", 1),
+            segment("before", index_bundle::FORMAT_VERSION),
+            segment("after", index_bundle::FORMAT_VERSION),
+            segment("unknown", index_bundle::FORMAT_VERSION),
+            segment("old-format", OLDER),
         ];
 
         segments[0].column_stats.indexed_at_micros = Some(10);
@@ -422,7 +422,7 @@ mod tests {
                 Stale::Settings { segment: 2 },
                 Stale::Format {
                     segment: 3,
-                    archive: 0
+                    bundle: 0
                 },
             ]
         );

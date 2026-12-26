@@ -9,7 +9,7 @@ use domain::{
     metrics::{MemoryMetricDirectory, MetricDirectory, MetricObservation},
     storage::{
         DataSegment, DatasetState, IndexPolicy, PartitionPolicy, PhysicalDataset,
-        PhysicalDatasetId, QueryFile, StoragePolicy, primary_dataset_type, type_id,
+        PhysicalDatasetId, QueryFile, StoragePolicy, primary_dataset_type,
     },
     stream::{FieldDef, FieldType, Schema, StreamDefinition, StreamIndexType},
 };
@@ -17,7 +17,7 @@ use kernel::{ids::Id, time::TimestampMicros};
 use object_store::memory::InMemory;
 
 use super::*;
-use crate::infra::storage::parquet::writer::ParquetWriter;
+use crate::infra::storage::{index_bundle, parquet::writer::ParquetWriter};
 
 const SECOND: i64 = 1_000_000;
 
@@ -259,16 +259,14 @@ fn catalog_row(
 }
 
 fn sample_file(segment: &DataSegment, indexed: bool, window: (i64, i64)) -> SampleFile {
-    let index = segment
-        .auxiliaries
-        .iter()
-        .find(|artifact| artifact.artifact_type.as_str() == type_id::builtin::ARTIFACT_SERIES_INDEX)
+    let index = index_bundle::ready_bundle(segment)
+        .and_then(|bundle| index_bundle::section(bundle, index_bundle::sections::SERIES_INDEX))
         .expect("a metric segment has a series index");
 
     SampleFile {
         object_key: segment.primary.object.key.as_str().to_owned(),
         size_bytes: segment.primary.object.size_bytes,
-        series_key: indexed.then(|| index.object.key.as_str().to_owned()),
+        series_key: indexed.then_some(index),
         first_us: segment.time_range.start.0,
         cut: segment.time_range.start.0 <= window.0 || segment.time_range.end.0 > window.1,
     }

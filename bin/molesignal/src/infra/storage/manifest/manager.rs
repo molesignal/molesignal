@@ -30,7 +30,7 @@ use kernel::{
 use seal::SealPlan;
 use settings::{CatalogSettings, GarbageCollectionSettings};
 
-use crate::infra::storage::layout::StorageLayout;
+use crate::infra::storage::{filters::FilterRef, layout::StorageLayout};
 
 struct PartitionWork {
     pointer: Option<PartitionManifestPointer>,
@@ -379,7 +379,7 @@ impl PartitionManifestManager {
         let previous = match previous {
             Some(previous) => self
                 .reader
-                .blooms(&bloom_key(&previous.object.key))
+                .blooms(&FilterRef::whole(bloom_key(&previous.object.key)))
                 .await
                 .ok()
                 .flatten(),

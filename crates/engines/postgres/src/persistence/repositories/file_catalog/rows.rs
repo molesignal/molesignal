@@ -7,10 +7,10 @@
 //! 主数据 Artifact 缺失视为不变量破坏直接报内部错误。
 
 use domain::storage::{
-    Artifact, ArtifactId, ArtifactRole, ArtifactState, ColumnStats, DataSegment, DatasetState,
-    FlushId, IndexPolicy, ObjectChecksum, ObjectKey, Partition, PartitionPolicy, PhysicalDataset,
-    PhysicalDatasetId, SchemaFingerprint, SegmentId, SegmentState, SequenceRange, StoragePolicy,
-    StoredObject, WalSequence,
+    Artifact, ArtifactId, ArtifactRole, ArtifactSection, ArtifactState, ColumnStats, DataSegment,
+    DatasetState, FlushId, IndexPolicy, ObjectChecksum, ObjectKey, Partition, PartitionPolicy,
+    PhysicalDataset, PhysicalDatasetId, SchemaFingerprint, SegmentId, SegmentState, SequenceRange,
+    StoragePolicy, StoredObject, WalSequence,
 };
 use kernel::{
     Error, Result,
@@ -32,7 +32,7 @@ pub(super) const SEGMENT_COLS: &str = "org_id, id, dataset_id, partition_start, 
 
 pub(super) const ARTIFACT_COLS: &str = "org_id, id, segment_id, role, artifact_type, \
      format_version, object_key, size_bytes, checksum, etag, source_artifact_id, \
-     source_checksum, schema_fingerprint, state, failure_reason, created_at, \
+     source_checksum, schema_fingerprint, state, failure_reason, sections, created_at, \
      updated_at";
 
 pub(super) fn to_i64(value: u64, what: &str) -> Result<i64> {
@@ -123,6 +123,10 @@ pub(super) fn artifact_from_row(row: &PgRow) -> Result<(SegmentId, Artifact)> {
             .map(SchemaFingerprint),
         state: row_state::<ArtifactState>(&state)?,
         failure_reason: row.try_get("failure_reason").map_err(sqlx_err)?,
+        sections: row
+            .try_get::<Json<Vec<ArtifactSection>>, _>("sections")
+            .map_err(sqlx_err)?
+            .0,
     };
 
     Ok((segment_id, artifact))

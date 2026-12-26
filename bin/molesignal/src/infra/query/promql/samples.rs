@@ -21,7 +21,7 @@ use crate::infra::{
         scan_limit::ensure_within_scan_limit,
         stats::{self, Path as StatsPath, Stage},
     },
-    storage::series_index::SeriesIndexCache,
+    storage::{index_bundle::SectionRef, series_index::SeriesIndexCache},
 };
 
 mod indexed;
@@ -266,8 +266,8 @@ struct Selector {
 struct SampleFile {
     object_key: String,
     size_bytes: u64,
-    /// The object of its series index, if it has one.
-    series_key: Option<String>,
+    /// Where its series index lies, if it has one.
+    series_key: Option<SectionRef>,
     /// The time of its first sample: no file read after it starts before it.
     first_us: i64,
     /// Whether the selector's window cuts it and the scan keeps the samples it reads, so that only

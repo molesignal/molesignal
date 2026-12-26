@@ -24,7 +24,8 @@ use crate::infra::{
     intake::{BufferPool, buffer_pool::align_to_schema, physical_schema},
     storage::{
         arrow_schema,
-        filters::Filters,
+        filters::{FilterRef, Filters},
+        index_bundle::SectionRef,
         manifest::{PartitionManifestReader, bloom_key, minute_counts_key},
         minute_counts::MinuteCountsKeys,
         object_reader::ObjectReader,
@@ -49,16 +50,16 @@ pub struct QueryDatasetSnapshot {
     pub files: Vec<QueryFile>,
     /// Bytes occupied by ready index artifacts in this snapshot.
     pub index_bytes: u64,
-    /// Explicit Primary Artifact object key → Tantivy Artifact object key mapping.
+    /// Primary object key → key of the index bundle holding the segment's Tantivy index.
     pub tantivy_indexes: HashMap<String, String>,
     /// Segment id of a sealed partition → object key of that partition's Bloom filters.
     pub bloom_keys: HashMap<String, String>,
-    /// Segment id → object key of the segment's own filter artifact.
-    pub filter_keys: HashMap<String, String>,
+    /// Segment id → where the segment's own filters lie, in its index bundle.
+    pub filter_keys: HashMap<String, FilterRef>,
     /// Segment id → where the segment's minute counts are kept.
     pub minute_count_keys: HashMap<String, MinuteCountsKeys>,
-    /// Segment id → object key of the segment's own series index.
-    pub series_keys: HashMap<String, String>,
+    /// Segment id → where the segment's series lie, in its index bundle.
+    pub series_keys: HashMap<String, SectionRef>,
     pub buffered_batches: Vec<RecordBatch>,
 }
 
@@ -122,10 +123,10 @@ pub struct CatalogQuerySource {
 const REMEMBERED_STREAMS: u64 = 10_000;
 
 impl CatalogQuerySource {
-    /// The filters stored at `key`, beside a sealed partition's manifest or as a segment's filter
-    /// artifact, if any.
-    pub async fn partition_blooms(&self, key: &str) -> Result<Option<Arc<Filters>>> {
-        self.manifests.blooms(key).await
+    /// The filters at `filters`, beside a sealed partition's manifest or in a segment's index
+    /// bundle, if any.
+    pub async fn partition_blooms(&self, filters: &FilterRef) -> Result<Option<Arc<Filters>>> {
+        self.manifests.blooms(filters).await
     }
 
     /// The bytes of `ranges` of the object at `key`, read from the store itself: the slices of

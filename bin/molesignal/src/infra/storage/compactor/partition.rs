@@ -403,6 +403,7 @@ mod tests {
                 schema_fingerprint: Some(SchemaFingerprint(1)),
                 state: ArtifactState::Ready,
                 failure_reason: None,
+                sections: Vec::new(),
             },
             auxiliaries: Vec::new(),
             state: SegmentState::Active,

@@ -80,7 +80,9 @@ impl<W: Write> PuffinBytesWriter<W> {
     }
 
     /// 写入 footer：内圈 MAGIC + JSON payload + payload_size + flags + 外圈 MAGIC。
-    pub fn finish(mut self) -> Result<()> {
+    ///
+    /// Returns the directory written into the footer, which says where each blob lies.
+    pub fn finish(mut self) -> Result<PuffinMeta> {
         if self.finished {
             return Err(anyhow!("PuffinBytesWriter already finished"));
         }
@@ -94,6 +96,7 @@ impl<W: Write> PuffinBytesWriter<W> {
 
         let payload =
             serde_json::to_vec(&meta).map_err(|e| anyhow!("PuffinMeta serialize: {e}"))?;
+
         // inner MAGIC (mark start of footer payload)
         self.buf.write_all(&MAGIC)?;
         // payload
@@ -108,7 +111,7 @@ impl<W: Write> PuffinBytesWriter<W> {
         self.buf.write_all(&MAGIC)?;
         let _ = FLAGS_SIZE;
         self.finished = true;
-        Ok(())
+        Ok(meta)
     }
 }
 

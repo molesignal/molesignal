@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! Series indexes read back for queries. An object never changes once written, so a decoded index
-//! is kept, absence included; queries that miss the same one at once share one read.
+//! Series indexes read back for queries. A bundle never changes once written, so a decoded index
+//! is kept, absence included, under the key of the bundle it is a section of; queries that miss
+//! the same one at once share one read.
 
 use std::sync::Arc;
 
 use kernel::{Error, Result};
 use moka::future::Cache;
-use object_store::{ObjectStore, ObjectStoreExt, path::Path};
+use object_store::ObjectStore;
 
 use super::SeriesIndex;
+use crate::infra::storage::index_bundle::SectionRef;
 
 /// Bytes of decoded indexes kept.
 const CACHE_BYTES: u64 = 256 * 1024 * 1024;
@@ -35,38 +37,35 @@ impl Default for SeriesIndexCache {
 }
 
 impl SeriesIndexCache {
-    /// The index stored at `key`; `None` when it cannot be read, and the file is then read by its
+    /// The index at `series`; `None` when it cannot be read, and the file is then read by its
     /// label columns. A failed read is logged and not kept.
-    pub async fn get(&self, store: &dyn ObjectStore, key: &str) -> Option<Arc<SeriesIndex>> {
+    pub async fn get(
+        &self,
+        store: &dyn ObjectStore,
+        series: &SectionRef,
+    ) -> Option<Arc<SeriesIndex>> {
         // The usual case, without the locking a miss takes.
-        if let Some(kept) = self.segments.get(key).await {
+        if let Some(kept) = self.segments.get(&series.key).await {
             return kept;
         }
 
         match self
             .segments
-            .try_get_with(key.to_owned(), read(store, key))
+            .try_get_with(series.key.clone(), read(store, series))
             .await
         {
             Ok(index) => index,
             Err(error) => {
-                tracing::warn!(object_key = key, %error, "series index unreadable");
+                tracing::warn!(object_key = series.key, %error, "series index unreadable");
                 None
             }
         }
     }
 }
 
-async fn read(store: &dyn ObjectStore, key: &str) -> Result<Option<Arc<SeriesIndex>>> {
-    match store.get(&Path::from(key)).await {
-        Ok(result) => {
-            let bytes = result
-                .bytes()
-                .await
-                .map_err(|error| Error::internal(format!("collect series index: {error}")))?;
-
-            Ok(Some(Arc::new(SeriesIndex::decode(&bytes)?)))
-        }
+async fn read(store: &dyn ObjectStore, series: &SectionRef) -> Result<Option<Arc<SeriesIndex>>> {
+    match series.read(store).await {
+        Ok(bytes) => Ok(Some(Arc::new(SeriesIndex::decode(&bytes)?))),
         Err(object_store::Error::NotFound { .. }) => Ok(None),
         Err(error) => Err(Error::internal(format!("read series index: {error}"))),
     }
@@ -74,7 +73,7 @@ async fn read(store: &dyn ObjectStore, key: &str) -> Result<Option<Arc<SeriesInd
 
 #[cfg(test)]
 mod tests {
-    use object_store::{PutPayload, memory::InMemory};
+    use object_store::{ObjectStoreExt, PutPayload, memory::InMemory, path::Path};
 
     use super::{
         super::{SeriesColumn, SeriesSemantics, Stored},
@@ -96,22 +95,26 @@ mod tests {
         });
 
         let store = InMemory::new();
+        let bytes = index.encode().unwrap();
+        let series = SectionRef::whole("series", bytes.len() as u64);
 
         store
-            .put(
-                &Path::from("series"),
-                PutPayload::from(index.encode().unwrap()),
-            )
+            .put(&Path::from("series"), PutPayload::from(bytes))
             .await
             .unwrap();
 
         let cache = SeriesIndexCache::default();
 
-        assert_eq!(cache.get(&store, "series").await.as_deref(), Some(&index));
+        assert_eq!(cache.get(&store, &series).await.as_deref(), Some(&index));
 
         store.delete(&Path::from("series")).await.unwrap();
 
-        assert!(cache.get(&store, "series").await.is_some());
-        assert!(cache.get(&store, "missing").await.is_none());
+        assert!(cache.get(&store, &series).await.is_some());
+        assert!(
+            cache
+                .get(&store, &SectionRef::whole("missing", 1))
+                .await
+                .is_none()
+        );
     }
 }

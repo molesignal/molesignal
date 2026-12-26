@@ -20,8 +20,8 @@
 //! which is read whole and kept in memory.
 //!
 //! The block filters follow the whole-segment ones in the same object, in a section of their own:
-//! a reader that does not know the section stops before it. Only a segment's own filter artifact
-//! has them; the filters of a sealed partition copy the whole-segment ones only.
+//! a reader that does not know the section stops before it. Only a segment's own filters have
+//! them; the filters of a sealed partition copy the whole-segment ones only.
 
 use std::ops::Range;
 
@@ -79,7 +79,7 @@ struct Slices {
 enum SliceData {
     /// Built here: for every 64 blocks, one word for each slice.
     Built(Vec<u64>),
-    /// At this byte offset of the filter object, slice after slice.
+    /// At this byte offset of the object the filters are stored in, slice after slice.
     Stored(u64),
 }
 

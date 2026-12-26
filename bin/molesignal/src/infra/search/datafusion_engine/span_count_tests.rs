@@ -17,7 +17,7 @@ use domain::{
     storage::{
         DatasetState, FlushProvenance, PhysicalDataset, PhysicalDatasetId, QueryFile,
         QueryFileSource, SequenceRange, WalSequence, WriterEpoch, WriterNodeId, builtin_registry,
-        primary_dataset_type, type_id,
+        primary_dataset_type,
     },
     stream::{
         FieldDef, FieldType, Schema, StreamDefinition, StreamIndexType, StreamRepository,
@@ -33,7 +33,10 @@ use object_store::{ObjectStore, local::LocalFileSystem};
 use serde_json::{Value, json};
 
 use super::DataFusionEngine;
-use crate::infra::storage::parquet::writer::{FileLayout, ParquetWriter};
+use crate::infra::storage::{
+    index_bundle,
+    parquet::writer::{FileLayout, ParquetWriter},
+};
 
 const MINUTE: i64 = 60_000_000;
 const SECOND: i64 = 1_000_000;
@@ -202,17 +205,9 @@ async fn world() -> World {
         .expect("write the fixture")
         .remove(0);
 
-    let counts = segment
-        .auxiliaries
-        .iter()
-        .find(|artifact| {
-            artifact.artifact_type.as_str() == type_id::builtin::ARTIFACT_MINUTE_COUNTS
-        })
-        .expect("a file of spans gets minute counts")
-        .object
-        .key
-        .0
-        .clone();
+    let counts = index_bundle::ready_bundle(&segment)
+        .and_then(|bundle| index_bundle::section(bundle, index_bundle::sections::MINUTE_COUNTS))
+        .expect("a file of spans gets minute counts");
 
     let file = QueryFile {
         id: segment.id.0,

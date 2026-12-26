@@ -74,9 +74,11 @@ pub const ROW_FIELD: &str = "_row";
 /// 值长到没能建索引的整值字段：文档在这个字段上记下这些字段的名字。
 const OVERLONG_FIELD: &str = "_overlong";
 
-/// 新写的归档的格式，也记在 Catalog 里这个索引 Artifact 的 `format_version` 上：格式更旧的索引
-/// 由后台重建。格式 4 起分词字段按 [`TEXT_TOKENIZER`] 分词（中日韩文字切成二元组），只记文档、
-/// 不记词频与位置。
+/// Format of the Tantivy indexes written now, recorded in the index itself. A change of it is a
+/// new format of the index bundle (see [`crate::infra::storage::index_bundle::FORMAT_VERSION`]),
+/// whose older bundles are rebuilt in the background. From format 4 tokenized fields are split by
+/// [`TEXT_TOKENIZER`] (CJK text into bigrams), recording documents without frequencies or
+/// positions.
 pub const FORMAT_VERSION: u32 = 4;
 const FORMAT_PROPERTY: &str = "ms_format_version";
 
@@ -271,21 +273,12 @@ impl TantivyArchiveBuilder {
 
     /// commit + 把 tantivy 段文件序列化进 Puffin v1 单文件。
     pub fn commit_and_archive(self) -> Result<Vec<u8>> {
-        self.commit()?.to_puffin_bytes()
+        self.commit_dir()?.to_puffin_bytes()
     }
 
-    /// 同 [`Self::commit_and_archive`]，但把归档写进本地文件 `path`，返回字节数：
-    /// 归档不经过内存，再大的索引也能按分片上传。
-    pub fn commit_and_archive_to(self, path: &std::path::Path) -> Result<u64> {
-        let dir = self.commit()?;
-
-        let file =
-            std::fs::File::create(path).map_err(|e| anyhow!("create {}: {e}", path.display()))?;
-
-        dir.write_puffin(std::io::BufWriter::new(file))
-    }
-
-    fn commit(mut self) -> Result<PuffinDirWriter> {
+    /// Commits the index and returns its directory, whose files a segment's index bundle holds
+    /// (see [`crate::infra::storage::index_bundle`]).
+    pub fn commit_dir(mut self) -> Result<PuffinDirWriter> {
         self.writer
             .commit()
             .map_err(|e| anyhow!("tantivy commit: {e}"))?;

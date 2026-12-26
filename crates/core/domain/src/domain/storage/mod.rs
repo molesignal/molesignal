@@ -22,7 +22,7 @@ pub mod type_id;
 mod wal;
 mod wal_writers;
 
-pub use artifact::{Artifact, ArtifactRole, ArtifactState, StoredObject};
+pub use artifact::{Artifact, ArtifactRole, ArtifactSection, ArtifactState, StoredObject};
 pub use catalog::{
     ArtifactUpdate, CatalogCleanup, CatalogInvariant, CatalogInvariantIssue, CatalogSnapshot,
     CommitFlush, DatasetSelection, DatasetSnapshot, DatasetTransformResult, FileCatalog,

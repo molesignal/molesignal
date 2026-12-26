@@ -40,7 +40,7 @@ use crate::infra::{
         tantivy_pruner::{IndexedAtom, PageSearch, whole_value_mask},
     },
     search::tantivy_index::Matches,
-    storage::filters::Filters,
+    storage::filters::{FilterRef, Filters},
 };
 
 /// 同时读取的过滤器 Artifact 数。
@@ -235,13 +235,13 @@ fn union(left: Vec<u64>, right: Vec<u64>) -> Vec<u64> {
     all
 }
 
-/// 每个文件里块过滤器证明不成立的 `LIKE` 原子，按 object key。块过滤器在文件自己的过滤器
-/// Artifact 里（`filter_keys` 按段 id）；没有或读不出的文件不在结果里。
+/// 每个文件里块过滤器证明不成立的 `LIKE` 原子，按 object key。块过滤器在段索引包的过滤器节里
+/// （`filter_keys` 按段 id）；没有或读不出的文件不在结果里。
 async fn block_units(
     engine: &DataFusionEngine,
     files: &[QueryFile],
     terms: &FilterTerms,
-    filter_keys: &HashMap<String, String>,
+    filter_keys: &HashMap<String, FilterRef>,
 ) -> HashMap<String, Units> {
     let Some(source) = &engine.catalog_source else {
         return HashMap::new();
@@ -265,12 +265,12 @@ async fn block_units(
             let filters = match source.partition_blooms(&key).await {
                 Ok(filters) => filters?,
                 Err(error) => {
-                    tracing::warn!(object_key = key, %error, "block filters unreadable");
+                    tracing::warn!(object_key = key.key, %error, "block filters unreadable");
                     return None;
                 }
             };
 
-            let units = refuted_blocks(source, &key, &filters, &segment, terms).await?;
+            let units = refuted_blocks(source, &key.key, &filters, &segment, terms).await?;
 
             Some((object_key, units))
         })

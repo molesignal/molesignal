@@ -177,10 +177,10 @@ async fn write(
         .auxiliaries
         .iter()
         .find(|artifact| {
-            artifact.artifact_type.as_str() == type_id::builtin::ARTIFACT_TANTIVY
+            artifact.artifact_type.as_str() == type_id::builtin::ARTIFACT_INDEX
                 && artifact.state == ArtifactState::Ready
         })
-        .expect("a range field gets an index archive")
+        .expect("a range field gets an index bundle")
         .object
         .key
         .0

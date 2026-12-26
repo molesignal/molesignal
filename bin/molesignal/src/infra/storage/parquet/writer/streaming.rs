@@ -6,14 +6,14 @@
 //! A compaction merges files whose total size can reach many gigabytes. Holding the merged rows,
 //! the encoded Parquet file or the Tantivy archive in memory would make a merge need memory in
 //! proportion to its output. Here the Parquet file is encoded one row group at a time and
-//! uploaded in parts while the batches arrive; the Tantivy archive is built on local disk and
-//! uploaded from there.
+//! uploaded in parts while the batches arrive; the index bundle, the Tantivy index in it
+//! included, is built on local disk and uploaded from there.
 
 use arrow::{array::RecordBatch, compute::concat_batches, datatypes::SchemaRef};
 use domain::{
     storage::{
-        Artifact, ArtifactId, ArtifactRole, ArtifactState, ArtifactTypeId, DataSegment,
-        IndexTypeId, Partition, PhysicalDataset, SegmentId, SegmentState, StoredObject, type_id,
+        Artifact, ArtifactId, ArtifactRole, ArtifactState, ArtifactTypeId, DataSegment, Partition,
+        PhysicalDataset, SegmentId, SegmentState, type_id,
     },
     stream::{Clustering, StreamDefinition, TextCompression},
 };
@@ -25,24 +25,14 @@ use kernel::{
 use parquet::{arrow::AsyncArrowWriter, errors::ParquetError};
 
 use super::{
-    ParquetWriter, add_batch_docs,
-    catalog::{pending_object, schema_fingerprint, truncate_failure},
-    column_stats::ColumnStatsBuilder,
-    index_objects::SegmentObjects,
-    metadata::timestamp_range,
-    ngram_columns,
-    upload::ArtifactUpload,
-    upload_tantivy_archive, writer_properties,
+    ParquetWriter, catalog::schema_fingerprint, column_stats::ColumnStatsBuilder,
+    metadata::timestamp_range, ngram_columns, upload::ArtifactUpload, writer_properties,
 };
-use crate::infra::{
-    search::tantivy_index::{self, TantivyArchiveBuilder},
-    storage::{
-        filters::{BLOCK_ROWS, SegmentFilters},
-        layout::StorageLayout,
-        minute_counts::MinuteCountsBuilder,
-        parquet::stored_text::{stored_batch, stored_schema},
-        series_index::SeriesIndexBuilder,
-    },
+use crate::infra::storage::{
+    filters::BLOCK_ROWS,
+    index_bundle::{self, BundleBuilder, BundleTarget},
+    layout::StorageLayout,
+    parquet::stored_text::{stored_batch, stored_schema},
 };
 
 /// A row group ends once its encoded columns reach this size, which bounds what the Parquet
@@ -80,12 +70,6 @@ impl ParquetWriter {
             &parquet_type,
         );
 
-        let wants_tantivy = dataset
-            .index_policy
-            .indexers
-            .iter()
-            .any(|index| index == &IndexTypeId::builtin(type_id::builtin::INDEX_TANTIVY));
-
         // A stream with block filters is written a whole block at a time, and its row groups end
         // here after a block: the writer would end one wherever its bytes ran out, and the pages
         // of the next would then start inside blocks.
@@ -104,16 +88,8 @@ impl ParquetWriter {
             AsyncArrowWriter::try_new(upload, stored_schema(&schema), Some(properties))
                 .map_err(|error| Error::internal(format!("AsyncArrowWriter::try_new: {error}")))?;
 
-        let mut index = if wants_tantivy {
-            IndexBuild::start(stream)
-        } else {
-            IndexBuild::Skipped
-        };
-
         let mut stats = SegmentStats::new(stream);
-        let mut filters = SegmentFilters::new(stream);
-        let mut minute_counts = MinuteCountsBuilder::new(stream, &dataset.dataset_type, clustering);
-        let mut series = SeriesIndexBuilder::new(&dataset.dataset_type);
+        let mut bundle = BundleBuilder::new(stream, dataset, clustering);
 
         let written = async {
             let mut batches = std::pin::pin!(batches);
@@ -126,19 +102,7 @@ impl ParquetWriter {
                 }
 
                 stats.add(stream, &batch, &partition)?;
-                index.add(stream, &batch);
-
-                if let Some(filters) = filters.as_mut() {
-                    filters.add(&batch);
-                }
-
-                if let Some(minute_counts) = minute_counts.as_mut() {
-                    minute_counts.add(&batch);
-                }
-
-                if let Some(series) = series.as_mut() {
-                    series.add(&batch);
-                }
+                bundle.add(stream, &batch);
 
                 let Some(blocks) = whole_blocks.as_mut() else {
                     parquet
@@ -206,34 +170,26 @@ impl ParquetWriter {
             schema_fingerprint: Some(fingerprint),
             state: ArtifactState::Ready,
             failure_reason: None,
+            sections: Vec::new(),
         };
 
-        let mut auxiliaries = index
-            .publish(self, stream, dataset, &partition, &segment_id, &primary)
-            .await
-            .into_iter()
-            .collect::<Vec<_>>();
-
-        let objects = SegmentObjects {
-            store: self.object_store.as_ref(),
-            stream,
-            dataset,
+        let target = BundleTarget {
+            organization_id: &dataset.organization_id,
+            stream_type: stream.stream_type,
+            dataset_id: &dataset.id,
             partition: &partition,
             segment_id: &segment_id,
             primary: &primary,
         };
 
-        if let Some(filters) = filters {
-            auxiliaries.extend(objects.publish_filters(filters).await);
-        }
-
-        if let Some(counts) = minute_counts.and_then(MinuteCountsBuilder::finish) {
-            auxiliaries.extend(objects.publish_minute_counts(counts).await);
-        }
-
-        if let Some(series) = series.and_then(SeriesIndexBuilder::finish) {
-            auxiliaries.extend(objects.publish_series_index(series).await);
-        }
+        let auxiliaries = match bundle.write_file(segment_id.to_string()).await {
+            Ok(built) => target
+                .publish_file(self.object_store.clone(), built.written, built.file.path())
+                .await
+                .into_iter()
+                .collect(),
+            Err(error) => vec![target.failed(index_bundle::failure_reason(&error.to_string()))],
+        };
 
         let mut column_stats = stats.columns.finish();
         column_stats.clustering = clustering.cloned().unwrap_or_default();
@@ -297,93 +253,6 @@ impl SegmentStats {
         self.end = self.end.max(end);
         self.columns.add(stream, batch);
         Ok(())
-    }
-}
-
-/// The Tantivy archive of the Segment while its rows arrive. Indexing failures do not fail the
-/// Segment: its index Artifact is recorded as failed, as the batch writer records it.
-enum IndexBuild {
-    Skipped,
-    /// The stream has no indexed text column yet; the first batch decides.
-    Waiting(TantivyArchiveBuilder),
-    Building(TantivyArchiveBuilder),
-    Failed(String),
-}
-
-impl IndexBuild {
-    fn start(stream: &StreamDefinition) -> Self {
-        match TantivyArchiveBuilder::try_new(stream) {
-            Ok(Some(builder)) => Self::Waiting(builder),
-            Ok(None) => Self::Skipped,
-            Err(error) => Self::Failed(truncate_failure(&format!("tantivy builder: {error}"))),
-        }
-    }
-
-    fn add(&mut self, stream: &StreamDefinition, batch: &RecordBatch) {
-        let state = std::mem::replace(self, Self::Skipped);
-
-        *self = match state {
-            Self::Waiting(mut builder) | Self::Building(mut builder) => {
-                match add_batch_docs(&mut builder, stream, batch) {
-                    Ok(true) => Self::Building(builder),
-                    Ok(false) => Self::Skipped,
-                    Err(error) => Self::Failed(truncate_failure(&error.to_string())),
-                }
-            }
-            other => other,
-        };
-    }
-
-    /// Uploads the archive and returns its Artifact, if the Segment has an index.
-    async fn publish(
-        self,
-        writer: &ParquetWriter,
-        stream: &StreamDefinition,
-        dataset: &PhysicalDataset,
-        partition: &Partition,
-        segment_id: &SegmentId,
-        primary: &Artifact,
-    ) -> Option<Artifact> {
-        let artifact_id = ArtifactId::generate();
-        let artifact_type = ArtifactTypeId::builtin(type_id::builtin::ARTIFACT_TANTIVY);
-
-        let key = StorageLayout::artifact_key(
-            &dataset.organization_id,
-            stream.stream_type,
-            &dataset.id,
-            partition,
-            segment_id,
-            &artifact_id,
-            &artifact_type,
-        );
-
-        let outcome: std::result::Result<StoredObject, String> = match self {
-            Self::Skipped | Self::Waiting(_) => return None,
-            Self::Failed(reason) => Err(reason),
-            Self::Building(builder) => {
-                upload_tantivy_archive(writer.object_store.clone(), builder, key.clone())
-                    .await
-                    .map_err(|error| truncate_failure(&error.to_string()))
-            }
-        };
-
-        let (object, state, failure_reason) = match outcome {
-            Ok(object) => (object, ArtifactState::Ready, None),
-            Err(reason) => (pending_object(key), ArtifactState::Failed, Some(reason)),
-        };
-
-        Some(Artifact {
-            id: artifact_id,
-            role: ArtifactRole::Index,
-            artifact_type,
-            format_version: tantivy_index::FORMAT_VERSION,
-            object,
-            source_artifact_id: Some(primary.id.clone()),
-            source_checksum: Some(primary.object.checksum.clone()),
-            schema_fingerprint: primary.schema_fingerprint,
-            state,
-            failure_reason,
-        })
     }
 }
 
