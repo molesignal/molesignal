@@ -71,7 +71,10 @@ use promql_parser::{
 use regex::{Captures, Regex};
 
 use crate::infra::{
-    query::{catalog_source::CatalogQuerySource, scan::footers::Footers},
+    query::{
+        catalog_source::CatalogQuerySource,
+        scan::{footers::Footers, morsels},
+    },
     storage::{
         org_scoped_store::scoped_to_org,
         parquet::reader::{ParquetReader, ReadOptions},
@@ -210,8 +213,9 @@ pub struct PromQLEngine {
     footers: Option<Footers>,
     /// Decoded series indexes of the sample files read lately.
     series_indexes: SeriesIndexCache,
-    /// `[querier].concurrency`: the threads a query reads with, 0 for every CPU.
-    parallelism: usize,
+    /// The threads a query reads with (`[querier].concurrency`, 0 for every CPU), counted once:
+    /// counting the CPUs reads the process's cgroup files.
+    width: usize,
 }
 
 impl PromQLEngine {
@@ -227,14 +231,14 @@ impl PromQLEngine {
             budget: None,
             footers: None,
             series_indexes: SeriesIndexCache::default(),
-            parallelism: 0,
+            width: morsels::width(0),
         }
     }
 
     /// Reads a query's sample files with `parallelism` threads, as the SQL engine reads its scans
     /// (`[querier].concurrency`, 0 for every CPU).
     pub fn with_parallelism(mut self, parallelism: usize) -> Self {
-        self.parallelism = parallelism;
+        self.width = morsels::width(parallelism);
         self
     }
 

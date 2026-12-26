@@ -143,7 +143,7 @@ impl PromQLEngine {
                 projection: source.sample_columns.clone().map(Arc::<[String]>::from),
                 equals: Arc::from(page_equals(&filter, &vs.matchers)),
                 series: self.series_indexes.clone(),
-                width: morsels::width(self.parallelism),
+                width: self.width,
             };
 
             // The batches not yet written to a file come after the files and may hold any time.
