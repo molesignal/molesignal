@@ -43,11 +43,20 @@ fn assert_morsels_of(selection: &RowSelection, morsels: &[RowSelection]) {
 
 #[test]
 fn a_thread_gets_four_morsels_of_bounded_rows() {
-    assert_eq!(morsel_rows(32 * MIN_MORSEL_ROWS, 8), MIN_MORSEL_ROWS);
-    assert_eq!(morsel_rows(64 * MIN_MORSEL_ROWS, 8), 2 * MIN_MORSEL_ROWS);
-    assert_eq!(morsel_rows(1_000, 8), MIN_MORSEL_ROWS);
-    assert_eq!(morsel_rows(usize::MAX / 2, 8), MAX_MORSEL_ROWS);
-    assert_eq!(morsel_rows(64 * MIN_MORSEL_ROWS, 0), 16 * MIN_MORSEL_ROWS);
+    let most = MAX_MORSEL_ROWS;
+
+    assert_eq!(morsel_rows(32 * MIN_MORSEL_ROWS, 8, most), MIN_MORSEL_ROWS);
+    assert_eq!(
+        morsel_rows(64 * MIN_MORSEL_ROWS, 8, most),
+        2 * MIN_MORSEL_ROWS
+    );
+    assert_eq!(morsel_rows(1_000, 8, most), MIN_MORSEL_ROWS);
+    assert_eq!(morsel_rows(usize::MAX / 2, 8, most), MAX_MORSEL_ROWS);
+    assert_eq!(
+        morsel_rows(usize::MAX / 2, 8, 2 * most),
+        2 * MAX_MORSEL_ROWS
+    );
+    assert_eq!(morsel_rows(usize::MAX / 2, 8, 0), MIN_MORSEL_ROWS);
 }
 
 #[test]

@@ -5,7 +5,8 @@
 //! joined in file order. A scan that keeps its samples reads every file so. One that folds them
 //! joins runs of files that follow each other in time ([`morsels::time_runs`]): a compacted hour
 //! is a run of one file, and the files of an hour not yet compacted, whose times overlap, are one
-//! run read by one task. Pieces are cut as every scan cuts its rows ([`morsels::morsel_rows`]).
+//! run read by one task. Pieces are cut as every scan cuts its rows ([`morsels::morsel_rows`]),
+//! up to [`PIECE_ROWS`](indexed::PIECE_ROWS) rows.
 
 use std::ops::Range;
 
@@ -114,7 +115,7 @@ impl FileRead {
             })
             .sum();
 
-        let most_rows = morsels::morsel_rows(rows, self.width);
+        let most_rows = morsels::morsel_rows(rows, self.width, indexed::PIECE_ROWS);
 
         whole
             .into_iter()

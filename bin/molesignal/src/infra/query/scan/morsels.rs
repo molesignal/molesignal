@@ -7,8 +7,9 @@
 //!
 //! - files go in runs by time ([`time_runs`]): each run comes before the next, and the files of a
 //!   run overlap, so whoever needs rows in time order reads a run on its own;
-//! - a scan of `rows` over `width` threads reads morsels of [`morsel_rows`] rows, cut only where
-//!   the reader allows it (a page, a block, a series), so that two morsels decode no page twice;
+//! - a scan of `rows` over `width` threads reads morsels of [`morsel_rows`] rows, at most what a
+//!   morsel of its reader is worth, cut only where the reader allows it (a page, a block, a
+//!   series), so that two morsels decode no page twice;
 //! - a scan with a fixed number of partitions shares them out by rows ([`allocate`]) and cuts
 //!   each file into its share ([`cut_selection`]).
 
@@ -22,8 +23,8 @@ use crate::infra::storage::filters::BLOCK_ROWS;
 /// The fewest rows worth a morsel of their own: fewer cost about as much to open as to read.
 pub const MIN_MORSEL_ROWS: usize = 16 * BLOCK_ROWS;
 
-/// The most rows of a morsel: large enough that opening its columns costs little next to reading
-/// them, small enough that no thread is left with much more to do than the others.
+/// The most rows of a morsel of a column scan: large enough that opening its columns costs little
+/// next to reading them, small enough that no thread is left with much more to do than the others.
 pub const MAX_MORSEL_ROWS: usize = 256 * BLOCK_ROWS;
 
 /// Morsels for each thread: a thread that finishes early takes another one.
@@ -38,9 +39,10 @@ pub fn width(parallelism: usize) -> usize {
     }
 }
 
-/// The rows of a morsel when `rows` are read by `width` threads.
-pub fn morsel_rows(rows: usize, width: usize) -> usize {
-    (rows / (width.max(1) * MORSELS_PER_THREAD)).clamp(MIN_MORSEL_ROWS, MAX_MORSEL_ROWS)
+/// The rows of a morsel when `rows` are read by `width` threads, and a morsel of the reader is
+/// worth at most `most` rows ([`MAX_MORSEL_ROWS`] for a column scan).
+pub fn morsel_rows(rows: usize, width: usize, most: usize) -> usize {
+    (rows / (width.max(1) * MORSELS_PER_THREAD)).clamp(MIN_MORSEL_ROWS, most.max(MIN_MORSEL_ROWS))
 }
 
 /// Files, in order of their first times, in runs by the times they span: each row of a run comes

@@ -110,7 +110,7 @@ pub(crate) async fn count(
         .flat_map(|(_, runs)| runs)
         .map(|run| run.rows.len())
         .sum();
-    let unit_rows = morsels::morsel_rows(rows, width);
+    let unit_rows = morsels::morsel_rows(rows, width, morsels::MAX_MORSEL_ROWS);
 
     // A unit holds a flag for each of its rows: only those being counted exist.
     let units = left.into_iter().flat_map(move |(file, runs)| {
