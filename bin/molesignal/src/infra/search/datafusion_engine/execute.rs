@@ -19,14 +19,12 @@ use query_language::{WhereTree, extract_referenced_tables, parse_sample_hint};
 
 use super::{
     DataFusionEngine,
-    blooms::{self, FilterTerms},
     counts::Counted,
     dataset,
     functions::{register_query_udfs, validate_match_text_fields},
     paging::{self, Page},
     resolve_stream_type,
     selection::{rows_to_read, selections},
-    shards,
     tables::{TableInput, collect_planned, page_rows, plan_error, stream_planned},
     waves::time_order,
 };
@@ -37,11 +35,10 @@ use crate::infra::{
         catalog_source::StreamSnapshotSelection,
         current_views,
         planner::ensure_stream_in_org,
-        refutations::Refutations,
+        scan::prune::{FilterSources, Pruning},
         scan_limit::ensure_within_scan_limit,
-        skip_pruner,
         stats::{self, Path, Stage},
-        tantivy_pruner::{self, indexed_atoms, rewrite_match_calls},
+        tantivy_pruner::rewrite_match_calls,
     },
     storage::{org_scoped_store::scoped_to_org, parquet::reader::ParquetReader},
 };
@@ -254,27 +251,7 @@ async fn plan(
     };
 
     let definition = stream_definitions[0].as_ref();
-    let shard_atoms = shards::Atoms::new(&tree);
-    let filter_terms = FilterTerms::new(definition, &tree);
-    let skip_atoms =
-        definition.map(|definition| skip_pruner::Atoms::new(&tree, &definition.schema));
-    let tantivy_atoms =
-        definition.map_or_else(Vec::new, |definition| indexed_atoms(&tree, definition));
-
-    let mut refutations = Refutations::new(tree);
-
-    // 每一步能证明的原子都不成立也剔除不了文件时，哪一步都不必做。
-    let prunable = refutations.could_drop(
-        shard_atoms.mask()
-            | filter_terms.mask()
-            | skip_atoms.as_ref().map_or(0, skip_pruner::Atoms::mask)
-            | tantivy_pruner::mask(&tantivy_atoms),
-    );
-
-    let tantivy_atoms = match prunable {
-        true => tantivy_atoms,
-        false => Vec::new(),
-    };
+    let mut pruning = Pruning::new(tree, definition);
 
     // 单表、不抽样、不由索引计数的语句先不剪枝：按时间取一页时只剪要读的文件，否则规划后
     // 一次剪完。
@@ -282,6 +259,7 @@ async fn plan(
 
     for (index, (table_name, stream_type, selected_dataset)) in tables.iter().enumerate() {
         let stream_definition = stream_definitions[index].clone();
+        let main_stats = stats.as_deref().filter(|_| table_name == &name);
 
         let loaded = if let Some(snapshot) = catalog_snapshots[index].take() {
             dataset::LoadedDataset::from_catalog_snapshot(snapshot)
@@ -307,41 +285,24 @@ async fn plan(
         let mut files = loaded.files;
         let tantivy_indexes = loaded.tantivy_indexes;
         let buffered_batches = loaded.buffered_batches;
-        let main_stats = stats.as_deref().filter(|_| table_name == &name);
-        stats::files(main_stats, Stage::Candidates, &files);
 
         // 分片、文件级过滤器与文件统计先排除不可能命中的文件，再打开其余文件的索引。
-        if table_name == &name && prunable {
-            files = refutations.retain(files, |file| shard_atoms.refuted(file));
+        if table_name == &name {
+            let sources = FilterSources {
+                catalog: engine.catalog_source.as_deref(),
+                partitions: &loaded.bloom_keys,
+                segments: &loaded.filter_keys,
+            };
 
-            files = blooms::prune(
-                engine,
-                files,
-                &filter_terms,
-                &mut refutations,
-                &loaded.bloom_keys,
-                &loaded.filter_keys,
-            )
-            .await;
-
-            if let Some(skip_atoms) = &skip_atoms {
-                files = refutations.retain(files, |file| skip_atoms.refuted(file));
-            }
+            files = pruning.files(files, sources).await;
         }
 
-        stats::files(main_stats, Stage::AfterFilters, &files);
-
-        if !tantivy_atoms.is_empty()
+        if pruning.indexes()
             && !defer
             && table_name == &name
             && let Some(pruner) = &engine.tantivy_pruner
         {
-            files = pruner
-                .prune_counting(files, &tantivy_atoms, &mut refutations, &tantivy_indexes)
-                .await
-                .map_err(|error| Error::internal(format!("tantivy prune: {error}")))?
-                .files;
-            stats::files(main_stats, Stage::AfterIndex, &files);
+            files = pruning.index(pruner, files, &tantivy_indexes).await?.files;
         }
 
         if let Some(counted) = counted.as_mut()
@@ -461,10 +422,8 @@ async fn plan(
                 time_range: req.time_range,
                 limit: req.limit,
                 sql: &rewritten_sql,
-                atoms: if defer { &tantivy_atoms } else { &[] },
-                refutations: &mut refutations,
-                indexed: &tantivy_atoms,
-                filter_terms: &filter_terms,
+                indexing: defer,
+                pruning: &mut pruning,
             };
 
             let schema = dataframe.schema().inner().clone();
@@ -480,32 +439,15 @@ async fn plan(
                 let before = table.files.len();
 
                 if defer
-                    && !tantivy_atoms.is_empty()
+                    && pruning.indexes()
                     && let Some(pruner) = &engine.tantivy_pruner
                 {
-                    table.files = pruner
-                        .prune_counting(
-                            std::mem::take(&mut table.files),
-                            &tantivy_atoms,
-                            &mut refutations,
-                            &table.index_keys,
-                        )
-                        .await
-                        .map_err(|error| Error::internal(format!("tantivy prune: {error}")))?
-                        .files;
-                    stats::files(stats.as_deref(), Stage::AfterIndex, &table.files);
+                    let files = std::mem::take(&mut table.files);
+                    table.files = pruning.index(pruner, files, &table.index_keys).await?.files;
                 }
 
-                table.selections = selections(
-                    engine,
-                    &table.files,
-                    &table,
-                    req.time_range,
-                    &tantivy_atoms,
-                    &filter_terms,
-                    &refutations,
-                )
-                .await;
+                table.selections =
+                    selections(engine, &table.files, &table, req.time_range, &pruning).await;
 
                 if table.files.len() != before || !table.selections.is_empty() {
                     scanned_rows = scanned_rows

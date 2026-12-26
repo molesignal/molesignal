@@ -27,7 +27,7 @@ use signals::metrics::register_int_counter;
 
 use crate::infra::{
     caching::{IndexHandleCache, TantivyFooterCache, TantivyResultCache, TantivyResultKey},
-    query::refutations::Refutations,
+    query::scan::prune::refutations::Refutations,
     search::tantivy_index::{IndexHandle, SearcherCache, TantivyArchiveOpener},
 };
 

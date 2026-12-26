@@ -10,6 +10,7 @@ use std::{
     sync::Arc,
 };
 
+use async_trait::async_trait;
 use domain::{
     storage::QueryFile,
     stream::{FieldType, StreamDefinition, StreamIndexType},
@@ -22,9 +23,9 @@ use query_language::{
 use sqlparser::ast::{BinaryOperator, Expr, UnaryOperator, Value};
 use tantivy::tokenizer::MAX_TOKEN_LEN;
 
-use super::DataFusionEngine;
+use super::{FilePruner, refutations::Refutations};
 use crate::infra::{
-    query::refutations::Refutations,
+    query::catalog_source::CatalogQuerySource,
     storage::filters::{Filters, LiteralGrams},
 };
 
@@ -33,7 +34,7 @@ const CONCURRENT_READS: usize = 16;
 
 /// 过滤器能回答的原子条件。
 #[derive(Debug, Default)]
-pub(super) struct FilterTerms {
+pub struct FilterTerms {
     /// 原子、字段与它可取的整值：`exact` 与 `bloom` 字段上的 `=`、`IN`（整数字段的值写成十进制）；
     /// 键值索引的 JSON 字段上 `json_text(字段, 'key')` 的条件，字段是键值索引在归档里的名字，值是
     /// 键值词。
@@ -45,7 +46,7 @@ pub(super) struct FilterTerms {
 
 impl FilterTerms {
     /// `definition` 的字段上，条件树里过滤器能回答的原子条件。
-    pub(super) fn new(definition: Option<&StreamDefinition>, tree: &WhereTree) -> Self {
+    pub fn new(definition: Option<&StreamDefinition>, tree: &WhereTree) -> Self {
         let Some(definition) = definition else {
             return Self::default();
         };
@@ -122,7 +123,7 @@ impl FilterTerms {
     }
 
     /// 这些原子的位。
-    pub(super) fn mask(&self) -> Refuted {
+    pub fn mask(&self) -> Refuted {
         self.values
             .iter()
             .map(|(atom, ..)| atom)
@@ -131,7 +132,7 @@ impl FilterTerms {
     }
 
     /// ngram 字段上的 `LIKE` 原子的位：块过滤器能证明它们在一块里不成立。
-    pub(super) fn gram_mask(&self) -> Refuted {
+    pub fn gram_mask(&self) -> Refuted {
         self.grams
             .iter()
             .fold(0, |mask, (atom, ..)| mask | atom_bit(*atom))
@@ -139,7 +140,7 @@ impl FilterTerms {
 
     /// The `LIKE` atoms on `ngram` fields, their fields, and the grams of their literals: what
     /// block filters are asked.
-    pub(super) fn gram_atoms(&self) -> impl Iterator<Item = (usize, &str, &LiteralGrams)> {
+    pub fn gram_atoms(&self) -> impl Iterator<Item = (usize, &str, &LiteralGrams)> {
         self.grams
             .iter()
             .map(|(atom, field, grams)| (*atom, field.as_str(), grams))
@@ -207,21 +208,48 @@ fn integer(expr: &Expr) -> Option<i64> {
     }
 }
 
+/// The filters step of the pipeline: what `terms` asks of the partition filter objects
+/// (`partitions`, by segment) and of the segments' own filters (`segments`), read from `catalog`.
+pub(super) struct Step<'a> {
+    pub(super) terms: &'a FilterTerms,
+    pub(super) catalog: &'a CatalogQuerySource,
+    pub(super) partitions: &'a HashMap<String, String>,
+    pub(super) segments: &'a HashMap<String, String>,
+}
+
+#[async_trait]
+impl FilePruner for Step<'_> {
+    fn mask(&self) -> Refuted {
+        match self.partitions.is_empty() && self.segments.is_empty() {
+            true => 0,
+            false => self.terms.mask(),
+        }
+    }
+
+    async fn prune(&self, files: Vec<QueryFile>, refutations: &mut Refutations) -> Vec<QueryFile> {
+        prune(
+            self.catalog,
+            files,
+            self.terms,
+            refutations,
+            self.partitions,
+            self.segments,
+        )
+        .await
+    }
+}
+
 /// `files` 里，过滤器证明 `terms` 的一些原子不成立之后条件树仍可能成立的文件。`bloom_keys` 是
 /// 封存分区里每个段的分区过滤器对象，`filter_keys` 是每个段自己的过滤器 Artifact；分区对象读不出
 /// 时用段自己的。没有过滤器、或过滤器读不出的文件证明不了什么。
-pub(super) async fn prune(
-    engine: &DataFusionEngine,
+async fn prune(
+    source: &CatalogQuerySource,
     files: Vec<QueryFile>,
     terms: &FilterTerms,
     refutations: &mut Refutations,
     bloom_keys: &HashMap<String, String>,
     filter_keys: &HashMap<String, String>,
 ) -> Vec<QueryFile> {
-    let Some(source) = &engine.catalog_source else {
-        return files;
-    };
-
     if terms.is_empty() || (bloom_keys.is_empty() && filter_keys.is_empty()) {
         return files;
     }

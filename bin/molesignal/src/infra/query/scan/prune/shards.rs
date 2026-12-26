@@ -13,13 +13,13 @@ use query_language::{
 
 /// 条件树里分片能判断的原子条件：等值条件与 `LIKE` / `ILIKE`。
 #[derive(Default)]
-pub(super) struct Atoms {
+pub struct Atoms {
     equalities: Vec<(usize, EqualitySet)>,
     likes: Vec<(usize, LikeSet)>,
 }
 
 impl Atoms {
-    pub(super) fn new(tree: &WhereTree) -> Self {
+    pub fn new(tree: &WhereTree) -> Self {
         let mut atoms = Self::default();
 
         for (atom, expr) in tree.atoms() {
@@ -34,7 +34,7 @@ impl Atoms {
     }
 
     /// 这些原子的位。
-    pub(super) fn mask(&self) -> Refuted {
+    pub fn mask(&self) -> Refuted {
         self.equalities
             .iter()
             .map(|(atom, _)| atom)
@@ -43,7 +43,7 @@ impl Atoms {
     }
 
     /// `file` 的分片证明不成立的原子。
-    pub(super) fn refuted(&self, file: &QueryFile) -> Refuted {
+    pub fn refuted(&self, file: &QueryFile) -> Refuted {
         let Some(shard) = &file.shard else {
             return 0;
         };
@@ -86,7 +86,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::infra::query::refutations::Refutations;
+    use crate::infra::query::scan::prune::refutations::Refutations;
 
     fn file(id: &str, shard: Option<FileShard>) -> QueryFile {
         QueryFile {

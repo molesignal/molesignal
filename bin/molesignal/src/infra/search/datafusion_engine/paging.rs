@@ -13,23 +13,18 @@ use std::{collections::HashMap, sync::Arc};
 use arrow::array::RecordBatch;
 use datafusion::{execution::object_store::ObjectStoreUrl, prelude::SessionContext};
 use domain::stream::StreamDefinition;
-use kernel::{Error, Result, time::TimeRange};
+use kernel::{Result, time::TimeRange};
 use object_store::ObjectStore;
 
 use super::{
     DataFusionEngine,
-    blooms::FilterTerms,
     located::Locator,
     newest::page_window,
     selection::{rows_to_read, selections},
     tables::{TableInput, collect},
     waves::{Extent, TimeOrder, Waves},
 };
-use crate::infra::query::{
-    refutations::Refutations,
-    scan_limit::ensure_within_scan_limit,
-    tantivy_pruner::{IndexedAtom, counts_rows},
-};
+use crate::infra::query::{scan::prune::Pruning, scan_limit::ensure_within_scan_limit};
 
 /// 读一页要用到的：引擎与会话、语句、请求的时间窗与行数上限，以及还要剪枝时的原子条件。
 pub(super) struct Page<'a> {
@@ -42,13 +37,10 @@ pub(super) struct Page<'a> {
     pub(super) time_range: TimeRange,
     pub(super) limit: Option<usize>,
     pub(super) sql: &'a str,
-    /// 文件还没经过 Tantivy 剪枝时它能判断的原子条件；已经剪过或没有时为空。
-    pub(super) atoms: &'a [IndexedAtom],
-    /// 前面几步已证明不成立的原子，Tantivy 的证明也记在这里。
-    pub(super) refutations: &'a mut Refutations,
-    /// Tantivy 能判断的全部原子：其中的整值原子找出每个文件要读的页，见 [`selections`]。
-    pub(super) indexed: &'a [IndexedAtom],
-    pub(super) filter_terms: &'a FilterTerms,
+    /// Whether the files have yet to go through the full-text index: they go as they are reached.
+    pub(super) indexing: bool,
+    /// The query's pruning: what the steps before proved, and the index still to ask.
+    pub(super) pruning: &'a mut Pruning,
 }
 
 /// Whether a page of `table` in time order is read here: something can be left unread, even of one
@@ -74,9 +66,9 @@ pub(super) async fn read(
     let pruner = engine
         .tantivy_pruner
         .as_ref()
-        .filter(|_| !page.atoms.is_empty());
+        .filter(|_| page.indexing && page.pruning.indexes());
 
-    let counted = pruner.is_some() && counts_rows(page.refutations.tree(), page.atoms);
+    let counted = pruner.is_some() && page.pruning.counts_rows();
 
     let page_size = TimeOrder {
         fetch: page
@@ -134,15 +126,10 @@ pub(super) async fn read(
 
             match pruner {
                 Some(pruner) => {
-                    let pruned = pruner
-                        .prune_counting(
-                            unchecked,
-                            page.atoms,
-                            &mut *page.refutations,
-                            &table.index_keys,
-                        )
-                        .await
-                        .map_err(|error| Error::internal(format!("tantivy prune: {error}")))?;
+                    let pruned = page
+                        .pruning
+                        .index(pruner, unchecked, &table.index_keys)
+                        .await?;
 
                     waves.checked(pruned.files, &pruned.rows);
                 }
@@ -157,16 +144,7 @@ pub(super) async fn read(
 
         // 只给这一批新加入的文件找要读的行。They are found for the whole window, so they hold for
         // every band of it and are found once.
-        let found = selections(
-            engine,
-            &files[looked..],
-            &table,
-            time_range,
-            page.indexed,
-            page.filter_terms,
-            page.refutations,
-        )
-        .await;
+        let found = selections(engine, &files[looked..], &table, time_range, page.pruning).await;
 
         table.selections.extend(found);
         looked = files.len();

@@ -8,8 +8,7 @@
 //! - [`catalog_source`]：Buffer-first + multi-Dataset FileCatalog 一致性快照。
 //! - [`current_views`]：`rum_views_latest` / `rum_sessions_latest`，只看每个实体的最新版本。
 //! - [`tantivy_pruner`]：基于显式 Tantivy Artifact 的候选裁剪。
-//! - [`skip_pruner`]：基于 Segment 字段 min/max zone map 的候选裁剪。
-//! - [`refutations`]：各剪枝步骤证明不成立的原子条件，按文件累积，条件树不可能成立的文件不读。
+//! - [`scan`]：各引擎读数据文件共用的部分：footer、读取单位、裁剪管线（[`scan::prune`]）。
 //! - [`remote`]：没有 querier 角色的节点把 SQL / PromQL 查询交给 querier 节点执行。
 //! - [`planner`]：多租户 planner rewrite；当前由 `ensure_stream_in_org` 校验越权。
 //! - [`parser`]：基于 sqlparser AST 的 base table 引用提取（change `sqlparser-join-planner`）。
@@ -38,12 +37,10 @@ pub(crate) mod page_scan;
 pub mod parquet_table;
 pub mod planner;
 pub mod promql;
-pub mod refutations;
 pub mod remote;
 pub mod rewrite;
 pub mod scan;
 pub mod scan_limit;
-pub mod skip_pruner;
 pub mod sql_functions;
 pub mod stats;
 pub mod tantivy_pruner;
