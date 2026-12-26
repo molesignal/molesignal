@@ -43,7 +43,6 @@ use crate::infra::{
 
 #[cfg(test)]
 mod block_filter_tests;
-mod blooms;
 #[cfg(test)]
 mod clustering_tests;
 mod counts;
@@ -60,7 +59,6 @@ mod paging;
 #[cfg(test)]
 mod range_count_tests;
 mod selection;
-mod shards;
 #[cfg(test)]
 mod span_count_tests;
 mod tables;

@@ -3,7 +3,7 @@
 
 //! The rows of a small page by time, found before any of them is read. DataFusion would decode a
 //! first batch of every column in every partition only to keep a hundred rows; here the columns
-//! the conditions name and the row time tell which rows those are (see [`page_scan::first_rows`]),
+//! the conditions name and the row time tell which rows those are (see [`pages::first_rows`]),
 //! and DataFusion reads these alone.
 //!
 //! The rows found are the first ones of all those that meet the statement's whole WHERE, with
@@ -29,8 +29,10 @@ use super::{
     waves::TimeOrder,
 };
 use crate::infra::query::{
-    page_scan::{self, First, Scan, Tally},
-    scan::footers::Footers,
+    scan::{
+        footers::Footers,
+        pages::{self, First, Scan, Tally},
+    },
     stats::{self, Path},
 };
 
@@ -87,7 +89,7 @@ impl<'a> Locator<'a> {
         files: &[QueryFile],
         selections: &HashMap<String, ParquetRowSelection>,
     ) -> Result<Option<Located>> {
-        let found = page_scan::first_rows(
+        let found = pages::first_rows(
             self.store.clone(),
             self.footers,
             scanned_files(files, self.scan.window, selections),

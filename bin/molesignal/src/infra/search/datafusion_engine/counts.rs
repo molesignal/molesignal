@@ -32,7 +32,7 @@ use query_language::{
 
 use super::DataFusionEngine;
 use crate::infra::{
-    query::page_scan::{Scan, Tally},
+    query::scan::pages::{Scan, Tally},
     search::tantivy_index::{BarQuery, BarTally},
     storage::minute_counts::MinuteCountsKeys,
 };

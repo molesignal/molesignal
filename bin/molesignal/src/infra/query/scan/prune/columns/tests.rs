@@ -9,7 +9,7 @@ use kernel::{
 use serde_json::{Value, json};
 
 use super::*;
-use crate::infra::query::refutations::Refutations;
+use crate::infra::query::scan::prune::refutations::Refutations;
 
 fn schema(index_type: StreamIndexType, data_type: FieldType) -> Schema {
     let mut field = FieldDef {

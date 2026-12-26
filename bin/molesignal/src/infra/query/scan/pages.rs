@@ -43,11 +43,8 @@ use parquet::{
 pub(crate) use tally::{Bars, Counted};
 use unit::Unit;
 
-use super::{
-    contains::Search,
-    executor,
-    scan::{footers::Footers, morsels},
-};
+use super::{footers::Footers, morsels};
+use crate::infra::query::{contains::Search, executor};
 
 /// Which rows to count, and by what.
 #[derive(Clone)]
