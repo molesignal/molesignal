@@ -2,7 +2,7 @@
 // Copyright (c) 2026 MoleSignal Authors
 
 //! Counting the files that neither the index nor the minute counts answered for on their Parquet
-//! pages (see [`page_scan`]), so that DataFusion decodes no rows for a count.
+//! pages (see [`pages`]), so that DataFusion decodes no rows for a count.
 
 use std::{collections::HashMap, ops::Bound, sync::Arc};
 
@@ -19,8 +19,10 @@ use super::{Counted, window::within};
 use crate::infra::{
     query::{
         contains::Search,
-        page_scan::{self, Bars, Scan, ScannedFile, Tally},
-        scan::footers::{self, Footers},
+        scan::{
+            footers::{self, Footers},
+            pages::{self, Bars, Scan, ScannedFile, Tally},
+        },
         stats::{self, Path as StatsPath},
     },
     search::datafusion_engine::tables::collect_error,
@@ -181,7 +183,7 @@ impl Counted {
 
         let scanned = scanned_files(&files, scan.window, selections);
 
-        let (found, taken) = page_scan::count(store.clone(), footers, scanned, &scan, width)
+        let (found, taken) = pages::count(store.clone(), footers, scanned, &scan, width)
             .await
             .map_err(collect_error)?;
 
@@ -197,7 +199,7 @@ impl Counted {
             .collect())
     }
 
-    fn add_scanned(&mut self, found: page_scan::Counted, any: bool) {
+    fn add_scanned(&mut self, found: pages::Counted, any: bool) {
         match self {
             Self::Rows { rows, .. } => *rows += found.rows,
             Self::Bars {

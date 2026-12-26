@@ -13,7 +13,7 @@ use super::{
     scanned::Conditions,
     window::narrowed,
 };
-use crate::infra::query::page_scan::Tally;
+use crate::infra::query::scan::pages::Tally;
 
 /// `count` as it is counted in the files of the stream of `definition`; `None` when only
 /// DataFusion can. `has_pruner`: the index archives can be asked.

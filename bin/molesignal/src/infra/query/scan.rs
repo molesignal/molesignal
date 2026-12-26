@@ -6,4 +6,5 @@
 
 pub mod footers;
 pub mod morsels;
+pub(crate) mod pages;
 pub mod prune;
