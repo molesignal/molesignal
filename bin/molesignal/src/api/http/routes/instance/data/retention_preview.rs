@@ -433,7 +433,7 @@ mod tests {
             id: ArtifactId::from_string(id),
             role,
             artifact_type: ArtifactTypeId::builtin(if source.is_some() {
-                builtin::ARTIFACT_TANTIVY
+                builtin::ARTIFACT_INDEX
             } else {
                 builtin::ARTIFACT_PARQUET
             }),
@@ -449,6 +449,7 @@ mod tests {
             schema_fingerprint: None,
             state: ArtifactState::Ready,
             failure_reason: None,
+            sections: Vec::new(),
         }
     }
 

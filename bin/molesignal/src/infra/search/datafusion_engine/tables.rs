@@ -33,7 +33,8 @@ use crate::infra::{
         parquet_table::PrunedParquetTable,
     },
     storage::{
-        minute_counts::MinuteCountsKeys, object::production::is_permits_exhausted, parquet::writer,
+        filters::FilterRef, minute_counts::MinuteCountsKeys,
+        object::production::is_permits_exhausted, parquet::writer,
     },
 };
 
@@ -45,10 +46,10 @@ pub(super) struct TableInput {
     pub(super) files: Vec<QueryFile>,
     pub(super) buffered: Vec<RecordBatch>,
     pub(super) dataset: Option<DatasetTypeId>,
-    /// 按 object key：文件的 Tantivy Artifact，从中找等值条件命中的行。
+    /// 按 object key：文件的索引包里的 Tantivy 索引，从中找等值条件命中的行。
     pub(super) index_keys: HashMap<String, String>,
-    /// 按段 id：段自己的过滤器 Artifact，从中读 `LIKE` 用的块过滤器。
-    pub(super) filter_keys: HashMap<String, String>,
+    /// 按段 id：段索引包里自己的过滤器，从中读 `LIKE` 用的块过滤器。
+    pub(super) filter_keys: HashMap<String, FilterRef>,
     /// By segment id: the segment's minute counts, which bound where a page of the newest rows
     /// lies.
     pub(super) minute_keys: HashMap<String, MinuteCountsKeys>,

@@ -31,10 +31,13 @@ use domain::{storage::QueryFile, stream::StreamDefinition};
 use query_language::{Refuted, WhereTree};
 
 use self::{filters::FilterTerms, refutations::Refutations};
-use crate::infra::query::{
-    catalog_source::CatalogQuerySource,
-    stats::{self, QueryStats, Stage},
-    tantivy_pruner::{self, IndexedAtom, Pruned, TantivyPruner, indexed_atoms},
+use crate::infra::{
+    query::{
+        catalog_source::CatalogQuerySource,
+        stats::{self, QueryStats, Stage},
+        tantivy_pruner::{self, IndexedAtom, Pruned, TantivyPruner, indexed_atoms},
+    },
+    storage::filters::FilterRef,
 };
 
 /// A step of the files' own stage: it proves atoms false from what is known of each file without
@@ -53,7 +56,7 @@ pub trait FilePruner: Send + Sync {
 pub struct FilterSources<'a> {
     pub catalog: Option<&'a CatalogQuerySource>,
     pub partitions: &'a HashMap<String, String>,
-    pub segments: &'a HashMap<String, String>,
+    pub segments: &'a HashMap<String, FilterRef>,
 }
 
 /// One query's pipeline over its main table.

@@ -30,9 +30,6 @@ pub use cache::SeriesIndexCache;
 pub use times::RowsWithin;
 use times::SeriesTimes;
 
-/// Format of the objects written now.
-pub const FORMAT_VERSION: u32 = 1;
-
 /// Largest decompressed object read back: about ten million series of ten labels.
 const MAX_DECODED_BYTES: usize = 512 * 1024 * 1024;
 

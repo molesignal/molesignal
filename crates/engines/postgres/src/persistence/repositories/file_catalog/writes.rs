@@ -123,8 +123,8 @@ pub(super) async fn insert_artifact(
     sqlx::query(
         "INSERT INTO catalog_artifacts (org_id, id, segment_id, role, artifact_type, format_version, \
          object_key, size_bytes, checksum, etag, source_artifact_id, source_checksum, schema_fingerprint, \
-         state, failure_reason, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $16)",
+         state, failure_reason, sections, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)",
     )
     .bind(scope.organization_id.as_str())
     .bind(artifact.id.as_str())
@@ -141,6 +141,7 @@ pub(super) async fn insert_artifact(
     .bind(artifact.schema_fingerprint.map(|f| f.0))
     .bind(artifact.state.as_str())
     .bind(artifact.failure_reason.as_deref())
+    .bind(Json(&artifact.sections))
     .bind(TimestampMicros(now))
     .execute(conn)
     .await

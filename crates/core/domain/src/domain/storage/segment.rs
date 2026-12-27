@@ -232,6 +232,7 @@ mod tests {
             schema_fingerprint: None,
             state: ArtifactState::Ready,
             failure_reason: None,
+            sections: Vec::new(),
         }
     }
 

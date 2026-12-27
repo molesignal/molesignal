@@ -445,7 +445,9 @@ mod tests {
             dataset_resolver::test_support::{StubFileCatalog, test_catalog_and_resolver},
         },
         search::tantivy_index::{BarQuery, BarTally, TantivyArchiveOpener},
-        storage::{arrow_schema, minute_counts::MinuteCounts, parquet::writer::FileLayout},
+        storage::{
+            arrow_schema, index_bundle, minute_counts::MinuteCounts, parquet::writer::FileLayout,
+        },
     };
 
     fn stream() -> StreamDefinition {
@@ -1025,21 +1027,11 @@ mod tests {
 
         assert_eq!(merged.column_stats.clustering, clustering);
 
-        let artifact = merged
-            .auxiliaries
-            .iter()
-            .find(|artifact| {
-                artifact.artifact_type.as_str() == type_id::builtin::ARTIFACT_MINUTE_COUNTS
-            })
+        let counts = index_bundle::ready_bundle(&merged)
+            .and_then(|bundle| index_bundle::section(bundle, index_bundle::sections::MINUTE_COUNTS))
             .expect("a clustered merge counts its rows by minute");
 
-        let bytes = store
-            .get(&Path::from(artifact.object.key.as_str()))
-            .await
-            .unwrap()
-            .bytes()
-            .await
-            .unwrap();
+        let bytes = counts.read(store.as_ref()).await.unwrap();
 
         let counts = MinuteCounts::decode(&bytes).unwrap();
         let level = counts.field("level").unwrap();

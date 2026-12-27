@@ -626,9 +626,9 @@ async fn write_layout(
             .find(|artifact| {
                 artifact.role == ArtifactRole::Index
                     && artifact.state == ArtifactState::Ready
-                    && artifact.artifact_type.as_str() == type_id::builtin::ARTIFACT_TANTIVY
+                    && artifact.artifact_type.as_str() == type_id::builtin::ARTIFACT_INDEX
             })
-            .expect("segment has a Tantivy Artifact");
+            .expect("segment has an index bundle");
 
         bytes += segment.primary.object.size_bytes + index.object.size_bytes;
         index_keys.insert(

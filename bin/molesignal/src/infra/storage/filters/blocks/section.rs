@@ -47,11 +47,12 @@ struct TrigramEntry {
 }
 
 /// Appends the section of the block filters built here to `out`; filters read from an object
-/// stay there. Nothing when there are none.
+/// stay there. Nothing when there are none. Returns where the slices start in `out`: what comes
+/// before them is all a reader needs to decode, see [`decode`].
 pub(in crate::infra::storage::filters) fn encode(
     blocks: &Blocks,
     out: &mut BytesMut,
-) -> Result<()> {
+) -> Result<usize> {
     let mut entries = Vec::new();
     let mut data = Vec::new();
 
@@ -81,7 +82,7 @@ pub(in crate::infra::storage::filters) fn encode(
     }
 
     if entries.is_empty() {
-        return Ok(());
+        return Ok(out.len());
     }
 
     let header = serde_json::to_vec(&entries)
@@ -91,6 +92,8 @@ pub(in crate::infra::storage::filters) fn encode(
     out.put_u32_le(u32::try_from(header.len()).map_err(|_| Error::internal("block header"))?);
     out.put_slice(&header);
 
+    let head = out.len();
+
     for (slices, words, chunks) in data {
         for slice in 0..slices {
             for chunk in 0..words {
@@ -99,12 +102,19 @@ pub(in crate::infra::storage::filters) fn encode(
         }
     }
 
-    Ok(())
+    Ok(head)
 }
 
-/// The section of block filters at byte `at` of the filter object `bytes`, or none when there is
-/// none there. Entries this code cannot probe are left out.
-pub(in crate::infra::storage::filters) fn decode(bytes: &[u8], at: usize) -> Result<Blocks> {
+/// The section of block filters at byte `at` of `bytes`, the start of a filter object of `len`
+/// bytes that lies at byte `base` of the object it is stored in, or none when there is none there.
+/// `bytes` need not hold the slices, only what comes before them; their offsets are recorded in
+/// the object they are stored in. Entries this code cannot probe are left out.
+pub(in crate::infra::storage::filters) fn decode(
+    bytes: &[u8],
+    at: usize,
+    base: u64,
+    len: usize,
+) -> Result<Blocks> {
     let section = bytes.get(at..).unwrap_or_default();
 
     if section.len() < 8 {
@@ -117,14 +127,15 @@ pub(in crate::infra::storage::filters) fn decode(bytes: &[u8], at: usize) -> Res
     let data = at + 8 + header_len;
 
     match &section[..4] {
-        magic if magic == SLICED_MAGIC => sliced(header, data, bytes.len()),
+        magic if magic == SLICED_MAGIC => sliced(header, data, base, len),
         magic if magic == TRIGRAM_MAGIC => trigrams(header, bytes.get(data..).ok_or_else(invalid)?),
         _ => Ok(Blocks::new()),
     }
 }
 
-/// The entries of a sliced section whose data starts at byte `data` of an object of `len` bytes.
-fn sliced(header: &[u8], data: usize, len: usize) -> Result<Blocks> {
+/// The entries of a sliced section whose data starts at byte `data` of a filter object of `len`
+/// bytes, which lies at byte `base` of the object it is stored in.
+fn sliced(header: &[u8], data: usize, base: u64, len: usize) -> Result<Blocks> {
     let invalid = || Error::internal("block filters are invalid");
 
     let entries: Vec<SlicedEntry> = serde_json::from_slice(header)
@@ -156,7 +167,7 @@ fn sliced(header: &[u8], data: usize, len: usize) -> Result<Blocks> {
         let filters = BlockFilters::Sliced(Slices {
             groups: entry.groups,
             hashes: entry.hashes,
-            data: SliceData::Stored(start as u64),
+            data: SliceData::Stored(base + start as u64),
         });
 
         blocks.entry(entry.field).or_default().insert(

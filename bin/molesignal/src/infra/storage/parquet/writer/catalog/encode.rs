@@ -2,11 +2,11 @@
 // Copyright (c) 2026 MoleSignal Authors
 
 //! The CPU half of writing a segment: sorting its rows, encoding the Parquet file, building the
-//! index archive, the filters, the column statistics, the minute counts and the series index. It
-//! runs on a blocking thread, so a flush or a compaction does not hold an async worker while it
-//! works; the uploads that follow stay on the runtime.
+//! column statistics and the index bundle (see [`index_bundle`]). It runs on a blocking thread, so
+//! a flush or a compaction does not hold an async worker while it works; the uploads that follow
+//! stay on the runtime.
 //!
-//! Once the rows are sorted, the Parquet file, the index archive and the filters with the column
+//! Once the rows are sorted, the Parquet file, the Tantivy index and the filters with the column
 //! statistics, the minute counts and the series index each read them on their own and are made at
 //! the same time. One stream's flushes run one at a time: with the stages taken one after another,
 //! a busy stream would be flushed only as fast as one thread encodes.
@@ -17,7 +17,7 @@ use arrow::array::RecordBatch;
 use bytes::Bytes;
 use domain::{
     storage::{
-        ArtifactId, ArtifactTypeId, ColumnStats, IndexTypeId, ObjectChecksum, ObjectKey, Partition,
+        ArtifactId, ArtifactTypeId, ColumnStats, ObjectChecksum, ObjectKey, Partition,
         PhysicalDataset, SchemaFingerprint, SegmentId, type_id,
     },
     stream::{Clustering, StreamDefinition},
@@ -29,36 +29,20 @@ use kernel::{
 
 use super::{
     super::{
-        build_tantivy_bytes_for_batch, column_stats::ColumnStatsBuilder, encode_parquet,
+        build_tantivy_dir_for_batch, column_stats::ColumnStatsBuilder, encode_parquet,
         metadata::timestamp_range,
     },
-    Piece, checksum, schema_fingerprint, truncate_failure,
+    Piece, checksum, schema_fingerprint,
 };
 use crate::infra::storage::{
     filters::SegmentFilters,
+    index_bundle::{self, BundleParts, Written, wants_tantivy},
     layout::StorageLayout,
     minute_counts::{MinuteCounts, MinuteCountsBuilder},
     parquet::clustering::{applied, sort_for_storage_clustered},
     series_index::{SeriesIndex, SeriesIndexBuilder},
     write_metrics::{EncodeStep, timed},
 };
-
-/// The index archive of a segment, or why it could not be built.
-pub(super) enum IndexBuild {
-    Ready {
-        artifact_id: ArtifactId,
-        artifact_type: ArtifactTypeId,
-        key: ObjectKey,
-        bytes: Bytes,
-        checksum: ObjectChecksum,
-    },
-    Failed {
-        artifact_id: ArtifactId,
-        artifact_type: ArtifactTypeId,
-        key: ObjectKey,
-        reason: String,
-    },
-}
 
 /// One segment's rows turned into what is uploaded and recorded for it.
 pub(super) struct EncodedPiece {
@@ -70,10 +54,9 @@ pub(super) struct EncodedPiece {
     pub(super) parquet: Bytes,
     pub(super) parquet_checksum: ObjectChecksum,
     pub(super) schema_fingerprint: SchemaFingerprint,
-    pub(super) index: Option<IndexBuild>,
-    pub(super) filters: Option<SegmentFilters>,
-    pub(super) minute_counts: Option<MinuteCounts>,
-    pub(super) series_index: Option<SeriesIndex>,
+    /// The index bundle, written into `bundle_bytes`.
+    pub(super) bundle: Written,
+    pub(super) bundle_bytes: Bytes,
     pub(super) column_stats: ColumnStats,
     pub(super) row_count: u64,
 }
@@ -144,11 +127,7 @@ fn encode(
         &parquet_type,
     );
 
-    let wants_tantivy = dataset
-        .index_policy
-        .indexers
-        .iter()
-        .any(|index| index == &IndexTypeId::builtin(type_id::builtin::INDEX_TANTIVY));
+    let wants_tantivy = wants_tantivy(dataset);
 
     let (parquet, archive, summary) = thread::scope(|scope| {
         let parquet = scope.spawn(|| {
@@ -161,7 +140,7 @@ fn encode(
             wants_tantivy
                 .then(|| {
                     timed(EncodeStep::Index, || {
-                        build_tantivy_bytes_for_batch(stream, &batch)
+                        build_tantivy_dir_for_batch(stream, &batch)
                     })
                 })
                 .and_then(Result::transpose)
@@ -185,36 +164,16 @@ fn encode(
     let parquet_checksum = checksum(&parquet);
     let schema_fingerprint = schema_fingerprint(batch.schema().as_ref());
 
-    let index = archive.map(|built| {
-        let artifact_id = ArtifactId::generate();
-        let artifact_type = ArtifactTypeId::builtin(type_id::builtin::ARTIFACT_TANTIVY);
+    let parts = BundleParts {
+        tantivy: archive
+            .map(|built| built.map_err(|error| index_bundle::failure_reason(&error.to_string()))),
+        filters: filters.and_then(|filters| filters.finish(segment_id.as_str())),
+        minute_counts,
+        series_index,
+    };
 
-        let key = StorageLayout::artifact_key(
-            &dataset.organization_id,
-            stream.stream_type,
-            &dataset.id,
-            &partition,
-            &segment_id,
-            &artifact_id,
-            &artifact_type,
-        );
-
-        match built {
-            Ok(bytes) => IndexBuild::Ready {
-                artifact_id,
-                artifact_type,
-                key,
-                checksum: checksum(&bytes),
-                bytes: Bytes::from(bytes),
-            },
-            Err(error) => IndexBuild::Failed {
-                artifact_id,
-                artifact_type,
-                key,
-                reason: truncate_failure(&error.to_string()),
-            },
-        }
-    });
+    let mut bundle_bytes = Vec::new();
+    let bundle = parts.write(&mut bundle_bytes);
 
     column_stats.partitions = sharding.unwrap_or_default();
     column_stats.clustering = clustering.unwrap_or_default();
@@ -228,16 +187,14 @@ fn encode(
         parquet,
         parquet_checksum,
         schema_fingerprint,
-        index,
-        filters,
-        minute_counts,
-        series_index,
+        bundle,
+        bundle_bytes: Bytes::from(bundle_bytes),
         column_stats,
         row_count: batch.num_rows() as u64,
     })
 }
 
-/// What is gathered from a segment's sorted rows besides its file and its index archive.
+/// What is gathered from a segment's sorted rows besides its file and its Tantivy index.
 struct Summary {
     filters: Option<SegmentFilters>,
     column_stats: ColumnStats,
@@ -296,8 +253,8 @@ mod tests {
     };
     use domain::{
         storage::{
-            DatasetState, IndexPolicy, PartitionPolicy, PhysicalDatasetId, StoragePolicy,
-            primary_dataset_type,
+            DatasetState, IndexPolicy, IndexTypeId, PartitionPolicy, PhysicalDatasetId,
+            StoragePolicy, primary_dataset_type,
         },
         stream::{FieldDef, FieldType, Schema, StreamIndexType, StreamType, TextCompression},
     };
@@ -404,8 +361,18 @@ mod tests {
 
         assert_eq!(metadata.file_metadata().num_rows(), rows);
         assert_eq!(encoded.row_count, rows as u64);
-        assert!(matches!(encoded.index, Some(IndexBuild::Ready { .. })));
-        assert!(encoded.filters.is_some());
+        let Written::Bundle { sections } = &encoded.bundle else {
+            panic!("an index bundle is written");
+        };
+
+        let names = sections
+            .iter()
+            .map(|section| section.name.as_str())
+            .collect::<Vec<_>>();
+
+        assert!(!encoded.bundle_bytes.is_empty());
+        assert!(names.contains(&index_bundle::sections::FILTERS));
+        assert!(names.contains(&index_bundle::sections::TANTIVY));
         assert_eq!(encoded.column_stats.null_counts["level"], json!(0));
     }
 }

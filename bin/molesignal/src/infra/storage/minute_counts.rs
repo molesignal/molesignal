@@ -31,9 +31,6 @@ pub use partition::PartitionCounts;
 /// Microseconds in a minute, the counts' unit of time.
 pub const MINUTE: i64 = 60_000_000;
 
-/// Format of the objects written now.
-pub const FORMAT_VERSION: u32 = 1;
-
 /// Most entries one segment's counts hold.
 const MAX_ENTRIES: usize = 1 << 16;
 

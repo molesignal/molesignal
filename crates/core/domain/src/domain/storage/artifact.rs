@@ -144,12 +144,35 @@ pub struct Artifact {
 
     pub state: ArtifactState,
     pub failure_reason: Option<String>,
+    /// Where the parts of a segment's index bundle lie in its object, so that a reader of one
+    /// part reads its bytes alone; empty for an artifact of one part.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<ArtifactSection>,
+}
+
+/// One part of an artifact's object: its name and its bytes, `[offset, offset + length)`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactSection {
+    pub name: String,
+    pub offset: u64,
+    pub length: u64,
+}
+
+impl ArtifactSection {
+    pub fn range(&self) -> std::ops::Range<u64> {
+        self.offset..self.offset + self.length
+    }
 }
 
 impl Artifact {
     /// 该 Artifact 是否可参与查询裁剪 / 读取。
     pub fn is_ready(&self) -> bool {
         self.state == ArtifactState::Ready
+    }
+
+    /// The part of the object named `name`, if it has one.
+    pub fn section(&self, name: &str) -> Option<&ArtifactSection> {
+        self.sections.iter().find(|section| section.name == name)
     }
 }
 

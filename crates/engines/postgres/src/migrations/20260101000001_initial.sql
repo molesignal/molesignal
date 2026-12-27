@@ -717,6 +717,8 @@ CREATE TABLE IF NOT EXISTS catalog_artifacts (
     schema_fingerprint BIGINT,
     state              VARCHAR(16) NOT NULL,
     failure_reason     TEXT,
+    -- Where the parts of an index bundle lie in its object: [{name, offset, length}].
+    sections           JSONB       NOT NULL DEFAULT '[]'::jsonb,
     created_at         TIMESTAMPTZ NOT NULL,
     updated_at         TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (org_id, id),

@@ -16,27 +16,16 @@ mod reindex;
 
 use domain::{
     storage::{
-        Artifact, ArtifactId, ArtifactRole, ArtifactState, ArtifactTypeId, ArtifactUpdate,
-        DataSegment, FileCatalog, IndexRebuildTask, OrganizationScope, PhysicalDatasetId,
-        UpdateArtifact, type_id,
+        Artifact, ArtifactId, ArtifactRole, ArtifactState, ArtifactUpdate, DataSegment,
+        FileCatalog, IndexRebuildTask, OrganizationScope, PhysicalDataset, UpdateArtifact, type_id,
     },
     stream::{StreamDefinition, StreamRepository},
 };
-use kernel::{Error, Result, ids::Id, time::TimestampMicros};
+use kernel::{Error, Result, time::TimestampMicros};
 pub(crate) use reindex::reindex_segment;
 use settings::{GarbageCollectionSettings, IndexMaintenanceSettings};
 
-use crate::infra::{
-    search::tantivy_index::{self, TIMESTAMP_FIELD, TantivyArchiveBuilder},
-    storage::{
-        layout::StorageLayout,
-        object_reader::ObjectReader,
-        parquet::{
-            reader::{ParquetReader, ReadOptions},
-            writer::{add_batch_docs, upload_tantivy_archive},
-        },
-    },
-};
+use crate::infra::storage::{index_bundle, object_reader::ObjectReader};
 
 /// Stale indexes whose rebuild failed are remembered at most this many at once.
 const MAX_REMEMBERED_FAILURES: usize = 1_000;
@@ -102,8 +91,8 @@ impl IndexRebuildWorker {
                 self.catalog
                     .stale_index_tasks(
                         &scope,
-                        type_id::builtin::ARTIFACT_TANTIVY,
-                        tantivy_index::FORMAT_VERSION,
+                        type_id::builtin::ARTIFACT_INDEX,
+                        index_bundle::FORMAT_VERSION,
                         &skip,
                         room as u32,
                     )
@@ -177,7 +166,7 @@ impl IndexRebuildWorker {
                     return Err(error);
                 }
 
-                let reason = truncate_error(&error.to_string());
+                let reason = index_bundle::failure_reason(&error.to_string());
 
                 let _ = self
                     .catalog
@@ -246,7 +235,7 @@ impl IndexRebuildWorker {
         task: &IndexRebuildTask,
     ) -> Result<Artifact> {
         if task.artifact.role != ArtifactRole::Index
-            || task.artifact.artifact_type.as_str() != type_id::builtin::ARTIFACT_TANTIVY
+            || task.artifact.artifact_type.as_str() != type_id::builtin::ARTIFACT_INDEX
             || task.artifact.source_artifact_id.as_ref() != Some(&task.segment.primary.id)
             || task.artifact.source_checksum.as_ref() != Some(&task.segment.primary.object.checksum)
         {
@@ -271,117 +260,28 @@ impl IndexRebuildWorker {
             self.objects.store(),
             self.origin.clone(),
             &stream,
-            &scope.organization_id,
-            &task.dataset.id,
+            &task.dataset,
             &task.segment,
         )
         .await
     }
 }
 
-/// Builds the Tantivy archive of `segment` in the current format from its primary Parquet file and
-/// uploads it under a new artifact id. The file is read from `source` a row group at a time, only
-/// the columns the index is built from, and the archive goes through a local file: neither the
-/// file nor its index is ever held in memory whole.
+/// Builds the index bundle of `segment` in the current format from its primary Parquet file and
+/// uploads it under a new artifact id. The file is read from `source` a row group at a time and
+/// the bundle goes through a local file: neither the file nor its index is ever held in memory
+/// whole.
 pub(crate) async fn build_index_artifact(
     source: Arc<dyn ObjectStore>,
     origin: Arc<dyn ObjectStore>,
     stream: &StreamDefinition,
-    organization_id: &Id,
-    dataset_id: &PhysicalDatasetId,
+    dataset: &PhysicalDataset,
     segment: &DataSegment,
 ) -> Result<Artifact> {
-    let mut builder = TantivyArchiveBuilder::try_new(stream)
-        .map_err(|error| Error::internal(format!("tantivy builder: {error}")))?
-        .ok_or_else(|| Error::invalid("stream has no supported indexed columns"))?;
-
-    let columns = builder
-        .fields()
-        .keys()
-        .cloned()
-        .chain([TIMESTAMP_FIELD.to_owned()])
-        .collect::<Vec<_>>();
-
-    let columns = columns.iter().map(String::as_str).collect::<Vec<_>>();
-
-    let mut batches = ParquetReader::new(source.clone())
-        .stream_from_store(
-            source,
-            segment.primary.object.key.as_str(),
-            ReadOptions::new().with_columns(&columns),
-        )
-        .await?;
-
-    let mut rows = 0_usize;
-
-    while let Some(batch) = batches.next().await {
-        let batch = batch?;
-        rows += batch.num_rows();
-
-        if !add_batch_docs(&mut builder, stream, &batch)? {
-            return Err(Error::invalid("stream has no supported indexed columns"));
-        }
-    }
-
-    if rows == 0 {
-        return Err(Error::internal(
-            "primary artifact contained no record batches",
-        ));
-    }
-
-    upload_archive(
-        origin,
-        builder,
-        stream,
-        organization_id,
-        dataset_id,
-        segment,
-    )
-    .await
-}
-
-/// Uploads the archive `builder` holds as the Tantivy index of `segment`, under a new artifact id.
-pub(crate) async fn upload_archive(
-    origin: Arc<dyn ObjectStore>,
-    builder: TantivyArchiveBuilder,
-    stream: &StreamDefinition,
-    organization_id: &Id,
-    dataset_id: &PhysicalDatasetId,
-    segment: &DataSegment,
-) -> Result<Artifact> {
-    let artifact_id = ArtifactId::generate();
-    let artifact_type = ArtifactTypeId::builtin(type_id::builtin::ARTIFACT_TANTIVY);
-
-    let key = StorageLayout::artifact_key(
-        organization_id,
-        stream.stream_type,
-        dataset_id,
-        &segment.partition,
-        &segment.id,
-        &artifact_id,
-        &artifact_type,
-    );
-
-    let object = upload_tantivy_archive(origin, builder, key)
-        .await
-        .map_err(|error| Error::internal(format!("upload rebuilt index: {error}")))?;
-
-    Ok(Artifact {
-        id: artifact_id,
-        role: ArtifactRole::Index,
-        artifact_type,
-        format_version: tantivy_index::FORMAT_VERSION,
-        object,
-        source_artifact_id: Some(segment.primary.id.clone()),
-        source_checksum: Some(segment.primary.object.checksum.clone()),
-        schema_fingerprint: segment.primary.schema_fingerprint,
-        state: ArtifactState::Ready,
-        failure_reason: None,
-    })
-}
-
-fn truncate_error(error: &str) -> String {
-    error.chars().take(1024).collect()
+    reindex_segment(source, origin, stream, dataset, segment, true)
+        .await?
+        .bundle
+        .ok_or_else(|| Error::invalid("the segment has nothing to index"))
 }
 
 fn build_duration() -> &'static Histogram {

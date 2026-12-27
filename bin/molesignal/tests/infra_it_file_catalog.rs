@@ -166,6 +166,7 @@ fn ready_parquet_for(
         schema_fingerprint: None,
         state: ArtifactState::Ready,
         failure_reason: None,
+        sections: Vec::new(),
     }
 }
 
@@ -176,7 +177,7 @@ fn pending_tantivy(
     source: &ArtifactId,
 ) -> Artifact {
     let id = ArtifactId::generate();
-    let artifact_type = ArtifactTypeId::builtin(type_id::builtin::ARTIFACT_TANTIVY);
+    let artifact_type = ArtifactTypeId::builtin(type_id::builtin::ARTIFACT_INDEX);
     let key = StorageLayout::artifact_key(
         &h.scope.organization_id,
         domain::storage::StreamTypeId::LOGS,
@@ -202,6 +203,7 @@ fn pending_tantivy(
         schema_fingerprint: None,
         state: ArtifactState::Pending,
         failure_reason: None,
+        sections: Vec::new(),
     }
 }
 
@@ -1464,7 +1466,7 @@ async fn active_segment_indexes_are_replaced_in_place() {
                     indexed_at_micros: Some(indexed_at),
                     ..ColumnStats::default()
                 },
-                archive,
+                bundle: archive,
                 gc_not_before_micros: TimestampMicros::now().0 + HOUR_MICROS,
             },
         )

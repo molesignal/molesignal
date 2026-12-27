@@ -38,7 +38,10 @@ use crate::infra::{
         tantivy_pruner::{TantivyPruner, rewrite_match_calls},
         udfs::{build_extract_pattern_udf, build_mask_udf, compile_patterns},
     },
-    storage::minute_counts::{MinuteCountsCache, MinuteCountsKeys},
+    storage::{
+        index_bundle::SectionRef,
+        minute_counts::{MinuteCountsCache, MinuteCountsKeys},
+    },
 };
 
 #[cfg(test)]
@@ -181,11 +184,11 @@ impl DataFusionEngine {
         self
     }
 
-    /// Segment id → the object of the segment's minute counts.
-    pub fn with_minute_count_keys(mut self, keys: HashMap<String, String>) -> Self {
+    /// Segment id → where the segment's minute counts lie.
+    pub fn with_minute_count_keys(mut self, keys: HashMap<String, SectionRef>) -> Self {
         self.explicit_minute_count_keys = keys
             .into_iter()
-            .map(|(segment, key)| (segment, MinuteCountsKeys::own(key)))
+            .map(|(segment, counts)| (segment, MinuteCountsKeys::own(counts)))
             .collect();
 
         self

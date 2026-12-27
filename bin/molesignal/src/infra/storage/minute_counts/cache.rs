@@ -5,7 +5,7 @@
 //! its segment or its partition's manifest before they are published, so a read is kept, absence
 //! included; queries that miss the same key at once share one read.
 
-use std::{future::Future, sync::Arc};
+use std::{future::Future, ops::Range, sync::Arc};
 
 use futures::{StreamExt, stream};
 use kernel::{Error, Result};
@@ -13,6 +13,7 @@ use moka::future::Cache;
 use object_store::{ObjectStore, ObjectStoreExt, path::Path};
 
 use super::{MinuteCounts, PartitionCounts};
+use crate::infra::storage::index_bundle::SectionRef;
 
 /// Bytes of decoded counts kept, of segments' objects and of partitions' each.
 const CACHE_BYTES: u64 = 64 * 1024 * 1024;
@@ -20,21 +21,18 @@ const CACHE_BYTES: u64 = 64 * 1024 * 1024;
 /// Objects read at once by [`MinuteCountsCache::get_many`].
 const CONCURRENT_READS: usize = 16;
 
-/// Where a segment's minute counts are kept: its own object and, once its partition is sealed,
-/// the object of the partition, which holds them too and is read first.
+/// Where a segment's minute counts are kept: a section of its index bundle and, once its
+/// partition is sealed, the object of the partition, which holds them too and is read first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MinuteCountsKeys {
-    pub own: String,
+    pub own: SectionRef,
     pub sealed: Option<String>,
 }
 
 impl MinuteCountsKeys {
-    /// Counts kept in the segment's own object alone.
-    pub fn own(key: impl Into<String>) -> Self {
-        Self {
-            own: key.into(),
-            sealed: None,
-        }
+    /// Counts kept in the segment's index bundle alone.
+    pub fn own(own: SectionRef) -> Self {
+        Self { own, sealed: None }
     }
 }
 
@@ -79,8 +77,8 @@ impl MinuteCountsCache {
         if let Some(sealed) = &keys.sealed {
             let partition = kept(
                 &self.partitions,
-                sealed,
-                read(store, sealed, PartitionCounts::decode),
+                sealed.clone(),
+                read(store, sealed, None, PartitionCounts::decode),
             )
             .await;
 
@@ -91,8 +89,13 @@ impl MinuteCountsCache {
 
         kept(
             &self.segments,
-            &keys.own,
-            read(store, &keys.own, MinuteCounts::decode),
+            keys.own.key.clone(),
+            read(
+                store,
+                &keys.own.key,
+                Some(keys.own.range.clone()),
+                MinuteCounts::decode,
+            ),
         )
         .await
     }
@@ -122,13 +125,13 @@ fn weight(bytes: Option<usize>) -> u32 {
 /// The value kept for `key`, or what `reading` reads; a failed read is logged and not kept.
 async fn kept<T>(
     cache: &Cache<String, Option<Arc<T>>>,
-    key: &str,
+    key: String,
     reading: impl Future<Output = Result<Option<Arc<T>>>>,
 ) -> Option<Arc<T>>
 where
     T: Send + Sync + 'static,
 {
-    match cache.try_get_with(key.to_owned(), reading).await {
+    match cache.try_get_with(key.clone(), reading).await {
         Ok(value) => value,
         Err(error) => {
             tracing::warn!(object_key = key, %error, "minute counts unreadable");
@@ -137,20 +140,25 @@ where
     }
 }
 
+/// The counts in bytes `range` of the object at `key`, or in all of it.
 async fn read<T>(
     store: &dyn ObjectStore,
     key: &str,
+    range: Option<Range<u64>>,
     decode: fn(&[u8]) -> Result<T>,
 ) -> Result<Option<Arc<T>>> {
-    match store.get(&Path::from(key)).await {
-        Ok(result) => {
-            let bytes = result
-                .bytes()
-                .await
-                .map_err(|error| Error::internal(format!("collect minute counts: {error}")))?;
+    let path = Path::from(key);
 
-            Ok(Some(Arc::new(decode(&bytes)?)))
-        }
+    let read = match range {
+        Some(range) => store.get_range(&path, range).await,
+        None => match store.get(&path).await {
+            Ok(result) => result.bytes().await,
+            Err(error) => Err(error),
+        },
+    };
+
+    match read {
+        Ok(bytes) => Ok(Some(Arc::new(decode(&bytes)?))),
         Err(object_store::Error::NotFound { .. }) => Ok(None),
         Err(error) => Err(Error::internal(format!("read minute counts: {error}"))),
     }
@@ -183,10 +191,12 @@ mod tests {
     #[tokio::test]
     async fn counts_are_read_once_and_a_missing_object_is_none() {
         let store = InMemory::new();
-        put(&store, "counts", counts(4).encode().unwrap()).await;
+        let bytes = counts(4).encode().unwrap();
+        let keys = MinuteCountsKeys::own(SectionRef::whole("counts", bytes.len() as u64));
+
+        put(&store, "counts", bytes).await;
 
         let cache = MinuteCountsCache::default();
-        let keys = MinuteCountsKeys::own("counts");
 
         assert_eq!(
             cache.get(&store, "s1", &keys).await.as_deref(),
@@ -199,7 +209,11 @@ mod tests {
 
         assert!(
             cache
-                .get(&store, "s1", &MinuteCountsKeys::own("missing"))
+                .get(
+                    &store,
+                    "s1",
+                    &MinuteCountsKeys::own(SectionRef::whole("missing", 1))
+                )
                 .await
                 .is_none()
         );
@@ -213,6 +227,8 @@ mod tests {
         let mut partition = PartitionCounts::default();
         partition.insert("s1".into(), Arc::new(counts(1)));
 
+        let size = counts(10).encode().unwrap().len() as u64;
+
         put(&store, "p.minute_counts", partition.encode().unwrap()).await;
         put(&store, "s1.counts", counts(10).encode().unwrap()).await;
         put(&store, "s2.counts", counts(20).encode().unwrap()).await;
@@ -220,7 +236,7 @@ mod tests {
         let cache = MinuteCountsCache::default();
 
         let keys = |own: &str, sealed: &str| MinuteCountsKeys {
-            own: own.into(),
+            own: SectionRef::whole(own, size),
             sealed: Some(sealed.into()),
         };
 

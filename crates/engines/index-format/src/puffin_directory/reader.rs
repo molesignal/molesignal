@@ -29,7 +29,7 @@ use super::{
     empty_directory::get_empty_file_bytes,
 };
 use crate::puffin::{
-    BlobMetadata, PuffinMeta,
+    BlobMetadata, BlobTypes, PuffinMeta,
     reader::{PuffinBytesReader, PuffinTail},
 };
 
@@ -92,7 +92,7 @@ impl PuffinDirReader {
         let mut atomic_files = HashMap::new();
         let mut hot_cache = HotCache::default();
 
-        for blob in &meta.blobs {
+        for blob in tantivy_blobs(&meta) {
             let Some(tag) = blob.properties.get("blob_tag") else {
                 continue;
             };
@@ -188,10 +188,17 @@ impl PuffinDirReader {
     }
 }
 
+/// The blobs of the Tantivy index, without the sections of a segment's index bundle around it.
+fn tantivy_blobs(meta: &PuffinMeta) -> impl Iterator<Item = &BlobMetadata> {
+    meta.blobs
+        .iter()
+        .filter(|blob| blob.blob_type != BlobTypes::SectionV1)
+}
+
 fn blob_map(meta: &PuffinMeta) -> HashMap<PathBuf, Arc<BlobMetadata>> {
     let mut blobs = HashMap::new();
 
-    for blob in &meta.blobs {
+    for blob in tantivy_blobs(meta) {
         let Some(tag) = blob.properties.get("blob_tag") else {
             continue;
         };

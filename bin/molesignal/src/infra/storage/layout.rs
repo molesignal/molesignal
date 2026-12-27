@@ -207,7 +207,7 @@ impl StorageLayout {
     fn diagnostic_suffix(artifact_type: &ArtifactTypeId) -> &'static str {
         match artifact_type.as_str() {
             type_id::builtin::ARTIFACT_PARQUET => ".parquet",
-            type_id::builtin::ARTIFACT_TANTIVY => ".ttv",
+            type_id::builtin::ARTIFACT_INDEX => ".puffin",
             _ => "",
         }
     }
@@ -243,17 +243,17 @@ mod tests {
     }
 
     #[test]
-    fn tantivy_and_unknown_suffixes() {
-        let ttv = StorageLayout::artifact_key(
+    fn index_and_unknown_suffixes() {
+        let index = StorageLayout::artifact_key(
             &Id::from_string("o"),
             domain::storage::StreamTypeId::LOGS,
             &PhysicalDatasetId::from_string("d"),
             &partition(),
             &SegmentId::from_string("s"),
             &ArtifactId::from_string("a"),
-            &ArtifactTypeId::builtin(type_id::builtin::ARTIFACT_TANTIVY),
+            &ArtifactTypeId::builtin(type_id::builtin::ARTIFACT_INDEX),
         );
-        assert!(ttv.as_str().ends_with("/a.ttv"));
+        assert!(index.as_str().ends_with("/a.puffin"));
         let custom = StorageLayout::artifact_key(
             &Id::from_string("o"),
             domain::storage::StreamTypeId::LOGS,

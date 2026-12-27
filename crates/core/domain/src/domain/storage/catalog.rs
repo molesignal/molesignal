@@ -211,11 +211,11 @@ pub struct ReplaceSegmentIndexes {
     pub segment_id: SegmentId,
     /// The statistics rebuilt from the segment's primary file, with the time they were built.
     pub column_stats: ColumnStats,
-    /// The rebuilt archive, ready and built from the segment's primary file. The segment's live
-    /// Tantivy index, if it has one, is tombstoned and queued for GC either way: without a new
-    /// archive the segment is left without one.
-    pub archive: Option<Artifact>,
-    /// The earliest time the replaced archive may be deleted.
+    /// The rebuilt index bundle, ready and built from the segment's primary file. The segment's
+    /// live bundle, if it has one, is tombstoned and queued for GC either way: without a new one
+    /// the segment is left without.
+    pub bundle: Option<Artifact>,
+    /// The earliest time the replaced bundle may be deleted.
     pub gc_not_before_micros: i64,
 }
 

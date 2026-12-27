@@ -17,6 +17,7 @@ use bytes::Bytes;
 use domain::stream::{
     FieldDef, FieldType, StreamDefinition, StreamIndexType, StreamType, TextCompression,
 };
+use index_format::PuffinDirWriter;
 use kernel::{Error, Result};
 use object_store::ObjectStore;
 use parquet::{
@@ -36,13 +37,13 @@ use crate::infra::{
 
 mod catalog;
 pub(crate) mod column_stats;
-mod index_objects;
 mod metadata;
 mod streaming;
 mod trace_columns;
 pub(crate) mod upload;
 
 pub use catalog::FileLayout;
+pub(crate) use catalog::{checksum, pending_object, put_immutable};
 
 /// zstd level of every Parquet file written: about as fast to write as snappy, a smaller file
 /// to read from object storage, and decoding speed hardly depends on the level.
@@ -75,10 +76,10 @@ impl ParquetWriter {
     }
 }
 
-pub(crate) fn build_tantivy_bytes_for_batch(
+pub(crate) fn build_tantivy_dir_for_batch(
     stream: &StreamDefinition,
     batch: &RecordBatch,
-) -> Result<Option<Vec<u8>>> {
+) -> Result<Option<PuffinDirWriter>> {
     let mut builder = match TantivyArchiveBuilder::try_new(stream)
         .map_err(|error| Error::internal(format!("tantivy builder: {error}")))?
     {
@@ -90,11 +91,11 @@ pub(crate) fn build_tantivy_bytes_for_batch(
         return Ok(None);
     }
 
-    let bytes = builder
-        .commit_and_archive()
-        .map_err(|error| Error::internal(format!("tantivy commit_and_archive: {error}")))?;
+    let dir = builder
+        .commit_dir()
+        .map_err(|error| Error::internal(format!("tantivy commit: {error}")))?;
 
-    Ok(Some(bytes))
+    Ok(Some(dir))
 }
 
 /// Adds one Tantivy document per row of `batch`: the row's indexed text values, its numbers of
@@ -161,28 +162,6 @@ pub(crate) fn add_batch_docs(
     }
 
     Ok(true)
-}
-
-/// Commits a Tantivy archive into a local file off the async workers, then uploads the file
-/// to `key` in parts. Neither the archive nor its upload is held in memory.
-pub(crate) async fn upload_tantivy_archive(
-    store: Arc<dyn ObjectStore>,
-    builder: TantivyArchiveBuilder,
-    key: domain::storage::ObjectKey,
-) -> Result<domain::storage::StoredObject> {
-    let file = tempfile::Builder::new()
-        .prefix("molesignal-index-")
-        .tempfile()
-        .map_err(|error| Error::internal(format!("index archive file: {error}")))?;
-
-    let path = file.path().to_path_buf();
-
-    tokio::task::spawn_blocking(move || builder.commit_and_archive_to(&path))
-        .await
-        .map_err(|error| Error::internal(format!("index archive join: {error}")))?
-        .map_err(|error| Error::internal(format!("tantivy commit_and_archive: {error}")))?;
-
-    upload::ArtifactUpload::file(store, key, file.path()).await
 }
 
 /// Writer properties every Parquet file of `stream` is encoded with.

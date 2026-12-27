@@ -93,9 +93,12 @@ pub enum CompressionCodec {
     Zstd,
 }
 
-/// blob 语义类型。`TantivySegmentV1` = 单个 tantivy 段文件；`TantivyFooterV1` = 我们 bundle
-/// 进 puffin 的 tantivy segment-meta cache。各 variant 的 serde tag（`ms-ttv-*`）即写入
-/// puffin footer 的 blob 类型标识。
+/// What a blob holds; the serde tag of each variant (`ms-*`) is the type written in the footer.
+///
+/// - `TantivySegmentV1`: one file of a Tantivy index.
+/// - `TantivyFooterV1`: the ranges read to open the index, bundled in (see `HotCache`).
+/// - `SectionV1`: a section of a segment's index bundle other than Tantivy (filters, minute
+///   counts, a series index); its `blob_tag` is the section's name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum BlobTypes {
@@ -104,4 +107,6 @@ pub enum BlobTypes {
     TantivySegmentV1,
     #[serde(rename = "ms-ttv-footer-v1")]
     TantivyFooterV1,
+    #[serde(rename = "ms-section-v1")]
+    SectionV1,
 }

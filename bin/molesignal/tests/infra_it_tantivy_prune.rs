@@ -209,10 +209,10 @@ fn explicit_tantivy_key(segment: &DataSegment) -> String {
         .find(|artifact| {
             artifact.role == ArtifactRole::Index
                 && artifact.state == ArtifactState::Ready
-                && artifact.artifact_type.as_str() == type_id::builtin::ARTIFACT_TANTIVY
+                && artifact.artifact_type.as_str() == type_id::builtin::ARTIFACT_INDEX
                 && artifact.source_artifact_id.as_ref() == Some(&segment.primary.id)
         })
-        .expect("fixture has an explicit Tantivy Artifact")
+        .expect("fixture has an index bundle")
         .object
         .key
         .as_str()

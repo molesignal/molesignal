@@ -7,6 +7,7 @@ use domain::storage::{DatasetTypeId, logical_query_dataset_types};
 use futures::{StreamExt, TryStreamExt, stream};
 
 use super::*;
+use crate::infra::storage::index_bundle::SectionRef;
 
 /// Streams of one selector read at a time.
 const CONCURRENT_STREAMS: usize = 4;
@@ -17,13 +18,17 @@ pub(in crate::infra::query::promql) struct MetricSource {
     /// temporality metadata the evaluator needs. `None` reads every column.
     pub(in crate::infra::query::promql) sample_columns: Option<Vec<String>>,
     pub(in crate::infra::query::promql) files: Vec<QueryFile>,
-    /// Segment id → object key of its series index.
-    pub(in crate::infra::query::promql) series_keys: HashMap<String, String>,
+    /// Segment id → where its series index lies.
+    pub(in crate::infra::query::promql) series_keys: HashMap<String, SectionRef>,
     pub(in crate::infra::query::promql) buffered_batches: Vec<RecordBatch>,
 }
 
 /// The files of a stream, the keys of their series indexes and the buffered rows.
-type Stored = (Vec<QueryFile>, HashMap<String, String>, Vec<RecordBatch>);
+type Stored = (
+    Vec<QueryFile>,
+    HashMap<String, SectionRef>,
+    Vec<RecordBatch>,
+);
 
 impl PromQLEngine {
     /// The queryable streams that may hold the filter's metrics in `window`, by name, with what

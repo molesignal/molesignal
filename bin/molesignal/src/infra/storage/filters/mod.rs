@@ -6,14 +6,15 @@
 //!
 //! One encoding serves two places. Beside a sealed partition's manifest, one object holds the
 //! filters of every segment of the partition: exact fields get theirs from the segment's Tantivy
-//! dictionary, `bloom` and `ngram` fields copy theirs from the segment's own filter artifact. A
-//! segment not yet sealed has that artifact alone, holding only its own filters.
+//! dictionary, `bloom` and `ngram` fields copy theirs from the segment's own filters. A segment
+//! not yet sealed has its own alone, a section of its index bundle (see
+//! [`crate::infra::storage::index_bundle`]).
 //!
 //! A `bloom` field's filter holds its whole values; an `ngram` field's holds the byte trigrams of
 //! its values, lower-cased, so that a `LIKE` / `ILIKE` literal whose trigrams are not all present
-//! cannot occur in the file (see [`grams`]). A segment's own filter artifact also holds an `ngram`
-//! field's longer grams block by block, so a query reads only the rows that may hold the literal
-//! (see [`blocks`]).
+//! cannot occur in the file (see [`grams`]). A segment's own filters also hold an `ngram` field's
+//! longer grams block by block, so a query reads only the rows that may hold the literal (see
+//! [`blocks`]).
 
 use std::collections::HashMap;
 
@@ -129,6 +130,30 @@ impl Probe {
     }
 }
 
+/// Where a filter object lies: a whole object, beside a sealed partition's manifest, or a part of
+/// a segment's index bundle.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FilterRef {
+    pub key: String,
+    /// `(offset, length)` of the bytes up to the slices of the block filters (see
+    /// [`Filters::encode_split`]), for filters that are part of an object; `None` for a whole
+    /// object.
+    pub head: Option<(u64, u64)>,
+    /// Bytes of the filters, slices included; unused for a whole object.
+    pub len: u64,
+}
+
+impl FilterRef {
+    /// The whole object at `key`.
+    pub fn whole(key: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            head: None,
+            len: 0,
+        }
+    }
+}
+
 /// Filters by kind and field, then by segment id.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Filters {
@@ -225,6 +250,12 @@ impl Filters {
     /// The object: magic, header length, a JSON header of the entries, then their words; then the
     /// section of block filters, if there are any.
     pub fn encode(&self) -> Result<Bytes> {
+        self.encode_split().map(|(bytes, _)| bytes)
+    }
+
+    /// [`Self::encode`], and how many bytes of the object [`Self::decode_head`] needs: all but
+    /// the slices of the block filters, which a query reads where they lie.
+    pub fn encode_split(&self) -> Result<(Bytes, usize)> {
         let mut entries = Vec::new();
         let mut words = Vec::new();
 
@@ -254,11 +285,19 @@ impl Filters {
             out.put_u64_le(word);
         }
 
-        blocks::encode(&self.blocks, &mut out)?;
-        Ok(out.freeze())
+        let head = blocks::encode(&self.blocks, &mut out)?;
+        Ok((out.freeze(), head))
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
+        Self::decode_head(bytes, 0, bytes.len())
+    }
+
+    /// The filters of an object of `len` bytes that lies at byte `base` of the object it is
+    /// stored in, from `head`, its first bytes up to the slices of its block filters (see
+    /// [`Self::encode_split`]). The block filters' ranges ([`GramBlocks::ranges`]) are in the
+    /// object it is stored in.
+    pub fn decode_head(bytes: &[u8], base: u64, len: usize) -> Result<Self> {
         let invalid = || Error::internal("filter object is invalid");
 
         if bytes.len() < 8 || &bytes[..4] != MAGIC {
@@ -306,7 +345,7 @@ impl Filters {
             offset = end;
         }
 
-        filters.blocks = blocks::decode(bytes, offset)?;
+        filters.blocks = blocks::decode(bytes, offset, base, len)?;
         Ok(filters)
     }
 }

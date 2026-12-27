@@ -26,7 +26,7 @@ use tantivy::tokenizer::MAX_TOKEN_LEN;
 use super::{FilePruner, refutations::Refutations};
 use crate::infra::{
     query::catalog_source::CatalogQuerySource,
-    storage::filters::{Filters, LiteralGrams},
+    storage::filters::{FilterRef, Filters, LiteralGrams},
 };
 
 /// 同时读取的过滤器对象数。
@@ -214,7 +214,7 @@ pub(super) struct Step<'a> {
     pub(super) terms: &'a FilterTerms,
     pub(super) catalog: &'a CatalogQuerySource,
     pub(super) partitions: &'a HashMap<String, String>,
-    pub(super) segments: &'a HashMap<String, String>,
+    pub(super) segments: &'a HashMap<String, FilterRef>,
 }
 
 #[async_trait]
@@ -240,7 +240,7 @@ impl FilePruner for Step<'_> {
 }
 
 /// `files` 里，过滤器证明 `terms` 的一些原子不成立之后条件树仍可能成立的文件。`bloom_keys` 是
-/// 封存分区里每个段的分区过滤器对象，`filter_keys` 是每个段自己的过滤器 Artifact；分区对象读不出
+/// 封存分区里每个段的分区过滤器对象，`filter_keys` 是每个段索引包里自己的过滤器；分区对象读不出
 /// 时用段自己的。没有过滤器、或过滤器读不出的文件证明不了什么。
 async fn prune(
     source: &CatalogQuerySource,
@@ -248,7 +248,7 @@ async fn prune(
     terms: &FilterTerms,
     refutations: &mut Refutations,
     bloom_keys: &HashMap<String, String>,
-    filter_keys: &HashMap<String, String>,
+    filter_keys: &HashMap<String, FilterRef>,
 ) -> Vec<QueryFile> {
     if terms.is_empty() || (bloom_keys.is_empty() && filter_keys.is_empty()) {
         return files;
@@ -260,7 +260,7 @@ async fn prune(
         match source.partition_blooms(&key).await {
             Ok(filters) => filters,
             Err(error) => {
-                tracing::warn!(object_key = key, %error, "filters unreadable");
+                tracing::warn!(object_key = key.key, %error, "filters unreadable");
                 None
             }
         }
@@ -279,27 +279,30 @@ async fn refuted_segments<Load, Loading>(
     segments: impl IntoIterator<Item = String>,
     terms: &FilterTerms,
     bloom_keys: &HashMap<String, String>,
-    filter_keys: &HashMap<String, String>,
+    filter_keys: &HashMap<String, FilterRef>,
     load: Load,
 ) -> HashMap<String, Refuted>
 where
-    Load: Fn(String) -> Loading,
+    Load: Fn(FilterRef) -> Loading,
     Loading: Future<Output = Option<Arc<Filters>>>,
 {
     let mut refuted = HashMap::new();
-    let mut partitions: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut partitions: BTreeMap<FilterRef, Vec<String>> = BTreeMap::new();
     let mut own = Vec::new();
 
     for segment in segments {
         match bloom_keys.get(&segment) {
-            Some(key) => partitions.entry(key.clone()).or_default().push(segment),
+            Some(key) => partitions
+                .entry(FilterRef::whole(key.as_str()))
+                .or_default()
+                .push(segment),
             None => own.push(segment),
         }
     }
 
     own.extend(judge(partitions, terms, &load, &mut refuted).await);
 
-    let mut filters: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut filters: BTreeMap<FilterRef, Vec<String>> = BTreeMap::new();
 
     for segment in own {
         if let Some(key) = filter_keys.get(&segment) {
@@ -313,13 +316,13 @@ where
 
 /// 每个对象读一次，判完它覆盖的段；读不出的对象覆盖的段原样返回。
 async fn judge<Load, Loading>(
-    groups: BTreeMap<String, Vec<String>>,
+    groups: BTreeMap<FilterRef, Vec<String>>,
     terms: &FilterTerms,
     load: &Load,
     refuted: &mut HashMap<String, Refuted>,
 ) -> Vec<String>
 where
-    Load: Fn(String) -> Loading,
+    Load: Fn(FilterRef) -> Loading,
     Loading: Future<Output = Option<Arc<Filters>>>,
 {
     let mut unanswered = Vec::new();
@@ -562,7 +565,10 @@ mod tests {
             ("s2", "s2.filter"),
             ("s3", "s3.filter"),
             ("s4", "s4.filter"),
-        ]);
+        ])
+        .into_iter()
+        .map(|(segment, key)| (segment, FilterRef::whole(key)))
+        .collect();
 
         let read = std::sync::Mutex::new(Vec::new());
         let sql = "SELECT * FROM logs WHERE trace_id = 't'";
@@ -572,9 +578,9 @@ mod tests {
             &terms(sql),
             &bloom_keys,
             &filter_keys,
-            |key| {
-                read.lock().unwrap().push(key.clone());
-                let found = objects.get(key.as_str()).cloned();
+            |filters| {
+                read.lock().unwrap().push(filters.key.clone());
+                let found = objects.get(filters.key.as_str()).cloned();
                 async move { found }
             },
         )

@@ -19,7 +19,7 @@ use tantivy::{
 };
 
 use super::{FOOTER_CACHE_BLOB_TAG, MANAGED_JSON, META_JSON};
-use crate::puffin::{BlobTypes, writer::PuffinBytesWriter};
+use crate::puffin::{BlobTypes, PuffinMeta, writer::PuffinBytesWriter};
 
 #[derive(Debug)]
 pub struct PuffinDirWriter {
@@ -56,12 +56,20 @@ impl PuffinDirWriter {
     /// 写这个目录的 `IndexWriter` 要先结束：还在进行的段合并会改写 `meta.json`、删掉被合并的段。
     pub fn to_puffin_bytes(&self) -> Result<Vec<u8>> {
         let mut out: Vec<u8> = Vec::new();
-        self.write_puffin(&mut out)?;
+        self.write_puffin(&mut out, &[])?;
         Ok(out)
     }
 
     /// 同 [`Self::to_puffin_bytes`]，但写进 `out`（例如本地文件），返回写出的字节数。
-    pub fn write_puffin<W: io::Write>(&self, out: W) -> Result<u64> {
+    ///
+    /// `sections`, `(name, bytes)`, go first as [`BlobTypes::SectionV1`] blobs, so the small blobs
+    /// the reader opens the index with stay next to the footer. Also returns the directory written
+    /// into the footer, which says where each section lies.
+    pub fn write_puffin<W: io::Write>(
+        &self,
+        out: W,
+        sections: &[(&str, &[u8])],
+    ) -> Result<(u64, PuffinMeta)> {
         let files = committed_files(&self.mmap)?;
         let hot_cache = super::hot_cache::build(self.mmap.clone())?.encode();
 
@@ -70,11 +78,15 @@ impl PuffinDirWriter {
             written: 0,
         };
 
-        {
+        let meta = {
             let mut writer = PuffinBytesWriter::new(&mut counted);
 
             for (k, v) in self.properties.read().expect("poisoned").iter() {
                 writer.set_property(k.clone(), v.clone());
+            }
+
+            for (name, bytes) in sections {
+                writer.add_blob(bytes, BlobTypes::SectionV1, *name)?;
             }
 
             for path in files {
@@ -97,12 +109,12 @@ impl PuffinDirWriter {
                 FOOTER_CACHE_BLOB_TAG.to_string(),
             )?;
 
-            writer.finish()?;
-        }
+            writer.finish()?
+        };
 
         io::Write::flush(&mut counted.inner).map_err(|e| anyhow!("puffin flush: {e}"))?;
 
-        Ok(counted.written)
+        Ok((counted.written, meta))
     }
 }
 
