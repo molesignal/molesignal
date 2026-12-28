@@ -222,20 +222,17 @@ impl PromQLEngine {
         Ok(watermark)
     }
 
-    /// range 函数（rate / `*_over_time` / delta 等）的增量缓存求值。`compute` 是纯窗口
-    /// 求值（`(step_ts, 窗口样本, 样本元数据) -> Option<value>`），与未缓存路径共用
-    /// 同一份逻辑，保证同一 (step_ts, 窗口) 取值一致——只输出请求的步点 `start + n*step`。
-    pub(super) async fn eval_windowed_cached<F>(
+    /// range 函数（rate / `*_over_time` / delta 等）的增量缓存求值。`window` 与未缓存路径
+    /// （[`window_range`]）共用，保证同一 (step_ts, 窗口) 取值一致——只输出请求的步点
+    /// `start + n*step`。
+    pub(super) async fn eval_windowed_cached(
         &self,
         vs: &VectorSelector,
         range: Duration,
         func_key: &str,
         req: &QueryRequest,
-        compute: F,
-    ) -> Result<RangeVector>
-    where
-        F: Fn(i64, &[(i64, f64)], &[MetricSampleMetadata]) -> Option<f64>,
-    {
+        window: Window,
+    ) -> Result<RangeVector> {
         let agg = self
             .streaming
             .as_ref()
@@ -325,18 +322,11 @@ impl PromQLEngine {
                 let labels = Arc::new(s.labels.clone());
                 let mut sealed = Vec::new();
 
-                each_step_window_indices(
-                    &s.samples,
+                window.each_step(
+                    s,
                     Steps::new(plan.compute_lo, q_hi, step_us),
                     range_us,
-                    |t, _, lo, hi| {
-                        let samples = &s.samples[lo..hi];
-                        let metadata = s.metadata_slice(lo, hi);
-
-                        let Some(v) = compute(t, samples, metadata) else {
-                            return;
-                        };
-
+                    |t, v| {
                         points.push(RangePoint {
                             ts_us: t,
                             labels: labels.clone(),

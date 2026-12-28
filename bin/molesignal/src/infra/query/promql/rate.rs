@@ -3,7 +3,10 @@
 
 use super::*;
 
+mod counter;
 mod fold;
+
+pub(super) use counter::CounterSteps;
 
 /// 范围选择器在一个求值时刻读的窗口 `(end - range, end]`，微秒。`end` 已按选择器的 `@` 与
 /// `offset` 平移。
@@ -42,39 +45,6 @@ pub fn apply_rate_like(func: &str, series: Vec<Series>, window: RangeWindow) -> 
         .collect();
 
     InstantVector { items }
-}
-
-pub(super) fn apply_rate_like_range(
-    func: &str,
-    series: Vec<Series>,
-    range: Duration,
-    steps: Steps,
-) -> RangeVector {
-    let range_us = (range.as_micros() as i64).max(1);
-    let mut points = Vec::new();
-
-    for s in series {
-        let labels = Arc::new(s.labels.clone());
-
-        each_step_window_indices(&s.samples, steps, range_us, |t, end, lo, hi| {
-            let samples = &s.samples[lo..hi];
-            let metadata = s.metadata_slice(lo, hi);
-            let window = RangeWindow::new(end, range);
-
-            let Some(value) = rate_window_value_with_metadata(func, samples, metadata, window)
-            else {
-                return;
-            };
-
-            points.push(RangePoint {
-                ts_us: t,
-                labels: labels.clone(),
-                value,
-            });
-        });
-    }
-
-    RangeVector { points }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

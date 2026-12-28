@@ -123,22 +123,11 @@ pub(super) fn negate_range_vector(mut input: RangeVector) -> RangeVector {
 }
 
 /// 在 `steps` 的每个步点 `t` 回调它的窗口右端 `end`（见 [`Steps::window_end`]），与前置窗口
-/// `(end - range_us, end]` 内的样本切片（`samples` 须按 ts 升序）。
+/// `(end - range_us, end]` 内的样本 `samples[lo..hi]`（`samples` 须按 ts 升序）。
 ///
 /// 两指针实现：lo/hi 只单调前移，整条 series 共 O(samples + steps)。range 求值
 /// 一律走这里按 step 出点，而不是对窗口内每个原始样本各出一个点——后者输出规模
 /// 随采样密度线性、重扫成本随密度平方膨胀。
-pub(super) fn each_step_window<F>(samples: &[(i64, f64)], steps: Steps, range_us: i64, mut visit: F)
-where
-    F: FnMut(i64, i64, &[(i64, f64)]),
-{
-    each_step_window_indices(samples, steps, range_us, |t, end, lo, hi| {
-        visit(t, end, &samples[lo..hi])
-    });
-}
-
-/// Index-based variant used when per-sample sidecar metadata must stay aligned
-/// with the selected value window.
 pub(super) fn each_step_window_indices<F>(
     samples: &[(i64, f64)],
     steps: Steps,

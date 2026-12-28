@@ -45,39 +45,6 @@ pub(super) fn apply_range_vector_func(
     InstantVector { items }
 }
 
-/// range 路径：按 step 步进，对每个步点取其前置 `range` 窗口计算。
-pub(super) fn apply_range_vector_func_range(
-    func: &str,
-    series: Vec<Series>,
-    range: Duration,
-    steps: Steps,
-    params: RangeFuncParams,
-) -> RangeVector {
-    let range_us = (range.as_micros() as i64).max(1);
-    let mut points = Vec::new();
-
-    for s in series {
-        let labels = Arc::new(s.labels.clone());
-
-        // `t` 是外层的步点，与 Prometheus 一样作 `predict_linear` 回归的原点；窗口在 `end`。
-        each_step_window(&s.samples, steps, range_us, |t, end, win| {
-            let window = RangeWindow::new(end, range);
-
-            let Some(value) = range_vector_value(func, win, t, window, params) else {
-                return;
-            };
-
-            points.push(RangePoint {
-                ts_us: t,
-                labels: labels.clone(),
-                value,
-            });
-        });
-    }
-
-    RangeVector { points }
-}
-
 pub(super) fn range_vector_value(
     func: &str,
     samples: &[(i64, f64)],

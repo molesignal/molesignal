@@ -119,35 +119,6 @@ pub(super) fn apply_over_time(
     InstantVector { items }
 }
 
-pub(super) fn apply_over_time_range(
-    func: &str,
-    quantile: Option<f64>,
-    series: Vec<Series>,
-    range: Duration,
-    steps: Steps,
-) -> RangeVector {
-    let range_us = (range.as_micros() as i64).max(1);
-    let mut points = Vec::new();
-
-    for s in series {
-        let labels = Arc::new(s.labels.clone());
-
-        each_step_window(&s.samples, steps, range_us, |t, _, win| {
-            let Some(value) = apply_over_time_value(func, quantile, win) else {
-                return;
-            };
-
-            points.push(RangePoint {
-                ts_us: t,
-                labels: labels.clone(),
-                value,
-            });
-        });
-    }
-
-    RangeVector { points }
-}
-
 pub(super) fn apply_over_time_value(
     func: &str,
     quantile: Option<f64>,
@@ -228,30 +199,6 @@ pub(super) fn mad_value(values: Vec<f64>) -> f64 {
         .collect();
 
     quantile_value(deviations, 0.5)
-}
-
-/// 裸 instant-vector selector 的 range 求值：每个 step 取 `(t - 5min, t]` 内最新
-/// 样本（Prometheus staleness lookback 语义），而不是原样吐出窗口内全部原始样本。
-pub(super) fn samples_to_range_vector(series: Vec<Series>, steps: Steps) -> RangeVector {
-    let mut points = Vec::new();
-
-    for s in series {
-        let labels = Arc::new(s.labels.clone());
-
-        each_step_window(&s.samples, steps, STALENESS_LOOKBACK_US, |t, _, win| {
-            let Some(&(_, value)) = win.last() else {
-                return;
-            };
-
-            points.push(RangePoint {
-                ts_us: t,
-                labels: labels.clone(),
-                value,
-            });
-        });
-    }
-
-    RangeVector { points }
 }
 
 /// `histogram_quantile(q, sum by(le)(rate(metric_bucket[5m])))` over classic buckets, the way
