@@ -38,6 +38,7 @@ use crate::infra::{
 mod catalog;
 pub(crate) mod column_stats;
 mod metadata;
+mod metric_columns;
 mod streaming;
 mod trace_columns;
 pub(crate) mod upload;
@@ -169,15 +170,15 @@ pub(crate) fn add_batch_docs(
 /// The columns of `ngram` fields get block filters, one for every [`BLOCK_ROWS`] rows (see
 /// [`filters`](crate::infra::storage::filters)). A file with such a column has pages of
 /// [`BLOCK_ROWS`] rows in every column, so a scan skips each block the filters rule out without
-/// decompressing it, as long as the file is written a whole block at a time. The files of metrics
-/// and traces streams have such pages too, see [`block_pages`].
+/// decompressing it, as long as the file is written a whole block at a time. The files of traces
+/// streams have such pages too, see [`block_pages`].
 ///
-/// Times are stored as the differences between one row and the next, except in a metrics stream,
-/// whose rows start over with every series: hardly two rows of any other stream share a time, so a
-/// dictionary would hold all of them, and even a query for a few rows would decompress it.
-/// Integers with too many values for a dictionary (see [`DICTIONARY_BYTES`]) are stored the same
-/// way. Some columns of traces have settings of their own besides, see [`trace_columns`], and the
-/// text columns of logs are in the codec `text` names, see [`text_columns`].
+/// Times are stored as the differences between one row and the next: hardly two rows of a stream
+/// share a time, so a dictionary would hold all of them, and even a query for a few rows would
+/// decompress it. Integers with too many values for a dictionary (see [`DICTIONARY_BYTES`]) are
+/// stored the same way. Metrics files have settings of their own, see [`metric_columns`]; some
+/// columns of traces have settings of their own besides, see [`trace_columns`], and the text
+/// columns of logs are in the codec `text` names, see [`text_columns`].
 pub(super) fn writer_properties(
     stream: &StreamDefinition,
     schema: &ArrowSchema,
@@ -218,6 +219,10 @@ pub(super) fn writer_properties(
 
     if stream.stream_type == StreamType::TRACES {
         properties = trace_columns::encoded(properties, schema);
+    }
+
+    if stream.stream_type == StreamType::METRICS {
+        properties = metric_columns::encoded(properties, schema);
     }
 
     let ngram = ngram_columns(stream, schema);
@@ -277,10 +282,14 @@ fn parquet_bloom(field: &FieldDef) -> bool {
         }
 }
 
-/// Most rows a page of a file of `stream` holds, as [`writer_properties`] sets them: [`BLOCK_ROWS`]
-/// where [`block_pages`] holds, the Parquet default otherwise. A page may hold fewer, where its
-/// bytes run out first.
+/// Most rows a page of a file of `stream` holds, as [`writer_properties`] sets them: those of
+/// [`metric_columns`] in a metrics stream, [`BLOCK_ROWS`] where [`block_pages`] holds, the Parquet
+/// default otherwise. A page may hold fewer, where its bytes run out first.
 pub(crate) fn page_rows(stream: &StreamDefinition, schema: &ArrowSchema) -> usize {
+    if stream.stream_type == StreamType::METRICS {
+        return metric_columns::PAGE_ROWS;
+    }
+
     match block_pages(stream, schema) {
         true => BLOCK_ROWS,
         false => DEFAULT_DATA_PAGE_ROW_COUNT_LIMIT,
@@ -288,16 +297,10 @@ pub(crate) fn page_rows(stream: &StreamDefinition, schema: &ArrowSchema) -> usiz
 }
 
 /// Whether the files of `stream` have pages of [`BLOCK_ROWS`] rows: where it has `ngram` columns,
-/// for metrics and for traces.
-///
-/// - A file of a few thousand series holds tens of samples of each before compaction and hundreds
-///   an hour after, so a page of the default 20,000 rows mixes hundreds of series and a selector
-///   of ten would read most pages.
-/// - Opening a trace reads every column of a few dozen spans: with pages of the default size each
-///   column decompresses 20,000 rows for them.
+/// and for traces. Opening a trace reads every column of a few dozen spans: with pages of the
+/// default size each column decompresses 20,000 rows for them.
 fn block_pages(stream: &StreamDefinition, schema: &ArrowSchema) -> bool {
-    matches!(stream.stream_type, StreamType::METRICS | StreamType::TRACES)
-        || !ngram_columns(stream, schema).is_empty()
+    stream.stream_type == StreamType::TRACES || !ngram_columns(stream, schema).is_empty()
 }
 
 /// The columns of `schema` that hold `ngram` fields of `stream`: they get block filters.
@@ -489,10 +492,10 @@ mod tests {
         assert_eq!(codecs(&traces, TextCompression::Lz4)[1], "zstd");
     }
 
-    /// A stream with an `ngram` field, or of metrics, writes a page for every block; any other the
-    /// Parquet default.
+    /// A stream with an `ngram` field writes a page for every block, a metrics stream pages of its
+    /// own size; any other the Parquet default.
     #[test]
-    fn a_page_holds_a_block_of_rows_for_ngram_fields_and_metrics() {
+    fn a_page_holds_a_block_of_rows_for_ngram_fields() {
         let mut stream = sample_stream();
         let schema = to_arrow(&stream.schema);
 
@@ -508,16 +511,15 @@ mod tests {
         let mut metrics = sample_stream();
         metrics.stream_type = StreamType::METRICS;
 
-        assert_eq!(page_rows(&metrics, &schema), BLOCK_ROWS);
+        assert_eq!(page_rows(&metrics, &schema), metric_columns::PAGE_ROWS);
     }
 
-    /// Every time of a stream is stored as differences and read back as it was; those of metrics
-    /// keep their dictionary.
+    /// Every time of a stream is stored as differences and read back as it was.
     #[test]
-    fn times_are_stored_as_differences_except_in_metrics() {
+    fn times_are_stored_as_differences() {
         use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
-        for (stream_type, differences) in [(StreamType::LOGS, true), (StreamType::METRICS, false)] {
+        for stream_type in [StreamType::LOGS, StreamType::METRICS] {
             let mut stream = sample_stream();
             stream.stream_type = stream_type;
             let batch = sample_batch(&stream);
@@ -527,13 +529,12 @@ mod tests {
 
             let column = reader.metadata().row_group(0).column(0);
             assert_eq!(column.column_path().string(), TS_COL);
-            assert_eq!(
+            assert!(
                 column
                     .encodings()
-                    .any(|encoding| encoding == Encoding::DELTA_BINARY_PACKED),
-                differences
+                    .any(|encoding| encoding == Encoding::DELTA_BINARY_PACKED)
             );
-            assert_eq!(column.dictionary_page_offset().is_some(), !differences);
+            assert!(column.dictionary_page_offset().is_none());
 
             let read = reader.build().unwrap().next().unwrap().unwrap();
             assert_eq!(read.column(0), batch.column(0));
