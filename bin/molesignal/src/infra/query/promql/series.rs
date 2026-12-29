@@ -12,12 +12,14 @@ use super::*;
 mod columns;
 mod labels;
 mod merge;
+mod parts;
 mod runs;
 
 use std::hash::{BuildHasherDefault, Hasher};
 
 use columns::{MatcherColumns, label_columns, same_series_columns};
 use labels::SeriesLabels;
+pub(super) use parts::SeriesParts;
 
 use crate::infra::storage::series_index::{SeriesKey, series_key};
 

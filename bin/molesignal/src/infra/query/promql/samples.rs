@@ -28,33 +28,6 @@ mod indexed;
 mod parallel;
 
 impl PromQLEngine {
-    /// 拉取整个查询时间范围，以及 range 函数计算所需的前置窗口。
-    pub(super) async fn load_matrix_for_query_range(
-        &self,
-        vs: &VectorSelector,
-        matrix_range: Duration,
-        req: &QueryRequest,
-    ) -> Result<Vec<Series>> {
-        let span_us = req
-            .time_range
-            .end
-            .0
-            .saturating_sub(req.time_range.start.0)
-            .max(1);
-
-        let matrix_us = (matrix_range.as_micros() as i64).max(1);
-        let total_us = span_us.saturating_add(matrix_us).max(1);
-
-        self.load_matrix(
-            vs,
-            Duration::from_micros(total_us as u64),
-            req.time_range.end.0,
-            req,
-            None,
-        )
-        .await
-    }
-
     /// 从 `(at_us - range, at_us]` 拉一个 matrix（每个 series 的样本序列）。读到的行数超过
     /// `max_scan_rows` 时停下并报错。`kept` is as for [`scan`](Self::scan).
     pub(super) async fn load_matrix(
@@ -457,7 +430,7 @@ fn earliest_time(batches: &[RecordBatch]) -> Option<i64> {
 }
 
 /// The result of a read task: a panic goes on, as if the read had run here.
-fn joined<T>(result: std::result::Result<T, tokio::task::JoinError>) -> Result<T> {
+pub(super) fn joined<T>(result: std::result::Result<T, tokio::task::JoinError>) -> Result<T> {
     match result {
         Ok(value) => Ok(value),
         Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
