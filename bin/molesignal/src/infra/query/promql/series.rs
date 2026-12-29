@@ -155,8 +155,16 @@ impl SeriesSink for Series {
         true
     }
 
-    /// Sorts the samples by time, keeping the value read last for a repeated timestamp.
+    /// Sorts the samples by time, keeping the value read last for a repeated timestamp. A file
+    /// keeps a series' rows newest first: once each such run is turned, the runs of files joined
+    /// in order of time are sorted already, each time once, and nothing is left to sort.
     fn finish(&mut self) {
+        turn_newest_first_runs(&mut self.samples, &mut self.sample_metadata);
+
+        if self.samples.is_sorted_by(|a, b| a.0 < b.0) {
+            return;
+        }
+
         if !self.sample_metadata.is_empty() {
             debug_assert_eq!(self.samples.len(), self.sample_metadata.len());
 
@@ -167,43 +175,55 @@ impl SeriesSink for Series {
                 .collect::<Vec<_>>();
 
             combined.sort_by_key(|(sample, _)| sample.0);
-            let mut deduplicated: Vec<((i64, f64), MetricSampleMetadata)> =
-                Vec::with_capacity(combined.len());
-
-            for point in combined {
-                if let Some(last) = deduplicated.last_mut()
-                    && last.0.0 == point.0.0
-                {
-                    *last = point;
-                    continue;
-                }
-
-                deduplicated.push(point);
-            }
-
-            (self.samples, self.sample_metadata) = deduplicated.into_iter().unzip();
+            combined.dedup_by(|later, kept| keep_later(later, kept, |(sample, _)| sample.0));
+            (self.samples, self.sample_metadata) = combined.into_iter().unzip();
             return;
         }
 
-        self.samples.sort_by_key(|&(t, _)| t);
         // Multiple batches can contain the same series/timestamp (for example
         // retrying an intake). Keep the most recently materialized value so a
         // duplicate point cannot create a zero-duration or artificial reset.
-        let mut deduplicated: Vec<(i64, f64)> = Vec::with_capacity(self.samples.len());
+        self.samples.sort_by_key(|&(t, _)| t);
+        self.samples
+            .dedup_by(|later, kept| keep_later(later, kept, |sample| sample.0));
+    }
+}
 
-        for sample in self.samples.drain(..) {
-            if let Some(last) = deduplicated.last_mut()
-                && last.0 == sample.0
-            {
-                *last = sample;
-                continue;
-            }
+/// Reverses in place every run of samples in strictly decreasing time, with their metadata, if
+/// any. Two samples of one time are never in one such run, so the order of those that share a time,
+/// which decides the one kept, stays as read.
+fn turn_newest_first_runs(samples: &mut [(i64, f64)], metadata: &mut [MetricSampleMetadata]) {
+    let mut start = 0;
 
-            deduplicated.push(sample);
+    while start < samples.len() {
+        let mut end = start + 1;
+
+        while end < samples.len() && samples[end].0 < samples[end - 1].0 {
+            end += 1;
         }
 
-        self.samples = deduplicated;
+        if end - start > 1 {
+            samples[start..end].reverse();
+
+            if let Some(metadata) = metadata.get_mut(start..end) {
+                metadata.reverse();
+            }
+        }
+
+        start = end;
     }
+}
+
+/// For `dedup_by` over sorted samples: whether `later` has the time of `kept`, which then takes
+/// its place, so that of the samples of one time the one read last is kept.
+fn keep_later<T: Copy>(later: &mut T, kept: &mut T, time: impl Fn(&T) -> i64) -> bool {
+    let same = time(later) == time(kept);
+
+    if same {
+        *kept = *later;
+    }
+
+    same
 }
 
 /// The series a materializing scan finished, with their labels.

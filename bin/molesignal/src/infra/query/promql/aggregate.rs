@@ -5,9 +5,11 @@ use super::*;
 
 mod input;
 mod range_groups;
+mod step_groups;
 
 pub(super) use input::is_rate_function;
 pub(super) use range_groups::group_range_points;
+pub(super) use step_groups::{StepFold, StepGroups};
 
 pub(super) fn apply_topk_bottomk(
     op: &str,

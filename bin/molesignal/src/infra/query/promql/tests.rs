@@ -580,9 +580,9 @@ fn rate_and_increase_extrapolate_to_the_window_edges() {
         }]
     };
 
-    let value = |func: &str, at: i64| {
+    let value = |func: &'static str, at: i64| {
         let steps = Steps::new(at, at, STEP);
-        let out = apply_rate_like_range(func, series(), Duration::from_secs(300), steps);
+        let out = window_range(Window::Rate(func), series(), 300_000_000, steps);
         assert_eq!(out.points.len(), 1, "{func} at {at}");
         out.points[0].value
     };
@@ -849,11 +849,15 @@ fn avg_over_time_range_uses_trailing_window() {
         samples: vec![(0, 10.0), (60_000_000, 20.0), (120_000_000, 30.0)],
         ..Default::default()
     }];
-    let range = apply_over_time_range(
-        "avg_over_time",
-        None,
+    let function = Window::OverTime {
+        func: "avg_over_time",
+        quantile: None,
+    };
+
+    let range = window_range(
+        function,
         series,
-        Duration::from_secs(120),
+        120_000_000,
         Steps::new(60_000_000, 120_000_000, 60_000_000),
     );
     assert_eq!(range.points.len(), 2);
@@ -1395,10 +1399,10 @@ fn rate_range_emits_timestamped_points() {
         samples: vec![(0, 0.0), (60_000_000, 60.0), (120_000_000, 120.0)],
         ..Default::default()
     }];
-    let range = apply_rate_like_range(
-        "rate",
+    let range = window_range(
+        Window::Rate("rate"),
         series,
-        Duration::from_secs(120),
+        120_000_000,
         Steps::new(0, 120_000_000, 60_000_000),
     );
     assert_eq!(range.points.len(), 2);
@@ -2138,11 +2142,12 @@ fn each_step_window_matches_bruteforce() {
     let samples: Vec<(i64, f64)> = (0..500).map(|i| (i * 3_000_000, i as f64)).collect();
     let (start, end, step, range) = (10_000_000_i64, 1_400_000_000, 70_000_000, 120_000_000);
     let mut steps = 0usize;
-    each_step_window(
+    each_step_window_indices(
         &samples,
         Steps::new(start, end, step),
         range,
-        |t, _, win| {
+        |t, _, lo, hi| {
+            let win = &samples[lo..hi];
             let expect: Vec<(i64, f64)> = samples
                 .iter()
                 .copied()
@@ -2164,10 +2169,10 @@ fn rate_range_output_bounded_by_step_not_sample_density() {
         samples,
         ..Default::default()
     }];
-    let out = apply_rate_like_range(
-        "rate",
+    let out = window_range(
+        Window::Rate("rate"),
         series,
-        Duration::from_secs(300),
+        300_000_000,
         Steps::new(0, 3_600_000_000, 60_000_000),
     );
     // 61 个步点（0..=3600s @60s）；t=0 窗口只有 1 个样本被跳过。
@@ -2191,7 +2196,12 @@ fn samples_to_range_vector_steps_with_staleness_lookback() {
         samples: vec![(0, 1.0), (30_000_000, 2.0), (60_000_000, 3.0)],
         ..Default::default()
     }];
-    let out = samples_to_range_vector(series, Steps::new(0, 600_000_000, 30_000_000));
+    let out = window_range(
+        Window::Latest,
+        series,
+        STALENESS_LOOKBACK_US,
+        Steps::new(0, 600_000_000, 30_000_000),
+    );
     let vals: Vec<(i64, f64)> = out.points.iter().map(|p| (p.ts_us, p.value)).collect();
     // t=0 → 1.0；t=30s → 2.0；t=60s..330s → 3.0；t≥360s 窗口 (t-300s, t] 已空。
     assert_eq!(vals.len(), 12);

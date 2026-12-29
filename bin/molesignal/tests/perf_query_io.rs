@@ -984,7 +984,17 @@ fn metric_names(others: usize) -> Vec<String> {
         .collect()
 }
 
-/// One hour of counters sampled every minute for each of the 1600 series of every metric.
+/// Seconds between two samples of a series: `PROMQL_IO_SAMPLE_SECONDS`, a minute by default.
+fn sample_seconds() -> usize {
+    std::env::var("PROMQL_IO_SAMPLE_SECONDS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .filter(|seconds| (1..=3600).contains(seconds) && 3600 % seconds == 0)
+        .unwrap_or(60)
+}
+
+/// One hour of counters sampled every [`sample_seconds`] for each of the 1600 series of every
+/// metric.
 fn metric_batch(hour: usize, hour_start: i64, metrics: &[String]) -> RecordBatch {
     let mut timestamps = Vec::new();
     let mut names = Vec::new();
@@ -994,9 +1004,11 @@ fn metric_batch(hour: usize, hour_start: i64, metrics: &[String]) -> RecordBatch
     let mut methods = Vec::new();
     let mut codes = Vec::new();
 
+    let every = sample_seconds();
+
     for metric in metrics {
-        for minute in 0..60 {
-            let at = hour_start + minute as i64 * MINUTE_MICROS;
+        for minute in 0..3600 / every {
+            let at = hour_start + minute as i64 * every as i64 * 1_000_000;
 
             for service in 0..SERVICES {
                 for instance in 0..INSTANCES {
@@ -1007,7 +1019,9 @@ fn metric_batch(hour: usize, hour_start: i64, metrics: &[String]) -> RecordBatch
 
                             timestamps.push(at);
                             names.push(metric.as_str());
-                            values.push((hour * 60 + minute) as f64 * (1 + series % 7) as f64);
+                            values.push(
+                                (hour * 3600 / every + minute) as f64 * (1 + series % 7) as f64,
+                            );
                             services.push(format!("svc-{service}"));
                             instances.push(format!("10.0.{service}.{instance}:9090"));
                             methods.push(*method);
@@ -1340,5 +1354,95 @@ async fn promql_io_by_selector() {
 
             report_promql(scenario, name, &sample);
         }
+    }
+}
+
+/// CPU of PromQL range evaluation: the same day of every series aggregated by service at a step of
+/// one minute, against the instant query over that day, which folds the samples as they are read.
+/// The difference is what evaluating 1440 steps costs.
+///
+/// `PROMQL_RANGE_BENCH=1 cargo test --release --test perf_query_io promql_range -- --nocapture`;
+/// `PROMQL_RANGE_ONLY` runs only the queries whose name contains it, `PROMQL_RANGE_RUNS` times
+/// (default 5).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn promql_range_by_step() {
+    if std::env::var("PROMQL_RANGE_BENCH").is_err() {
+        eprintln!("PromQL range benchmark skipped: PROMQL_RANGE_BENCH is not set");
+        return;
+    }
+
+    let hours = std::env::var("PROMQL_IO_HOURS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(24);
+
+    let store = Arc::new(SlowStore::new(Duration::ZERO, f64::MAX));
+    let metrics = write_metrics(store.clone(), hours, 0).await;
+    let (from, to) = (BASE_MICROS, BASE_MICROS + hours as i64 * HOUR_MICROS);
+
+    let queries = [
+        (
+            "instant",
+            "sum by (service) (rate(http_requests_total[1d]))",
+            None,
+        ),
+        (
+            "range 1m",
+            "sum by (service) (rate(http_requests_total[5m]))",
+            Some(MINUTE_MICROS),
+        ),
+        (
+            "range 1m, by series",
+            "rate(http_requests_total[5m])",
+            Some(MINUTE_MICROS),
+        ),
+        (
+            "range 1m, selector",
+            "sum by (service) (http_requests_total)",
+            Some(MINUTE_MICROS),
+        ),
+    ];
+
+    println!("\n| query | step | runs (ms) | points |");
+    println!("|---|---|---|---|");
+
+    let only = std::env::var("PROMQL_RANGE_ONLY").ok();
+
+    let repeats = std::env::var("PROMQL_RANGE_RUNS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(5);
+
+    for (name, query, step) in queries {
+        if only
+            .as_ref()
+            .is_some_and(|only| !name.contains(only.as_str()))
+        {
+            continue;
+        }
+
+        let engine = promql_engine(&metrics, &store, None);
+        let mut runs = Vec::new();
+        let mut points = 0;
+
+        for _ in 0..repeats {
+            let request = QueryRequest {
+                org_id: metrics.stream.org_id.clone(),
+                language: QueryLanguage::Promql,
+                statement: query.to_owned(),
+                time_range: TimeRange::new(TimestampMicros(from), TimestampMicros(to)),
+                stream: None,
+                limit: None,
+                step,
+                federation_clusters: Vec::new(),
+            };
+
+            let started = Instant::now();
+            let result = engine.execute(request).await.expect("promql query");
+            runs.push(started.elapsed().as_millis());
+            points = result.rows.len();
+        }
+
+        println!("| {name} | {step:?} | {runs:?} | {points} |");
     }
 }

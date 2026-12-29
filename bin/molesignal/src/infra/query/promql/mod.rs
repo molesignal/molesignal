@@ -96,6 +96,7 @@ mod labels;
 mod math;
 mod metric_name;
 mod metric_source;
+mod range_eval;
 mod range_funcs;
 mod rate;
 mod results;
@@ -105,6 +106,7 @@ mod step;
 #[cfg(test)]
 mod tests;
 mod types;
+mod window;
 
 use aggregate::*;
 use args::*;
@@ -130,6 +132,7 @@ use series::*;
 use step::{Steps, range_step_us, validate_range_step};
 pub use types::{InstantVector, LabelSet, MetricSampleMetadata, MetricTemporality, Series};
 use types::{RangePoint, RangeVector};
+use window::*;
 
 /// Prometheus staleness lookback：instant 取样与裸 selector range 步进时向前
 /// 回看的窗口。
@@ -359,324 +362,6 @@ impl PromQLEngine {
 // =====================================================================
 
 impl PromQLEngine {
-    async fn eval_range(&self, expr: &Expr, req: &QueryRequest) -> Result<Option<RangeVector>> {
-        match expr {
-            Expr::Paren(p) => Box::pin(self.eval_range(&p.expr, req)).await,
-            Expr::Unary(unary) => self.eval_range_unary(unary, req).await,
-            Expr::Binary(binary) => self.eval_range_binary(binary, req).await,
-            Expr::Aggregate(agg) => self.eval_range_aggregate(agg, req).await,
-            Expr::Call(call) => self
-                .eval_range_call(call, req)
-                .await?
-                .map(|vector| after_function_range(call.func.name, vector))
-                .transpose(),
-            Expr::VectorSelector(vs) => self.eval_range_vector_selector(vs, req).await.map(Some),
-            _ => Ok(None),
-        }
-    }
-
-    async fn eval_range_unary(
-        &self,
-        unary: &UnaryExpr,
-        req: &QueryRequest,
-    ) -> Result<Option<RangeVector>> {
-        let Some(inner) = Box::pin(self.eval_range(&unary.expr, req)).await? else {
-            return Ok(None);
-        };
-
-        drop_name_range(negate_range_vector(inner)).map(Some)
-    }
-
-    async fn eval_range_binary(
-        &self,
-        binary: &BinaryExpr,
-        req: &QueryRequest,
-    ) -> Result<Option<RangeVector>> {
-        validate_binary_modifier(binary)?;
-
-        let lhs_is_scalar = expr_is_scalar(binary.lhs.as_ref());
-        let rhs_is_scalar = expr_is_scalar(binary.rhs.as_ref());
-
-        match (lhs_is_scalar, rhs_is_scalar) {
-            (true, true) => Ok(None),
-            (true, false) => {
-                let lhs =
-                    Box::pin(self.eval(binary.lhs.as_ref(), req, req.time_range.end.0)).await?;
-                let lhs = scalar_value(lhs, "binary lhs")?;
-
-                let Some(rhs) = Box::pin(self.eval_range(binary.rhs.as_ref(), req)).await? else {
-                    return Ok(None);
-                };
-
-                apply_binary_range_scalar(binary, lhs, rhs, true).map(Some)
-            }
-            (false, true) => {
-                let Some(lhs) = Box::pin(self.eval_range(binary.lhs.as_ref(), req)).await? else {
-                    return Ok(None);
-                };
-
-                let rhs =
-                    Box::pin(self.eval(binary.rhs.as_ref(), req, req.time_range.end.0)).await?;
-                let rhs = scalar_value(rhs, "binary rhs")?;
-                apply_binary_range_scalar(binary, rhs, lhs, false).map(Some)
-            }
-            (false, false) => {
-                let Some(lhs) = Box::pin(self.eval_range(binary.lhs.as_ref(), req)).await? else {
-                    return Ok(None);
-                };
-
-                let Some(rhs) = Box::pin(self.eval_range(binary.rhs.as_ref(), req)).await? else {
-                    return Ok(None);
-                };
-
-                apply_binary_range(binary, lhs, rhs).map(Some)
-            }
-        }
-    }
-
-    async fn eval_range_aggregate(
-        &self,
-        agg: &AggregateExpr,
-        req: &QueryRequest,
-    ) -> Result<Option<RangeVector>> {
-        let Some(inner) = Box::pin(self.eval_range(&agg.expr, req)).await? else {
-            return Ok(None);
-        };
-
-        let op_name = agg.op.to_string();
-        let modifier = agg.modifier.clone();
-
-        match op_name.as_str() {
-            "topk" | "bottomk" => {
-                let k = self
-                    .eval_aggregate_param(agg, req, req.time_range.end.0)
-                    .await?;
-
-                return apply_topk_bottomk_range(op_name.as_str(), k, inner, modifier.as_ref())
-                    .map(Some);
-            }
-            "limitk" => {
-                let k = self
-                    .eval_aggregate_param(agg, req, req.time_range.end.0)
-                    .await?;
-
-                return apply_limitk_range(k, inner, modifier.as_ref()).map(Some);
-            }
-            "limit_ratio" => {
-                let ratio = self
-                    .eval_aggregate_param(agg, req, req.time_range.end.0)
-                    .await?;
-
-                return apply_limit_ratio_range(ratio, inner).map(Some);
-            }
-            _ => {}
-        }
-
-        let param = match op_name.as_str() {
-            "quantile" => Some(AggregateParam::Scalar(
-                self.eval_aggregate_param(agg, req, req.time_range.end.0)
-                    .await?,
-            )),
-            "count_values" => Some(AggregateParam::LabelName(aggregate_string_param(agg)?)),
-            _ => None,
-        };
-
-        let grouped = group_range_points(&inner.points, modifier.as_ref());
-        let mut points = Vec::with_capacity(grouped.len());
-
-        for ((ts_us, labels), values) in grouped {
-            for (labels, value) in
-                apply_regular_aggregate(op_name.as_str(), labels, values, param.as_ref())?
-            {
-                points.push(RangePoint {
-                    ts_us,
-                    labels: Arc::new(labels),
-                    value,
-                });
-            }
-        }
-
-        Ok(Some(RangeVector { points }))
-    }
-
-    async fn eval_range_call(
-        &self,
-        call: &Call,
-        req: &QueryRequest,
-    ) -> Result<Option<RangeVector>> {
-        let func_name = call.func.name;
-
-        match func_name {
-            name if is_rate_function(name) => {
-                let arg = expr_arg(&call.args, 0, func_name)?;
-
-                if let Some(ms) = self.cacheable_matrix(arg) {
-                    let range = ms.range;
-
-                    let rv = self
-                        .eval_windowed_cached(
-                            &ms.vs,
-                            range,
-                            func_name,
-                            req,
-                            move |t, win, metadata| {
-                                let window = RangeWindow::new(t, range);
-                                rate_window_value_with_metadata(func_name, win, metadata, window)
-                            },
-                        )
-                        .await?;
-
-                    return Ok(Some(rv));
-                }
-
-                let Some((series, range, steps)) = self.eval_matrix_input_range(arg, req).await?
-                else {
-                    return Ok(None);
-                };
-
-                Ok(Some(apply_rate_like_range(func_name, series, range, steps)))
-            }
-            name if is_over_time_function(name) => {
-                let (quantile, matrix_idx) = over_time_args(name, &call.args)?;
-                let arg = expr_arg(&call.args, matrix_idx, name)?;
-
-                if let Some(ms) = self.cacheable_matrix(arg) {
-                    let func_key = format!("{name}|q={quantile:?}");
-
-                    let rv = self
-                        .eval_windowed_cached(
-                            &ms.vs,
-                            ms.range,
-                            &func_key,
-                            req,
-                            move |_t, win, _metadata| apply_over_time_value(name, quantile, win),
-                        )
-                        .await?;
-
-                    return Ok(Some(rv));
-                }
-
-                let Some((series, range, steps)) = self.eval_matrix_input_range(arg, req).await?
-                else {
-                    return Ok(None);
-                };
-
-                Ok(Some(apply_over_time_range(
-                    name, quantile, series, range, steps,
-                )))
-            }
-            name if is_range_vector_function(name) => {
-                let params = range_vector_args(name, &call.args)?;
-                let arg = expr_arg(&call.args, 0, name)?;
-
-                if let Some(ms) = self.cacheable_matrix(arg) {
-                    let range = ms.range;
-
-                    let func_key = format!(
-                        "{name}|pt={}|sf={}|tf={}",
-                        params.predict_t, params.hw_sf, params.hw_tf
-                    );
-
-                    let rv = self
-                        .eval_windowed_cached(
-                            &ms.vs,
-                            range,
-                            &func_key,
-                            req,
-                            move |t, win, _metadata| {
-                                range_vector_value(name, win, t, RangeWindow::new(t, range), params)
-                            },
-                        )
-                        .await?;
-
-                    return Ok(Some(rv));
-                }
-
-                let Some((series, range, steps)) = self.eval_matrix_input_range(arg, req).await?
-                else {
-                    return Ok(None);
-                };
-
-                Ok(Some(apply_range_vector_func_range(
-                    name, series, range, steps, params,
-                )))
-            }
-            "label_replace" => {
-                let args = label_replace_args(&call.args)?;
-
-                let Some(inner) = Box::pin(self.eval_range(&args.expr, req)).await? else {
-                    return Ok(None);
-                };
-
-                Ok(Some(apply_label_replace_range(inner, &args)))
-            }
-            "label_join" => {
-                let args = label_join_args(&call.args)?;
-
-                let Some(inner) = Box::pin(self.eval_range(&args.expr, req)).await? else {
-                    return Ok(None);
-                };
-
-                Ok(Some(apply_label_join_range(inner, &args)))
-            }
-            name if is_sample_math_function(name) => {
-                let input_expr = expr_arg(&call.args, 0, name)?;
-
-                let Some(inner) = Box::pin(self.eval_range(input_expr, req)).await? else {
-                    return Ok(None);
-                };
-
-                let params = self
-                    .sample_math_params(name, &call.args, req, req.time_range.end.0)
-                    .await?;
-
-                apply_sample_math_range(name, inner, params).map(Some)
-            }
-            name if is_datetime_function(name) => {
-                // 无参 datetime() = vector(time())：range 路径无 series 可映射，
-                // 退回 instant 求值（与 time()/scalar 等同行为）。
-                if call.args.is_empty() {
-                    return Ok(None);
-                }
-
-                let input_expr = expr_arg(&call.args, 0, name)?;
-
-                let Some(inner) = Box::pin(self.eval_range(input_expr, req)).await? else {
-                    return Ok(None);
-                };
-
-                Ok(Some(apply_datetime_range(name, inner)))
-            }
-            "timestamp" => {
-                let input_expr = expr_arg(&call.args, 0, "timestamp")?;
-
-                let Some(inner) = Box::pin(self.eval_range(input_expr, req)).await? else {
-                    return Ok(None);
-                };
-
-                Ok(Some(apply_timestamp_range(inner)))
-            }
-            _ => Ok(None),
-        }
-    }
-
-    async fn eval_range_vector_selector(
-        &self,
-        vs: &VectorSelector,
-        req: &QueryRequest,
-    ) -> Result<RangeVector> {
-        // 多拉一个 staleness lookback，保证最早的步点也能向前找到样本。
-        let series = self
-            .load_matrix_for_query_range(
-                vs,
-                Duration::from_micros(STALENESS_LOOKBACK_US as u64),
-                req,
-            )
-            .await?;
-
-        Ok(samples_to_range_vector(series, Steps::of_selector(vs, req)))
-    }
-
     /// instant evaluator：在 `at_us` 这个时间点对 expr 求值。
     async fn eval(&self, expr: &Expr, req: &QueryRequest, at_us: i64) -> Result<InstantVector> {
         match expr {
@@ -1020,28 +705,6 @@ impl PromQLEngine {
             }
             other => Err(Error::invalid(format!(
                 "expected a range-vector argument (`metric[5m]` or subquery `expr[5m:1m]`), got {other:?}"
-            ))),
-        }
-    }
-
-    /// range 查询路径：matrix selector 一次拉整段，连同它每一步读的窗口；子查询返回 `None` 让
-    /// 外层回退到 instant（避免外层步进 × 子查询步进的双重开销）。
-    async fn eval_matrix_input_range(
-        &self,
-        arg: &Expr,
-        req: &QueryRequest,
-    ) -> Result<Option<(Vec<Series>, Duration, Steps)>> {
-        match arg {
-            Expr::MatrixSelector(ms) => {
-                let series = self
-                    .load_matrix_for_query_range(&ms.vs, ms.range, req)
-                    .await?;
-
-                Ok(Some((series, ms.range, Steps::of_selector(&ms.vs, req))))
-            }
-            Expr::Subquery(_) => Ok(None),
-            other => Err(Error::invalid(format!(
-                "expected a range-vector argument, got {other:?}"
             ))),
         }
     }

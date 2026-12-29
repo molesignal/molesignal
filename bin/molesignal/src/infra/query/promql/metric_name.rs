@@ -16,7 +16,7 @@ pub(super) const METRIC_NAME_LABEL: &str = "__name__";
 
 /// Functions whose output keeps the input's metric name: they pass samples through unchanged
 /// (`last_over_time`, the sorts) or edit labels themselves (`label_replace`, `label_join`).
-fn function_keeps_name(name: &str) -> bool {
+pub(super) fn function_keeps_name(name: &str) -> bool {
     matches!(
         name,
         "label_replace"
