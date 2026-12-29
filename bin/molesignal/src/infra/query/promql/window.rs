@@ -2,10 +2,15 @@
 // Copyright (c) 2026 MoleSignal Authors
 
 //! The functions of a range selector's window, `rate` and the like, `*_over_time`, `delta` and the
-//! like, and a bare selector's latest sample, evaluated at every step of a range query one series
-//! after another, whether the steps are cached ([`incremental`](super::incremental)) or not.
+//! like, and a bare selector's latest sample, evaluated at every step of a range query, whether the
+//! steps are cached ([`incremental`](super::incremental)) or not; a selector read whole is
+//! evaluated a few series at a time on the query threads ([`parallel`]).
 
 use super::*;
+
+mod parallel;
+
+pub(super) use parallel::window_range;
 
 /// A function of the samples of one window of a series.
 #[derive(Debug, Clone, Copy)]
@@ -139,28 +144,4 @@ impl Window {
 /// The microseconds of a selector's range, one at least.
 pub(super) fn range_micros(range: Duration) -> i64 {
     (range.as_micros() as i64).max(1)
-}
-
-/// `window` at every step of every series, over windows of `range_us`.
-pub(super) fn window_range(
-    window: Window,
-    series: Vec<Series>,
-    range_us: i64,
-    steps: Steps,
-) -> RangeVector {
-    let mut points = Vec::new();
-
-    for s in &series {
-        let labels = Arc::new(s.labels.clone());
-
-        window.each_step(s, steps, range_us, |ts_us, value| {
-            points.push(RangePoint {
-                ts_us,
-                labels: labels.clone(),
-                value,
-            });
-        });
-    }
-
-    RangeVector { points }
 }

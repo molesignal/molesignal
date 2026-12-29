@@ -5,6 +5,8 @@
 //! expression the range path cannot evaluate gives `None`, and the query is evaluated at its end
 //! instead.
 
+use futures::StreamExt;
+
 use super::*;
 
 impl PromQLEngine {
@@ -205,22 +207,34 @@ impl PromQLEngine {
             return Ok(Some(groups.into_range_vector()));
         };
 
-        let series = self.load_matrix_for_query_range(vs, range, req).await?;
+        let series = self.load_parts_for_query_range(vs, range, req).await?;
         let (steps, range_us) = (Steps::of_selector(vs, req), range_micros(range));
 
-        for s in &series {
-            let group = match drop_names {
-                true => {
-                    let mut labels = s.labels.clone();
-                    drop_name(&mut labels);
-                    groups.group(&labels)
-                }
-                false => groups.group(&s.labels),
-            };
+        // The series' points are worked out on the query threads; they are added here, in the
+        // order of the series, so each cell adds its values in the same order as one thread would.
+        let mut chunks = std::pin::pin!(self.evaluate_series(series, move |mut series| {
+            let mut labels = std::mem::take(&mut series.labels);
+            let mut points = Vec::new();
 
-            window.each_step(s, steps, range_us, |ts_us, value| {
-                groups.add(group, ts_us, value);
+            if drop_names {
+                drop_name(&mut labels);
+            }
+
+            window.each_step(&series, steps, range_us, |ts_us, value| {
+                points.push((ts_us, value));
             });
+
+            (labels, points)
+        }));
+
+        while let Some(chunk) = chunks.next().await {
+            for (labels, points) in chunk? {
+                let group = groups.group(&labels);
+
+                for (ts_us, value) in points {
+                    groups.add(group, ts_us, value);
+                }
+            }
         }
 
         Ok(Some(groups.into_range_vector()))
@@ -318,12 +332,9 @@ impl PromQLEngine {
             return Ok(None);
         };
 
-        Ok(Some(window_range(
-            window,
-            series,
-            range_micros(range),
-            steps,
-        )))
+        window_range(self, window, series, range_micros(range), steps)
+            .await
+            .map(Some)
     }
 
     async fn eval_range_vector_selector(
@@ -333,19 +344,15 @@ impl PromQLEngine {
     ) -> Result<RangeVector> {
         // 多拉一个 staleness lookback，保证最早的步点也能向前找到样本。
         let series = self
-            .load_matrix_for_query_range(
+            .load_parts_for_query_range(
                 vs,
                 Duration::from_micros(STALENESS_LOOKBACK_US as u64),
                 req,
             )
             .await?;
 
-        Ok(window_range(
-            Window::Latest,
-            series,
-            STALENESS_LOOKBACK_US,
-            Steps::of_selector(vs, req),
-        ))
+        let steps = Steps::of_selector(vs, req);
+        window_range(self, Window::Latest, series, STALENESS_LOOKBACK_US, steps).await
     }
 
     /// range 查询路径：matrix selector 一次拉整段，连同它每一步读的窗口；子查询返回 `None` 让
@@ -354,11 +361,11 @@ impl PromQLEngine {
         &self,
         arg: &Expr,
         req: &QueryRequest,
-    ) -> Result<Option<(Vec<Series>, Duration, Steps)>> {
+    ) -> Result<Option<(Vec<(LabelSet, SeriesParts)>, Duration, Steps)>> {
         match arg {
             Expr::MatrixSelector(ms) => {
                 let series = self
-                    .load_matrix_for_query_range(&ms.vs, ms.range, req)
+                    .load_parts_for_query_range(&ms.vs, ms.range, req)
                     .await?;
 
                 Ok(Some((series, ms.range, Steps::of_selector(&ms.vs, req))))

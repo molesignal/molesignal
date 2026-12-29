@@ -582,7 +582,7 @@ fn rate_and_increase_extrapolate_to_the_window_edges() {
 
     let value = |func: &'static str, at: i64| {
         let steps = Steps::new(at, at, STEP);
-        let out = window_range(Window::Rate(func), series(), 300_000_000, steps);
+        let out = serial_window_range(Window::Rate(func), series(), 300_000_000, steps);
         assert_eq!(out.points.len(), 1, "{func} at {at}");
         out.points[0].value
     };
@@ -854,7 +854,7 @@ fn avg_over_time_range_uses_trailing_window() {
         quantile: None,
     };
 
-    let range = window_range(
+    let range = serial_window_range(
         function,
         series,
         120_000_000,
@@ -1399,7 +1399,7 @@ fn rate_range_emits_timestamped_points() {
         samples: vec![(0, 0.0), (60_000_000, 60.0), (120_000_000, 120.0)],
         ..Default::default()
     }];
-    let range = window_range(
+    let range = serial_window_range(
         Window::Rate("rate"),
         series,
         120_000_000,
@@ -2169,7 +2169,7 @@ fn rate_range_output_bounded_by_step_not_sample_density() {
         samples,
         ..Default::default()
     }];
-    let out = window_range(
+    let out = serial_window_range(
         Window::Rate("rate"),
         series,
         300_000_000,
@@ -2196,7 +2196,7 @@ fn samples_to_range_vector_steps_with_staleness_lookback() {
         samples: vec![(0, 1.0), (30_000_000, 2.0), (60_000_000, 3.0)],
         ..Default::default()
     }];
-    let out = window_range(
+    let out = serial_window_range(
         Window::Latest,
         series,
         STALENESS_LOOKBACK_US,
@@ -2505,4 +2505,29 @@ fn without_drops_the_metric_name_and_by_keeps_only_what_it_names() {
         project_labels(&labels, by.as_ref()),
         ls(&[("__name__", "up")])
     );
+}
+
+/// A window function of every series at every step, one series after another: what the range
+/// path works out on the query threads.
+fn serial_window_range(
+    window: Window,
+    series: Vec<Series>,
+    range_us: i64,
+    steps: Steps,
+) -> RangeVector {
+    let mut points = Vec::new();
+
+    for s in &series {
+        let labels = Arc::new(s.labels.clone());
+
+        window.each_step(s, steps, range_us, |ts_us, value| {
+            points.push(RangePoint {
+                ts_us,
+                labels: labels.clone(),
+                value,
+            });
+        });
+    }
+
+    RangeVector { points }
 }
