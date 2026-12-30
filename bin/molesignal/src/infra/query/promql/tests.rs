@@ -1414,6 +1414,67 @@ fn rate_range_emits_timestamped_points() {
     assert_eq!(result.rows.len(), 2);
 }
 
+/// The rows of a range result are those of sorting its points by time and labels, stably, and
+/// looking every label up: with equal labels in sets of their own, labels some points lack, and
+/// points of one time and labels kept in the order they came.
+#[test]
+fn range_result_rows_are_the_points_sorted_by_time_and_labels() {
+    let (a, b, c) = (
+        Arc::new(ls(&[("service", "checkout"), ("zone", "x")])),
+        Arc::new(ls(&[("service", "api")])),
+        Arc::new(ls(&[("service", "checkout"), ("zone", "x")])),
+    );
+
+    let points = [
+        (&a, 20, 1.0),
+        (&a, 10, 2.0),
+        (&b, 20, f64::NAN),
+        (&c, 10, 3.0),
+        (&b, 10, -0.0),
+        (&a, 10, 4.0),
+        (&c, 20, f64::INFINITY),
+        (&b, 0, 5.5),
+    ]
+    .map(|(labels, ts_us, value)| RangePoint {
+        ts_us,
+        labels: labels.clone(),
+        value,
+    })
+    .to_vec();
+
+    let mut sorted = points.clone();
+    sorted.sort_by(|x, y| x.ts_us.cmp(&y.ts_us).then_with(|| x.labels.cmp(&y.labels)));
+
+    let expected = sorted
+        .iter()
+        .map(|point| {
+            let mut row = vec![
+                serde_json::json!(point.ts_us),
+                serde_json::json!(point.value),
+            ];
+
+            for name in ["service", "zone"] {
+                row.push(
+                    point
+                        .labels
+                        .get(name)
+                        .map_or(serde_json::Value::Null, |value| value.clone().into()),
+                );
+            }
+
+            row
+        })
+        .collect::<Vec<_>>();
+
+    let result = range_to_query_result(RangeVector { points }, Instant::now(), None);
+
+    assert_eq!(
+        result.columns,
+        vec!["_timestamp", "value", "service", "zone"]
+    );
+    assert_eq!(result.rows, expected);
+}
+
 #[test]
 fn range_result_keeps_the_full_window_for_every_series() {
     let mut points = Vec::new();

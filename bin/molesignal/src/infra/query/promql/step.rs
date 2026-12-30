@@ -56,6 +56,11 @@ impl Steps {
         }
     }
 
+    /// The place of step `t` among the steps, 0 for the first.
+    pub(super) fn place(self, t: i64) -> usize {
+        ((t - self.start_us) / self.step_us.max(1)) as usize
+    }
+
     /// 步点 `t` 读的窗口的右端。
     pub(super) fn window_end(self, t: i64) -> i64 {
         self.pinned_us.unwrap_or(t) - self.offset_us
