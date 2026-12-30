@@ -45,9 +45,9 @@ impl PromQLEngine {
             .ok_or_else(|| Error::internal("a selector read that keeps its samples was given up"))
     }
 
-    /// `evaluate` applied to every series, joined and finished, a chunk of series at a time on the
-    /// query threads; each chunk's results come in the order of its series, and the chunks in
-    /// order.
+    /// `evaluate` applied to the labels and the samples of every series, joined and finished, a
+    /// chunk of series at a time on the query threads; each chunk's results come in the order of
+    /// its series, and the chunks in order.
     pub(in crate::infra::query::promql) fn evaluate_series<T, F>(
         &self,
         series: Vec<(LabelSet, SeriesParts)>,
@@ -55,17 +55,23 @@ impl PromQLEngine {
     ) -> impl Stream<Item = Result<Vec<T>>> + Send + 'static
     where
         T: Send + 'static,
-        F: Fn(Series) -> T + Send + Sync + 'static,
+        F: Fn(LabelSet, &Series) -> T + Send + Sync + 'static,
     {
         let evaluate = Arc::new(evaluate);
 
         let tasks = chunks(series, self.width).into_iter().map(move |chunk| {
             let evaluate = evaluate.clone();
 
+            // One series' samples at a time, in memory that each series of the chunk uses again.
             let task = executor::spawn(async move {
+                let mut series = Series::default();
+
                 chunk
                     .into_iter()
-                    .map(|(labels, parts)| evaluate(parts.joined(labels)))
+                    .map(|(labels, parts)| {
+                        parts.join_into(&mut series);
+                        evaluate(labels, &series)
+                    })
                     .collect::<Vec<_>>()
             });
 
@@ -111,11 +117,11 @@ pub(in crate::infra::query::promql) async fn window_range(
     range_us: i64,
     steps: Steps,
 ) -> Result<RangeVector> {
-    let mut chunks = std::pin::pin!(engine.evaluate_series(series, move |series| {
-        let labels = Arc::new(series.labels.clone());
+    let mut chunks = std::pin::pin!(engine.evaluate_series(series, move |labels, series| {
+        let labels = Arc::new(labels);
         let mut points = Vec::new();
 
-        window.each_step(&series, steps, range_us, |ts_us, value| {
+        window.each_step(series, steps, range_us, |ts_us, value| {
             points.push(RangePoint {
                 ts_us,
                 labels: labels.clone(),

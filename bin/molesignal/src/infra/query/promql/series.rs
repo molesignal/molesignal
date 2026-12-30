@@ -161,6 +161,12 @@ impl SeriesSink for Series {
     /// keeps a series' rows newest first: once each such run is turned, the runs of files joined
     /// in order of time are sorted already, each time once, and nothing is left to sort.
     fn finish(&mut self) {
+        // Samples in order already, as the parts of files turned when sealed join, have no run
+        // to turn.
+        if self.samples.is_sorted_by(|a, b| a.0 < b.0) {
+            return;
+        }
+
         turn_newest_first_runs(&mut self.samples, &mut self.sample_metadata);
 
         if self.samples.is_sorted_by(|a, b| a.0 < b.0) {

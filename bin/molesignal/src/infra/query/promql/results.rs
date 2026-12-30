@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
+use std::collections::BTreeSet;
+
 use super::*;
 
 /// 把 instant 结果转为 [`QueryResult`] —— 列布局 `[ts, value, ...labels]`。
@@ -137,49 +139,60 @@ fn limit_range_points(points: Vec<RangePoint>, limit: Option<usize>) -> Vec<Rang
     limited
 }
 
-/// 把 range 结果转为 [`QueryResult`] —— 列布局 `[_timestamp, value, ...labels]`。
+/// A range result as a [`QueryResult`] of columns `[_timestamp, value, ...labels]`, in order of
+/// time, and of labels at one time.
 pub(super) fn range_to_query_result(
-    mut v: RangeVector,
+    v: RangeVector,
     started: Instant,
     limit: Option<usize>,
 ) -> QueryResult {
-    v.points = limit_range_points(v.points, limit);
-    v.points
-        .sort_by(|a, b| a.ts_us.cmp(&b.ts_us).then_with(|| a.labels.cmp(&b.labels)));
+    let points = limit_range_points(v.points, limit);
+    let sets = LabelSets::of(&points);
 
-    let mut all_labels: BTreeMap<String, ()> = BTreeMap::new();
+    // A point's place in label order stands in for its labels, and its place in the result for
+    // the order a stable sort keeps of equal ones.
+    let mut order = points
+        .iter()
+        .enumerate()
+        .map(|(at, point)| (point.ts_us, sets.rank[sets.place[at]], at))
+        .collect::<Vec<_>>();
 
-    for point in &v.points {
-        for k in point.labels.keys() {
-            all_labels.insert(k.clone(), ());
-        }
-    }
+    order.sort_unstable();
+
+    let names = sets
+        .sets
+        .iter()
+        .flat_map(|labels| labels.keys().map(String::as_str))
+        .collect::<BTreeSet<_>>();
+
+    let cells = sets
+        .sets
+        .iter()
+        .map(|labels| {
+            names
+                .iter()
+                .map(|name| {
+                    labels.get(*name).map_or(serde_json::Value::Null, |value| {
+                        serde_json::Value::String(value.clone())
+                    })
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
 
     let mut columns = vec!["_timestamp".to_string(), "value".to_string()];
-    columns.extend(all_labels.keys().cloned());
+    columns.extend(names.iter().map(|name| name.to_string()));
 
-    let rows: Vec<Vec<serde_json::Value>> = v
-        .points
+    let rows = order
         .into_iter()
-        .map(|point| {
-            let mut row = vec![
-                serde_json::json!(point.ts_us),
-                serde_json::json!(point.value),
-            ];
-
-            for k in all_labels.keys() {
-                row.push(
-                    point
-                        .labels
-                        .get(k)
-                        .map(|s| serde_json::Value::String(s.clone()))
-                        .unwrap_or(serde_json::Value::Null),
-                );
-            }
-
+        .map(|(ts_us, _, at)| {
+            let mut row = Vec::with_capacity(2 + names.len());
+            row.push(serde_json::json!(ts_us));
+            row.push(serde_json::json!(points[at].value));
+            row.extend(cells[sets.place[at]].iter().cloned());
             row
         })
-        .collect();
+        .collect::<Vec<Vec<serde_json::Value>>>();
 
     let scanned = rows.len() as u64;
 
@@ -189,5 +202,49 @@ pub(super) fn range_to_query_result(
         scanned_rows: scanned,
         took_ms: started.elapsed().as_millis() as u64,
         federation: None,
+    }
+}
+
+/// The label sets of a range result, each once however many of its points share it.
+struct LabelSets {
+    sets: Vec<Arc<LabelSet>>,
+    /// The set of each point.
+    place: Vec<usize>,
+    /// Each set's place in label order, the same for sets of equal labels.
+    rank: Vec<u32>,
+}
+
+impl LabelSets {
+    fn of(points: &[RangePoint]) -> Self {
+        let mut sets = Vec::new();
+        let mut set_of = HashMap::new();
+
+        // The points of a series share its labels, so one set is told from another by its place
+        // in memory before any label is compared.
+        let place = points
+            .iter()
+            .map(|point| {
+                *set_of.entry(Arc::as_ptr(&point.labels)).or_insert_with(|| {
+                    sets.push(point.labels.clone());
+                    sets.len() - 1
+                })
+            })
+            .collect();
+
+        let mut sorted = (0..sets.len()).collect::<Vec<_>>();
+        sorted.sort_unstable_by(|&a, &b| sets[a].cmp(&sets[b]));
+
+        let mut rank = vec![0; sets.len()];
+        let mut next = 0;
+
+        for (at, &set) in sorted.iter().enumerate() {
+            if at > 0 && sets[sorted[at - 1]] != sets[set] {
+                next += 1;
+            }
+
+            rank[set] = next;
+        }
+
+        Self { sets, place, rank }
     }
 }

@@ -20,9 +20,15 @@ impl<'a> CounterSteps<'a> {
     pub(in crate::infra::query::promql) fn of(series: &'a Series) -> Option<Self> {
         let samples = series.samples.as_slice();
 
+        // Checked without stopping at the first sample that fails, so that each check is a loop
+        // without a branch, which the compiler vectorizes: almost every series passes.
         let plain = series.sample_metadata.is_empty()
-            && samples.iter().all(|(_, value)| value.is_finite())
-            && samples.is_sorted_by(|a, b| a.0 < b.0);
+            && samples
+                .iter()
+                .fold(true, |plain, (_, value)| plain & value.is_finite())
+            && samples
+                .windows(2)
+                .fold(true, |plain, pair| plain & (pair[0].0 < pair[1].0));
 
         if !plain {
             return None;

@@ -84,21 +84,30 @@ impl<'m> StepGroups<'m> {
 
     /// Folds the value of a series of `group` at step `ts_us`.
     pub(in crate::infra::query::promql) fn add(&mut self, group: usize, ts_us: i64, value: f64) {
-        let step = (ts_us - self.steps.start_us) / self.steps.step_us.max(1);
-        let cell = &mut self.groups[group].1[step as usize];
+        let step = self.steps.place(ts_us);
+        let cell = &mut self.groups[group].1[step];
 
-        cell.folded = match (cell.values, self.fold) {
-            // As `Iterator::sum` starts, whatever value it starts from.
-            (0, StepFold::Sum | StepFold::Avg) => std::iter::once(value).sum(),
-            (0, StepFold::Min) => f64::INFINITY.min(value),
-            (0, StepFold::Max) => f64::NEG_INFINITY.max(value),
-            (_, StepFold::Sum | StepFold::Avg) => cell.folded + value,
-            (_, StepFold::Min) => cell.folded.min(value),
-            (_, StepFold::Max) => cell.folded.max(value),
-            (_, StepFold::Count | StepFold::Group) => 0.0,
-        };
+        fold_cell(cell, self.fold, value);
+    }
 
-        cell.values += 1;
+    /// Folds the values of a series of `group`, each at the place of its step among the steps
+    /// ([`Steps::place`]), as [`add`](Self::add) folds them one at a time.
+    pub(in crate::infra::query::promql) fn add_steps(
+        &mut self,
+        group: usize,
+        points: &[(u32, f64)],
+    ) {
+        let cells = &mut self.groups[group].1;
+
+        // One loop for each fold, so that none asks which fold it is at every value.
+        match self.fold {
+            StepFold::Sum => fold_each(cells, points, StepFold::Sum),
+            StepFold::Avg => fold_each(cells, points, StepFold::Avg),
+            StepFold::Min => fold_each(cells, points, StepFold::Min),
+            StepFold::Max => fold_each(cells, points, StepFold::Max),
+            StepFold::Count => fold_each(cells, points, StepFold::Count),
+            StepFold::Group => fold_each(cells, points, StepFold::Group),
+        }
     }
 
     /// Folds every point of `vector`, a series' points one after another.
@@ -144,6 +153,32 @@ impl<'m> StepGroups<'m> {
         }
 
         RangeVector { points }
+    }
+}
+
+/// Folds `value` into what `cell` holds.
+#[inline(always)]
+fn fold_cell(cell: &mut Cell, fold: StepFold, value: f64) {
+    cell.folded = match (cell.values, fold) {
+        // As `Iterator::sum` starts, whatever value it starts from.
+        (0, StepFold::Sum | StepFold::Avg) => std::iter::once(value).sum(),
+        (0, StepFold::Min) => f64::INFINITY.min(value),
+        (0, StepFold::Max) => f64::NEG_INFINITY.max(value),
+        (_, StepFold::Sum | StepFold::Avg) => cell.folded + value,
+        (_, StepFold::Min) => cell.folded.min(value),
+        (_, StepFold::Max) => cell.folded.max(value),
+        (_, StepFold::Count | StepFold::Group) => 0.0,
+    };
+
+    cell.values += 1;
+}
+
+/// Folds every value of `points` into the cell of its step, with `fold` known where it is
+/// inlined.
+#[inline(always)]
+fn fold_each(cells: &mut [Cell], points: &[(u32, f64)], fold: StepFold) {
+    for &(step, value) in points {
+        fold_cell(&mut cells[step as usize], fold, value);
     }
 }
 
@@ -225,6 +260,39 @@ mod tests {
                 .collect::<Vec<_>>();
 
             assert_eq!(folded, grouped, "{op}");
+
+            // A series' values folded at their steps' places fold as one at a time.
+            let mut by_steps =
+                StepGroups::new(StepFold::of(op).unwrap(), agg.modifier.as_ref(), steps);
+
+            for series in vector
+                .points
+                .chunk_by(|a, b| Arc::ptr_eq(&a.labels, &b.labels))
+            {
+                let group = by_steps.group(&series[0].labels);
+
+                let points = series
+                    .iter()
+                    .map(|point| (steps.place(point.ts_us) as u32, point.value))
+                    .collect::<Vec<_>>();
+
+                by_steps.add_steps(group, &points);
+            }
+
+            let stepped = by_steps
+                .into_range_vector()
+                .points
+                .into_iter()
+                .map(|point| {
+                    (
+                        point.ts_us,
+                        point.labels.as_ref().clone(),
+                        point.value.to_bits(),
+                    )
+                })
+                .collect::<Vec<_>>();
+
+            assert_eq!(stepped, folded, "{op} by steps");
         }
     }
 }

@@ -212,16 +212,15 @@ impl PromQLEngine {
 
         // The series' points are worked out on the query threads; they are added here, in the
         // order of the series, so each cell adds its values in the same order as one thread would.
-        let mut chunks = std::pin::pin!(self.evaluate_series(series, move |mut series| {
-            let mut labels = std::mem::take(&mut series.labels);
+        let mut chunks = std::pin::pin!(self.evaluate_series(series, move |mut labels, series| {
             let mut points = Vec::new();
 
             if drop_names {
                 drop_name(&mut labels);
             }
 
-            window.each_step(&series, steps, range_us, |ts_us, value| {
-                points.push((ts_us, value));
+            window.each_step(series, steps, range_us, |ts_us, value| {
+                points.push((steps.place(ts_us) as u32, value));
             });
 
             (labels, points)
@@ -230,10 +229,7 @@ impl PromQLEngine {
         while let Some(chunk) = chunks.next().await {
             for (labels, points) in chunk? {
                 let group = groups.group(&labels);
-
-                for (ts_us, value) in points {
-                    groups.add(group, ts_us, value);
-                }
+                groups.add_steps(group, &points);
             }
         }
 
