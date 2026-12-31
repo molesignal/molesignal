@@ -2068,10 +2068,10 @@ paths:
     get:
       summary: Service graph edges
       parameters:
-        - { in: query, name: from, required: true, schema: { type: integer } }
-        - { in: query, name: to, required: true, schema: { type: integer } }
+        - { in: query, name: from, required: true, schema: { type: integer, format: int64, description: "epoch micros" } }
+        - { in: query, name: to, required: true, schema: { type: integer, format: int64, description: "epoch micros" } }
         - { in: query, name: service, schema: { type: string } }
-      responses: { '200': { description: 'edges[] + count' } }
+      responses: { '200': { description: 'edges[] + count; each edge has clientService, serverService, environment, bucketAt, requestCount, errorCount and p50Time, p95Time, p99Time in microseconds' } }
 
   /api/v1/apm/overview:
     get:

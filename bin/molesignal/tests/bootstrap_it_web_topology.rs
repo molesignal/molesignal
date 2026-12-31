@@ -87,9 +87,9 @@ async fn topology_aggregates_seeded_edges() {
             bucket_at,
             request_count: 120,
             error_count: 6,
-            p50_us: Some(2_000),
-            p95_us: Some(7_000),
-            p99_us: Some(11_000),
+            p50_time: Some(2_000),
+            p95_time: Some(7_000),
+            p99_time: Some(11_000),
         }])
         .await
         .unwrap();

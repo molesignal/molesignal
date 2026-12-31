@@ -108,7 +108,7 @@ fn aggregate(snapshots: &[EdgeSnapshot], window_micros: i64) -> TopologyResponse
         e.request_count += s.request_count;
         e.error_count += s.error_count;
 
-        if let Some(p95) = s.p95_us {
+        if let Some(p95) = s.p95_time {
             e.p95_us_max = e.p95_us_max.max(p95);
         }
 
@@ -116,7 +116,7 @@ fn aggregate(snapshots: &[EdgeSnapshot], window_micros: i64) -> TopologyResponse
         n_client.request_count += s.request_count;
         n_client.error_count += s.error_count;
 
-        if let Some(p95) = s.p95_us {
+        if let Some(p95) = s.p95_time {
             n_client.p95_us_max = n_client.p95_us_max.max(p95);
         }
 
@@ -124,7 +124,7 @@ fn aggregate(snapshots: &[EdgeSnapshot], window_micros: i64) -> TopologyResponse
         n_server.request_count += s.request_count;
         n_server.error_count += s.error_count;
 
-        if let Some(p95) = s.p95_us {
+        if let Some(p95) = s.p95_time {
             n_server.p95_us_max = n_server.p95_us_max.max(p95);
         }
     }
@@ -186,9 +186,9 @@ mod tests {
             bucket_at: 0,
             request_count: req,
             error_count: err,
-            p50_us: None,
-            p95_us: p95,
-            p99_us: None,
+            p50_time: None,
+            p95_time: p95,
+            p99_time: None,
         }
     }
 

@@ -106,9 +106,9 @@ impl ServiceGraphRepository for PgServiceGraphRepository {
             .bind(TimestampMicros(e.bucket_at))
             .bind(e.request_count as i64)
             .bind(e.error_count as i64)
-            .bind(e.p50_us)
-            .bind(e.p95_us)
-            .bind(e.p99_us)
+            .bind(e.p50_time)
+            .bind(e.p95_time)
+            .bind(e.p99_time)
             .execute(&mut *tx)
             .await
             .map_err(sqlx_err)?;
@@ -242,8 +242,8 @@ fn edge_from_row(r: &sqlx::postgres::PgRow) -> EdgeSnapshot {
             .0,
         request_count: r.try_get::<i64, _>("request_count").unwrap_or_default() as u64,
         error_count: r.try_get::<i64, _>("error_count").unwrap_or_default() as u64,
-        p50_us: r.try_get::<Option<i64>, _>("p50_us").unwrap_or_default(),
-        p95_us: r.try_get::<Option<i64>, _>("p95_us").unwrap_or_default(),
-        p99_us: r.try_get::<Option<i64>, _>("p99_us").unwrap_or_default(),
+        p50_time: r.try_get::<Option<i64>, _>("p50_us").unwrap_or_default(),
+        p95_time: r.try_get::<Option<i64>, _>("p95_us").unwrap_or_default(),
+        p99_time: r.try_get::<Option<i64>, _>("p99_us").unwrap_or_default(),
     }
 }

@@ -72,7 +72,7 @@ async fn topology(
         item.request_count = item.request_count.saturating_add(edge.request_count);
         item.error_count = item.error_count.saturating_add(edge.error_count);
 
-        item.p95_us = match (item.p95_us, edge.p95_us) {
+        item.p95_us = match (item.p95_us, edge.p95_time) {
             (Some(left), Some(right)) => Some(left.max(right)),
             (left, right) => left.or(right),
         };

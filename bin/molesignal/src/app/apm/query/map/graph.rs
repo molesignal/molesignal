@@ -216,7 +216,7 @@ fn call(snapshot: &EdgeSnapshot) -> GraphCall {
         request_count: snapshot.request_count,
         error_count: snapshot.error_count,
         p95_micros: snapshot
-            .p95_us
+            .p95_time
             .and_then(|micros| u64::try_from(micros).ok()),
     }
 }
