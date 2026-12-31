@@ -7,29 +7,40 @@
 
 use super::*;
 
-/// The samples of one series, a [`Series`] for each task that read some: the files a task reads
-/// one after another go into one part.
+/// The samples a task read of one series, from the files it read one after another, and where
+/// each file's samples end.
+#[derive(Default)]
+struct Part {
+    series: Series,
+    files: Vec<usize>,
+}
+
+/// The samples of one series, a [`Part`] for each task that read some.
 #[derive(Default)]
 pub(in crate::infra::query::promql) struct SeriesParts {
-    parts: Vec<Series>,
-    /// The samples of the last part whose newest-first runs have been turned: those of the files
-    /// sealed so far.
-    turned: usize,
+    parts: Vec<Part>,
 }
 
 impl SeriesParts {
     /// The series' samples in `series`, whose samples go and whose memory is used again: the parts
-    /// joined in the order read and then finished as [`Series::finish`] does, sorted by time, a
-    /// time read twice keeping the value read last.
+    /// joined in the order read, the newest-first runs of each file turned, and then finished as
+    /// [`Series::finish`] does, sorted by time, a time read twice keeping the value read last.
+    ///
+    /// A file keeps a series' rows newest first, so a file's samples are copied in reverse, which
+    /// turns them in the same pass; joined in order of time, they need no pass to find them sorted.
     pub(in crate::infra::query::promql) fn join_into(self, series: &mut Series) {
         series.samples.clear();
         series.sample_metadata.clear();
 
-        let total = self.parts.iter().map(|part| part.samples.len()).sum();
+        let total = self
+            .parts
+            .iter()
+            .map(|part| part.series.samples.len())
+            .sum();
         let metadata = self
             .parts
             .iter()
-            .any(|part| !part.sample_metadata.is_empty());
+            .any(|part| !part.series.sample_metadata.is_empty());
 
         series.samples.reserve(total);
 
@@ -37,33 +48,74 @@ impl SeriesParts {
             series.sample_metadata.reserve(total);
         }
 
+        let mut sorted = true;
+
         for part in self.parts {
             // A part's metadata is empty, meaning the default for every sample, or one per sample.
             if metadata {
-                match part.sample_metadata.is_empty() {
+                match part.series.sample_metadata.is_empty() {
                     true => series.sample_metadata.resize(
-                        series.samples.len() + part.samples.len(),
+                        series.samples.len() + part.series.samples.len(),
                         MetricSampleMetadata::default(),
                     ),
                     false => series
                         .sample_metadata
-                        .extend_from_slice(&part.sample_metadata),
+                        .extend_from_slice(&part.series.sample_metadata),
                 }
             }
 
-            series.samples.extend_from_slice(&part.samples);
+            let mut start = 0;
+
+            for end in part
+                .files
+                .iter()
+                .copied()
+                .chain([part.series.samples.len()])
+            {
+                let sealed = end != part.series.samples.len() || part.files.last() == Some(&end);
+                let file = &part.series.samples[start..end];
+                let at = series.samples.len();
+
+                // A file whose samples are all newest first, with no metadata to turn alongside.
+                let turned = sealed && !metadata && {
+                    series.samples.extend(file.iter().rev());
+                    series.samples[at..].is_sorted_by(|a, b| a.0 < b.0)
+                };
+
+                if !turned {
+                    series.samples.truncate(at);
+                    series.samples.extend_from_slice(file);
+
+                    if sealed {
+                        let metadata = series
+                            .sample_metadata
+                            .get_mut(at..series.samples.len())
+                            .unwrap_or_default();
+
+                        turn_newest_first_runs(&mut series.samples[at..], metadata);
+                    }
+                }
+
+                sorted &= turned
+                    && (at == 0
+                        || file.is_empty()
+                        || series.samples[at - 1].0 < series.samples[at].0);
+                start = end;
+            }
         }
 
-        series.finish();
+        if !sorted {
+            series.finish();
+        }
     }
 
     fn last(&mut self) -> &mut Series {
         if self.parts.is_empty() {
-            self.parts.push(Series::default());
+            self.parts.push(Part::default());
         }
 
         let last = self.parts.len() - 1;
-        &mut self.parts[last]
+        &mut self.parts[last].series
     }
 }
 
@@ -86,21 +138,17 @@ impl SeriesSink for SeriesParts {
     }
 
     fn held(&self) -> usize {
-        self.parts.iter().map(Series::held).sum()
+        self.parts.iter().map(|part| part.series.held()).sum()
     }
 
-    /// Turns the newest-first runs of what the file gave, on the thread that read it, so that the
-    /// joined parts of files read in order of time are in order already.
+    /// Marks where what the file gave ends; its newest-first runs are turned as the parts join.
     fn seal(&mut self, _bound: i64) -> Option<usize> {
         if let Some(part) = self.parts.last_mut() {
-            // Metadata is none, or one for every sample.
-            let metadata = part
-                .sample_metadata
-                .get_mut(self.turned..)
-                .unwrap_or_default();
+            let end = part.series.samples.len();
 
-            turn_newest_first_runs(&mut part.samples[self.turned..], metadata);
-            self.turned = part.samples.len();
+            if part.files.last().is_none_or(|&last| last < end) {
+                part.files.push(end);
+            }
         }
 
         Some(0)
@@ -108,10 +156,6 @@ impl SeriesSink for SeriesParts {
 
     /// The parts of `later` follow; nothing is copied.
     fn then(&mut self, mut later: Self) -> bool {
-        if !later.parts.is_empty() {
-            self.turned = later.turned;
-        }
-
         self.parts.append(&mut later.parts);
         true
     }
@@ -132,7 +176,7 @@ mod tests {
         part
     }
 
-    /// Joined parts, each turned as its file was sealed, finish as one series given the same
+    /// Joined parts, each file's runs turned as they join, finish as one series given the same
     /// samples in the same order.
     #[test]
     fn joined_parts_match_one_series() {
@@ -166,7 +210,7 @@ mod tests {
         assert_eq!(joined.sample_metadata, whole.sample_metadata);
     }
 
-    /// The files one task reads go into one part, each file's runs turned as it is sealed, and
+    /// The files one task reads go into one part, where each file ends marked as it is sealed, and
     /// join as one series given the same samples.
     #[test]
     fn the_files_of_a_task_are_one_part() {
@@ -189,15 +233,94 @@ mod tests {
         }
 
         assert_eq!(task.parts.len(), 1);
-        assert_eq!(
-            task.parts[0].samples[..6],
-            [10, 20, 30, 40, 50, 60].map(|t| (t, t as f64 / 10.0))
-        );
+        assert_eq!(task.parts[0].files, [3, 6, 9]);
 
         whole.finish();
 
         let mut joined = Series::default();
         task.join_into(&mut joined);
         assert_eq!(joined.samples, whole.samples);
+    }
+
+    /// Files newest first, in time order or out of it, overlapping, repeating a time, sealed with
+    /// nothing new or left unsealed at the end and split among tasks join as they did when each
+    /// file was turned as it was sealed.
+    #[test]
+    fn any_files_join_as_turned_files_did() {
+        let mut seed = 7u64;
+
+        let mut next = |below: u64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) % below
+        };
+
+        for _ in 0..500 {
+            let mut parts = SeriesParts::default();
+            let mut task = SeriesParts::default();
+            let mut base = 0;
+
+            for _ in 0..next(6) {
+                let len = next(5) as i64;
+                let mut file: Vec<(i64, f64)> = (0..len)
+                    .map(|at| (base + at * 10, next(100) as f64))
+                    .collect();
+
+                let last = file.len().saturating_sub(1);
+
+                match next(4) {
+                    0 => {}
+                    1 if len > 1 => file.swap(0, last),
+                    1 => {}
+                    _ => file.reverse(),
+                }
+
+                if next(5) == 0 && len > 1 {
+                    file[1].0 = file[0].0;
+                }
+
+                base += match next(3) {
+                    0 => -15,
+                    _ => len * 10 + 5,
+                };
+
+                for &sample in &file {
+                    task.push(sample, MetricSampleMetadata::default(), i64::MAX);
+                }
+
+                if next(6) != 0 {
+                    task.seal(i64::MAX);
+                }
+
+                if next(3) == 0 {
+                    task.seal(i64::MAX);
+                    assert!(parts.then(std::mem::take(&mut task)));
+                }
+            }
+
+            assert!(parts.then(task));
+
+            // As the parts joined when each file was turned as it was sealed.
+            let mut reference = Series::default();
+
+            for part in &parts.parts {
+                let mut samples = part.series.samples.clone();
+                let mut start = 0;
+
+                for &end in &part.files {
+                    turn_newest_first_runs(&mut samples[start..end], &mut []);
+                    start = end;
+                }
+
+                reference.samples.extend(samples);
+            }
+
+            reference.finish();
+
+            let mut joined = Series::default();
+            parts.join_into(&mut joined);
+            assert_eq!(joined.samples, reference.samples);
+        }
     }
 }
