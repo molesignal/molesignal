@@ -8,6 +8,7 @@ import type {
   VerifyBy,
   WorkloadKind,
 } from '@/api/remediation';
+import { fromMicros, toMicros } from '@/lib/duration';
 
 export const ACTIONS_KEY = ['remediation-actions'];
 export const CLUSTERS_KEY = ['kubernetes-clusters'];
@@ -84,7 +85,7 @@ export function draftOf(action: RemediationAction | null): ActionDraft {
     })),
     services: (action?.services ?? []).join(', '),
     risk: action?.risk ?? 'l2',
-    verifyMinutes: Math.round((action?.verifyAfterSecs ?? 0) / 60),
+    verifyMinutes: Math.round(fromMicros(action?.verifyAfter ?? 0, 'min')),
     verifyBy: action?.verifyBy ?? 'incident_resolved',
     enabled: action?.enabled ?? true,
   };
@@ -139,7 +140,7 @@ export function inputOf(draft: ActionDraft, teamIds: string[]): RemediationActio
     services: words(draft.services),
     teamIds: teamIds,
     risk: draft.risk,
-    verifyAfterSecs: Math.max(0, Math.round(draft.verifyMinutes)) * 60,
+    verifyAfter: toMicros(Math.max(0, Math.round(draft.verifyMinutes)), 'min'),
     verifyBy: draft.verifyBy,
     enabled: draft.enabled,
   };

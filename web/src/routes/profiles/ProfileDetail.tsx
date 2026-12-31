@@ -6,11 +6,12 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import * as profilesApi from '@/api/profiles';
 import type { ProfileEntry } from '@/api/profiles';
+import { formatDurationMicros } from '@/lib/duration';
 import { formatMicrosActive } from '@/lib/time';
 import { type ProductStateProps } from '@/product/states';
 import { DetailPage } from '@/product/templates';
 import { Button } from '@/shell/ui/button';
-import { formatCount, formatDuration } from '@/viz/profiles/flamebearer';
+import { formatCount } from '@/viz/profiles/flamebearer';
 import { Flamegraph } from '@/viz/profiles/Flamegraph';
 
 import { useProfileTypeLabel } from './shared';
@@ -110,7 +111,7 @@ export function ProfileDetail() {
               { label: t('detail.metadata.service'), value: profile.service },
               { label: t('detail.metadata.type'), value: typeLabel(profile.profileType) },
               { label: t('detail.metadata.captured'), value: formatMicrosActive(profile.timestamp) },
-              { label: t('detail.metadata.duration'), value: formatDuration(profile.durationNanos) },
+              { label: t('detail.metadata.duration'), value: formatDurationMicros(profile.duration) },
               { label: t('detail.metadata.samples'), value: formatCount(profile.sampleCount) },
               ...(profile.traceId ? [{ label: t('detail.metadata.trace'), value: profile.traceId.slice(0, 16) }] : []),
             ]

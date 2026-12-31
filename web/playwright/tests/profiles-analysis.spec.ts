@@ -43,7 +43,7 @@ function profile(id: string, type: string, service: string, minutesAgo: number) 
     timestamp: NOW - minutesAgo * 60_000_000,
     totalValue: type === 'cpu' ? 25 * S : 4 * MIB,
     sampleCount: 100,
-    durationNanos: 60_000_000_000,
+    duration: 60_000_000,
     unsymbolized: false,
   };
 }

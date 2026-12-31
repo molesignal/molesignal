@@ -1,12 +1,13 @@
 import type { Span, TraceResponse } from '@/api/web';
 
 /**
- * The moment the fixture traces begin, in nanoseconds. Real epochs in
- * nanoseconds are past what a number holds exactly; this one is not, so
- * offsets come out exact.
+ * The moment the fixture traces begin, in nanoseconds, as the trace views lay
+ * spans out. Real epochs in nanoseconds are past what a number holds exactly;
+ * this one is not, so offsets come out exact. The API gives microseconds.
  */
 export const T0 = 1_786_704_600_000_000;
 const MS = 1_000_000;
+const NANOS_PER_MICRO = 1_000;
 
 /** A span from `fromMs` to `toMs` after the trace began, with only what a test sets. */
 export function span(
@@ -23,9 +24,9 @@ export function span(
     ...(parent ? { parentSpanId: parent } : {}),
     service,
     operation,
-    startNs: T0 + fromMs * MS,
-    endNs: T0 + toMs * MS,
-    durationNs: (toMs - fromMs) * MS,
+    startTime: (T0 + fromMs * MS) / NANOS_PER_MICRO,
+    endTime: (T0 + toMs * MS) / NANOS_PER_MICRO,
+    duration: ((toMs - fromMs) * MS) / NANOS_PER_MICRO,
     kind: 1,
     status: 'OK',
     traceFlags: 1,

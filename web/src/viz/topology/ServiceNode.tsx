@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { NodeProps } from 'reactflow';
 
+import { fromMicros } from '@/lib/duration';
 import { SignalReference } from '@/shell/SignalReference';
 import { useTopologyFlags } from '@/stores/useTopologyFlags';
 
@@ -23,7 +24,8 @@ import { MapNodeView } from './MapNodeView';
 export interface ServiceNodeData {
   name: string;
   error_rate: number;
-  p95_ms: number;
+  /** Microseconds. */
+  p95_time: number;
   rps: number;
   span_count: number;
   matchesSearch?: boolean;
@@ -69,7 +71,8 @@ export function ServiceNode({ id, data }: NodeProps<ServiceNodeData>) {
 /** What a service served, as every service map says it: requests a second, failures, P95. */
 function figures(data: ServiceNodeData): string {
   const perSecond = data.rps >= 100 ? data.rps.toFixed(0) : data.rps >= 10 ? data.rps.toFixed(1) : data.rps.toFixed(2);
-  const p95 = data.p95_ms >= 1_000 ? `${(data.p95_ms / 1_000).toFixed(2)} s` : `${data.p95_ms.toFixed(data.p95_ms < 10 ? 1 : 0)} ms`;
+  const millis = fromMicros(data.p95_time, 'ms');
+  const p95 = millis >= 1_000 ? `${(millis / 1_000).toFixed(2)} s` : `${millis.toFixed(millis < 10 ? 1 : 0)} ms`;
   return `${perSecond} req/s · ${(data.error_rate * 100).toFixed(2)}% · P95 ${p95}`;
 }
 

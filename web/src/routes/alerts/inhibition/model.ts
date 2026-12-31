@@ -1,10 +1,12 @@
 import type { InhibitRuleInput } from '@/api/inhibitions';
+import { MICROS_PER_SECOND } from '@/lib/duration';
 import type { InhibitRule, LabelMatcher } from '@/types/alerting';
 
-export const DEFAULT_WAIT_SECS = 60;
-export const MAX_WAIT_SECS = 600;
-export const DEFAULT_LINGER_SECS = 120;
-export const MAX_LINGER_SECS = 3600;
+/** The buffers in microseconds, bounded as the server bounds them. The form edits them in seconds. */
+export const DEFAULT_WAIT = 60 * MICROS_PER_SECOND;
+export const MAX_WAIT = 600 * MICROS_PER_SECOND;
+export const DEFAULT_LINGER = 120 * MICROS_PER_SECOND;
+export const MAX_LINGER = 3600 * MICROS_PER_SECOND;
 
 /** A new rule says the common thing: on one service, the worse incident holds back the lesser ones. */
 export function newRuleInput(): InhibitRuleInput {
@@ -15,8 +17,8 @@ export function newRuleInput(): InhibitRuleInput {
     target: { matchers: [], maxSeverity: null },
     equal: ['service'],
     moreSevereOnly: true,
-    waitSecs: DEFAULT_WAIT_SECS,
-    lingerSecs: DEFAULT_LINGER_SECS,
+    wait: DEFAULT_WAIT,
+    linger: DEFAULT_LINGER,
     comment: '',
   };
 }
@@ -29,8 +31,8 @@ export function ruleInput(rule: InhibitRule): InhibitRuleInput {
     target: { matchers: rule.target.matchers.map((matcher) => ({ ...matcher })), maxSeverity: rule.target.maxSeverity ?? null },
     equal: [...rule.equal],
     moreSevereOnly: rule.moreSevereOnly,
-    waitSecs: rule.waitSecs,
-    lingerSecs: rule.lingerSecs,
+    wait: rule.wait,
+    linger: rule.linger,
     comment: rule.comment,
   };
 }
@@ -59,6 +61,8 @@ export function cleanInput(input: InhibitRuleInput): InhibitRuleInput {
 
 export type RuleProblem = 'name' | 'no_scope' | 'wait' | 'linger';
 
+const wholeSeconds = (micros: number) => Number.isInteger(micros) && micros % MICROS_PER_SECOND === 0;
+
 /** What keeps a rule from being saved, checked as the server checks it. */
 export function ruleProblem(input: InhibitRuleInput): RuleProblem | null {
   const clean = cleanInput(input);
@@ -66,8 +70,8 @@ export function ruleProblem(input: InhibitRuleInput): RuleProblem | null {
   if (clean.name === '') return 'name';
   // Any incident suppressing every other is never what anyone means.
   if (clean.source.matchers.length === 0 && clean.equal.length === 0) return 'no_scope';
-  if (!Number.isInteger(clean.waitSecs) || clean.waitSecs < 0 || clean.waitSecs > MAX_WAIT_SECS) return 'wait';
-  if (!Number.isInteger(clean.lingerSecs) || clean.lingerSecs < 0 || clean.lingerSecs > MAX_LINGER_SECS) return 'linger';
+  if (!wholeSeconds(clean.wait) || clean.wait < 0 || clean.wait > MAX_WAIT) return 'wait';
+  if (!wholeSeconds(clean.linger) || clean.linger < 0 || clean.linger > MAX_LINGER) return 'linger';
   return null;
 }
 

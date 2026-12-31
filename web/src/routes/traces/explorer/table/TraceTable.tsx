@@ -9,7 +9,7 @@ import { gridMinWidth } from '@/routes/apm/frame/gridWidth';
 import { cn } from '@/shell/lib/cn';
 import { DurationBar } from '@/shell/list/DurationBar';
 import { LONG_LIST_ROW_CLASS, longListRowStyle } from '@/shell/list/longList';
-import { formatTraceDurationMs } from '@/viz/trace/duration';
+import { formatTraceDurationMicros } from '@/viz/trace/duration';
 import { OUTCOME_EDGE, requestOutcome, type RequestOutcome } from '@/viz/trace/model/span';
 import { TraceOperationName } from '@/viz/trace/TraceOperationName';
 
@@ -70,7 +70,7 @@ export function TraceTable({ traces, columns, sort, sortEnabled, onSortChange, o
   // While traces are picked, each row keeps room on its left for the letter of a picked one.
   const minWidth = gridMinWidth(tracks, 12, picking ? PICK_PADDING_PX : 24);
   const listed = traces.length > 0;
-  const longest = React.useMemo(() => Math.max(0, ...traces.map((trace) => trace.durationMs)), [traces]);
+  const longest = React.useMemo(() => Math.max(0, ...traces.map((trace) => trace.duration)), [traces]);
   const listRef = React.useRef<HTMLDivElement>(null);
 
   // One stop in the tab order: the arrows walk the rows from there.
@@ -199,7 +199,7 @@ const TraceTableRow = React.memo(function TraceTableRow({
   const outcome = requestOutcome(trace.errors > 0 || trace.status === 'ERROR', trace.httpStatus);
   const picking = pick !== undefined;
   const pressed = picking ? pick !== null : open;
-  const label = { operation: trace.op, service: trace.service, duration: formatTraceDurationMs(trace.durationMs) };
+  const label = { operation: trace.op, service: trace.service, duration: formatTraceDurationMicros(trace.duration) };
 
   return (
     <button
@@ -262,7 +262,7 @@ function TraceCell({
     case 'http':
       return <HttpStatusCode status={trace.httpStatus} />;
     case 'start':
-      return <span className="truncate tabular-nums text-tx-0">{formatTraceStart(trace.startNs, tz)}</span>;
+      return <span className="truncate tabular-nums text-tx-0">{formatTraceStart(trace.startTime, tz)}</span>;
     case 'service':
       return <span className="truncate text-tx-0" title={trace.service}>{trace.service}</span>;
     case 'operation':
@@ -270,8 +270,8 @@ function TraceCell({
     case 'duration':
       return (
         <DurationBar
-          text={formatTraceDurationMs(trace.durationMs)}
-          value={trace.durationMs}
+          text={formatTraceDurationMicros(trace.duration)}
+          value={trace.duration}
           longest={longest}
           failed={outcome === 'failed'}
         />

@@ -35,7 +35,8 @@ export interface ProfileEntry {
   timestamp: number;
   totalValue: number;
   sampleCount: number;
-  durationNanos: number;
+  /** Microseconds. */
+  duration: number;
   unsymbolized: boolean;
   traceId?: string;
   spanId?: string;

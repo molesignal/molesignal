@@ -146,12 +146,12 @@ function LoadedTrace({
     return buildSignalJumps('span_id', selected.span.spanId, time, { labels }, filters).find((jump) => jump.id === 'logs')?.to;
   }, [filters, selected, time, tree.traceId]);
 
-  const openTrace: OpenLinkedTrace = onOpenTrace ?? ((traceId, spanId, aroundNs) => {
+  const openTrace: OpenLinkedTrace = onOpenTrace ?? ((traceId, spanId, aroundTime) => {
     const params = new URLSearchParams();
     if (spanId) params.set('spanId', spanId);
-    if (aroundNs) {
-      params.set('from', String(Math.floor(aroundNs / 1_000) - LINK_SEARCH_PADDING_MICROS));
-      params.set('to', String(Math.floor(aroundNs / 1_000) + LINK_SEARCH_PADDING_MICROS));
+    if (aroundTime) {
+      params.set('from', String(Math.floor(aroundTime) - LINK_SEARCH_PADDING_MICROS));
+      params.set('to', String(Math.floor(aroundTime) + LINK_SEARCH_PADDING_MICROS));
     }
     navigate(`/traces/${encodeURIComponent(traceId)}${params.size > 0 ? `?${params}` : ''}`);
   });

@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/admin';
 import * as alertsApi from '@/api/alerts';
 import { type ServiceLevelObjective, sloApi, sloQueryKeys } from '@/api/apmSlo';
+import { fromMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { useActionAccess } from '@/product/actionAccess';
 import { cn } from '@/shell/lib/cn';
@@ -129,7 +130,7 @@ export function SloDrawer({
                 {t('slo.facts.budget')} <span className="font-strong tabular-nums text-tx-0">{formatBudget(status.budgetRemaining)}</span>
               </span>
               <span>{sloTarget(slo, t)}</span>
-              <span>{t('slo.window', { count: slo.windowDays })}</span>
+              <span>{t('slo.window', { count: fromMicros(slo.window, 'd') })}</span>
               <span>
                 {t('slo.facts.requests', { good: formatCount(Math.round(status.goodRequests)), total: formatCount(status.totalRequests) })}
               </span>

@@ -51,7 +51,7 @@ function view(overrides: Partial<SavedView> = {}): SavedView {
     name: 'Errors by service',
     language: 'sql',
     statement: 'SELECT _timestamp, service, errors FROM "app_logs"',
-    timeRangeSecs: 86_400,
+    timeRange: 86_400_000_000,
     stream: 'app_logs',
     tags: ['errors'],
     pinned: true,
@@ -69,7 +69,7 @@ function rows(): QueryResult {
       [Date.parse('2026-10-10T09:00:00Z') * 1_000, 'payments', 7, null],
     ],
     scannedRows: 1_200,
-    tookMs: 12,
+    duration: 12000,
   };
 }
 
@@ -176,7 +176,7 @@ describe('SavedViewReport', () => {
 
   it("covers the view's own look-back when the report states no range", async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: NOW });
-    mocks.get.mockResolvedValue(view({ timeRangeSecs: 86_400 }));
+    mocks.get.mockResolvedValue(view({ timeRange: 86_400_000_000 }));
     renderReport();
 
     await screen.findByRole('table');
@@ -198,7 +198,7 @@ describe('SavedViewReport', () => {
       columns: ['_timestamp', 'value', 'status'],
       rows: [[Date.parse('2026-10-10T08:00:00Z') * 1_000, 12.5, '500']],
       scannedRows: 1,
-      tookMs: 3,
+      duration: 3000,
     });
     renderReport('/saved-views?view=v1&reportRender=1&time=now-24h..now');
 
@@ -252,7 +252,7 @@ describe('SavedViewReport', () => {
   });
 
   it('is ready with an empty result, and says the range has no rows', async () => {
-    mocks.runQuery.mockResolvedValue({ columns: ['service'], rows: [], scannedRows: 0, tookMs: 1 });
+    mocks.runQuery.mockResolvedValue({ columns: ['service'], rows: [], scannedRows: 0, duration: 1000 });
     renderReport();
 
     expect(await screen.findByText('No rows in this time range.')).toBeTruthy();
@@ -266,7 +266,7 @@ describe('SavedViewReport', () => {
       columns: ['service'],
       rows: Array.from({ length: REPORT_ROW_LIMIT + 1 }, (_, index) => [`svc-${index}`]),
       scannedRows: 0,
-      tookMs: 1,
+      duration: 1000,
     });
     renderReport();
 

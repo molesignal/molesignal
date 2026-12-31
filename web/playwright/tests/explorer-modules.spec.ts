@@ -60,7 +60,7 @@ async function serveLogs(page: Page, rows: number) {
   // A statement gets a result, if an empty one: the page is not built to read the
   // catch-all's `{}` as rows, and a test of the query bar should not turn on that.
   await page.route(explorerRead('query'), (route) =>
-    route.fulfill({ json: { columns: [], rows: [], scannedRows: 0, tookMs: 0 } }),
+    route.fulfill({ json: { columns: [], rows: [], scannedRows: 0, duration: 0 } }),
   );
 }
 
@@ -75,8 +75,8 @@ async function serveTraces(page: Page, count: number, spacingMs = 20 * 60 * 1000
           traceId: `trace-${index}`,
           operation: 'POST /checkout',
           service: 'checkout-api',
-          startNs: (now - (index + 1) * spacingMs) * 1_000_000,
-          durationMs: 40 + index,
+          startTime: (now - (index + 1) * spacingMs) * 1_000,
+          duration: (40 + index) * 1_000,
           spanCount: 4,
           errorCount: index % 4 === 0 ? 1 : 0,
         })),
@@ -100,8 +100,8 @@ async function serveSpans(page: Page, count: number) {
           spanId: `span-${index}`,
           service: 'checkout-api',
           operation: 'POST /checkout',
-          startNs: (now - (index + 1) * 60_000) * 1_000_000,
-          durationNs: 40_000_000,
+          startTime: (now - (index + 1) * 60_000) * 1_000,
+          duration: 40_000,
           status: 'OK',
         })),
         nextCursor: null,
@@ -116,7 +116,7 @@ async function serveSpans(page: Page, count: number) {
     const to = Number(params.get('to'));
     const bucket = Number(params.get('bucketTime'));
     const origin = Number(params.get('originTime'));
-    const figures = { requests: 20, errors: 1, p50Ns: 30_000_000, p95Ns: 90_000_000, p99Ns: 120_000_000 };
+    const figures = { requests: 20, errors: 1, p50Time: 30_000, p95Time: 90_000, p99Time: 120_000 };
     const buckets = Array.from({ length: Math.ceil((to - origin) / bucket) }, (_, index) => ({ startTime: origin + index * bucket, ...figures }));
     return route.fulfill({ json: { bucketTime: bucket, originTime: origin, scope: 'all', total: figures, buckets, latency: [] } });
   });
@@ -304,7 +304,7 @@ test.describe('Logs explorer modules', () => {
             LOG_MESSAGE,
           ]),
           scannedRows: 5,
-          tookMs: 1,
+          duration: 1000,
         },
       }),
     );
@@ -668,8 +668,8 @@ test.describe('Traces explorer modules', () => {
               parentSpanId: null,
               service: 'checkout-api',
               operation: 'POST /checkout',
-              startNs: 0,
-              endNs: 41_000_000,
+              startTime: 0,
+              endTime: 41_000,
               status: 'OK',
               resource: { attributes: {} },
               attributes: {},

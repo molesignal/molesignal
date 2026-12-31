@@ -38,7 +38,8 @@ export interface CreateResourceShareInput {
   resourceId: string;
   shareMode: ResourceShareMode;
   resourceVersionId?: string;
-  expiresInSecs?: number;
+  /** How long the share lasts, in microseconds. */
+  expiresIn?: number;
   password?: string;
   maxViews?: number;
   allowDownload?: boolean;

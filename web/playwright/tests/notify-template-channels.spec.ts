@@ -431,7 +431,7 @@ test.describe('Notify templates by channel', () => {
     );
     await page.route('**/api/v1/notify/connectors/conn-lark/test', (route) => {
       tested.push(route.request().postDataJSON() as Record<string, unknown>);
-      return route.fulfill({ json: { sent: true, testedAt: 1, elapsedMs: 5, error: null } });
+      return route.fulfill({ json: { sent: true, testedAt: 1, elapsedTime: 5_000, error: null } });
     });
 
     await page.goto('/settings/notify/connectors');

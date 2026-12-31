@@ -22,7 +22,8 @@ import type {
  */
 export async function list(options?: {
   scope?: 'active' | 'all';
-  windowSecs?: number;
+  /** Microseconds to look back for `scope=all`. */
+  window?: number;
 }): Promise<Incident[]> {
   const { data } = await http.get<Incident[]>('/incidents', {
     params: options,
@@ -42,11 +43,13 @@ export async function get(id: string): Promise<Incident> {
 
 /** Aggregated alert insights over a look-back window . */
 export interface AlertInsights {
-  windowSecs: number;
+  /** Microseconds. */
+  window: number;
   total: number;
   active: number;
   closed: number;
-  mttrSecs: number;
+  /** Mean time to resolve, in microseconds. */
+  mttr: number;
   noiseRate: number;
   /** 24 buckets: incident count by UTC hour-of-day of creation. */
   byHour: number[];
@@ -57,11 +60,11 @@ export interface AlertInsights {
   response: ResponseInsights;
 }
 
-/** Mean and nearest-rank percentiles, in seconds. */
+/** Mean and nearest-rank percentiles, in microseconds. */
 export interface Durations {
-  meanSecs: number;
-  p50Secs: number;
-  p90Secs: number;
+  meanTime: number;
+  p50Time: number;
+  p90Time: number;
 }
 
 export interface ResponseSummary {
@@ -81,8 +84,10 @@ export interface ResponseSummary {
 export interface BreakdownRow {
   key: string;
   incidents: number;
-  mttaSecs: number;
-  mttrSecs: number;
+  /** Microseconds. */
+  mtta: number;
+  /** Microseconds. */
+  mttr: number;
   escalationRate: number;
 }
 
@@ -101,7 +106,8 @@ export interface ResponseInsights {
 /** One person's on-call load over a window. */
 export interface PersonLoad {
   userId: string;
-  oncallSecs: number;
+  /** Time on call, in microseconds. */
+  oncallTime: number;
   pages: number;
   nightPages: number;
   weekendPages: number;
@@ -109,11 +115,13 @@ export interface PersonLoad {
   /** The timezone nights and weekends were judged in. */
   timezone: string;
   responded: number;
-  mttaSecs: number;
+  /** Microseconds. */
+  mtta: number;
 }
 
 export interface OncallLoad {
-  windowSecs: number;
+  /** Microseconds. */
+  window: number;
   nightStartHour: number;
   nightEndHour: number;
   people: PersonLoad[];
@@ -168,15 +176,16 @@ export async function changes(id: string): Promise<IncidentChanges> {
   return data;
 }
 
-export async function insights(windowSecs?: number): Promise<AlertInsights> {
-  const suffix = windowSecs ? `?windowSecs=${windowSecs}` : '';
+/** `window` is in microseconds. */
+export async function insights(window?: number): Promise<AlertInsights> {
+  const suffix = window ? `?window=${window}` : '';
   const { data } = await http.get<AlertInsights>(`/incidents/insights${suffix}`);
   return data;
 }
 
 /** Everyone's on-call load over the window, or only one schedule's members and shifts. */
-export async function oncallLoad(windowSecs: number, scheduleId?: string): Promise<OncallLoad> {
-  const params = new URLSearchParams({ windowSecs: String(windowSecs) });
+export async function oncallLoad(window: number, scheduleId?: string): Promise<OncallLoad> {
+  const params = new URLSearchParams({ window: String(window) });
   if (scheduleId) params.set('scheduleId', scheduleId);
   const { data } = await http.get<OncallLoad>(`/incidents/insights/oncall-load?${params.toString()}`);
   return data;
@@ -250,8 +259,9 @@ export async function escalate(id: string, step?: number): Promise<Incident> {
   return data;
 }
 
-export async function snooze(id: string, durationSecs: number): Promise<Incident> {
-  const { data } = await http.post<Incident>(path(id, 'snooze'), { durationSecs: durationSecs });
+/** `duration` is in microseconds. */
+export async function snooze(id: string, duration: number): Promise<Incident> {
+  const { data } = await http.post<Incident>(path(id, 'snooze'), { duration });
   return data;
 }
 

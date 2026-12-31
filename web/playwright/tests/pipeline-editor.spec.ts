@@ -7,7 +7,7 @@ interface PipelineBody {
   sourceStream: string;
   targetStream: string;
   cron: string;
-  lookbackSecs?: number;
+  lookback?: number;
   enabled?: boolean;
   functionSteps: {
     mode?: string;
@@ -288,7 +288,7 @@ test.describe('Pipeline editor', () => {
       sourceStream: 'app_logs',
       targetStream: 'app_logs_clean',
       cron: 'every:5m',
-      lookbackSecs: 300,
+      lookback: 300_000_000,
       enabled: true,
     });
     expect(backend.saved[0]!.functionSteps).toMatchObject({
@@ -552,7 +552,7 @@ test.describe('Pipeline editor', () => {
       sourceStream: 'app_logs',
       targetStream: 'clean_logs',
       cron: 'every:15m',
-      lookbackSecs: 900,
+      lookback: 900_000_000,
       enabled: true,
       functionSteps: {
         sources: ['app_logs', 'audit_logs'],
@@ -1142,7 +1142,7 @@ test.describe('Pipeline editor', () => {
       sourceStream: '_audit',
       targetStream: 'audit_copy',
       cron: 'every:15m',
-      lookbackSecs: 900,
+      lookback: 900_000_000,
       enabled: true,
       functionSteps: { steps: [] },
       auditReaderId: 'u-ada',
@@ -1169,7 +1169,7 @@ test.describe('Pipeline editor', () => {
           sourceStream: 'app_logs',
           targetStream: 'clean_logs',
           cron: 'every:5m',
-          lookbackSecs: 300,
+          lookback: 300_000_000,
           enabled: true,
           retry: {
             source: 'nginx_logs',
@@ -1319,7 +1319,7 @@ test.describe('Pipeline editor', () => {
           sourceStream: 'app_logs',
           targetStream: 'app_logs',
           cron: '',
-          lookbackSecs: 300,
+          lookback: 300_000_000,
           enabled: true,
           functionSteps: {
             mode: 'realtime',

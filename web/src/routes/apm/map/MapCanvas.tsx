@@ -70,8 +70,8 @@ export function MapCanvas({
   const shapeKey = `${nodes.map((node) => node.id).join(',')}|${edges.map((edge) => edge.id).join(',')}|${size?.width ?? 0}x${size?.height ?? 0}`;
   const positions = React.useMemo(() => {
     if (!size) return {};
-    const layoutNodes = nodes.map((node) => ({ id: node.id, name: node.data.name, errorRate: 0, p95Ms: 0, rps: 0, spanCount: 0 }) satisfies TopologyNode);
-    const layoutEdges = edges.map((edge) => ({ source: edge.source, target: edge.target, rps: 0, errRate: 0, p95Ms: 0 }) satisfies TopologyEdge);
+    const layoutNodes = nodes.map((node) => ({ id: node.id, name: node.data.name, errorRate: 0, p95Time: 0, rps: 0, spanCount: 0 }) satisfies TopologyNode);
+    const layoutEdges = edges.map((edge) => ({ source: edge.source, target: edge.target, rps: 0, errRate: 0, p95Time: 0 }) satisfies TopologyEdge);
     return computeLayeredLayout(layoutNodes, layoutEdges, size.width, size.height, 'horizontal');
   }, [edges, nodes, size]);
 

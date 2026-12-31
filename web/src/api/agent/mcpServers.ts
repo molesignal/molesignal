@@ -78,7 +78,8 @@ export interface McpServer {
   allowedCidrs: string[];
   followRedirects: boolean;
   tlsVerify: boolean;
-  timeoutMs: number;
+  /** Microseconds. */
+  timeout: number;
   maxResponseBytes: number;
   enabled: boolean;
   status: 'healthy' | 'connecting' | 'error' | 'disabled' | 'unauthorized' | 'unavailable';
@@ -116,7 +117,8 @@ export interface McpServerInput {
   allowedCidrs: string[];
   followRedirects: boolean;
   tlsVerify: boolean;
-  timeoutMs: number;
+  /** Microseconds. */
+  timeout: number;
   maxResponseBytes: number;
   enabled: boolean;
 }

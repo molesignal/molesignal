@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 
 import type { SloStatus } from '@/api/apmSlo';
+import { fromMicros } from '@/lib/duration';
 import { cn } from '@/shell/lib/cn';
 import { LONG_LIST_ROW_CLASS, longListRowStyle } from '@/shell/list/longList';
 import { TraceOperationName } from '@/viz/trace/TraceOperationName';
@@ -60,7 +61,7 @@ export function SloTable({ statuses, onOpen }: { statuses: readonly SloStatus[];
               {sloTarget(slo, t)}
             </span>
             <span role="cell" className="text-right tabular-nums text-tx-0">
-              {formatSli(slo.objective)} · {t('slo.window', { count: slo.windowDays })}
+              {formatSli(slo.objective)} · {t('slo.window', { count: fromMicros(slo.window, 'd') })}
             </span>
             <span role="cell" className={cn('text-right tabular-nums', SLO_STATE_WEIGHT[status.state], SLO_STATE_TEXT[status.state])}>
               {formatSli(status.sli)}

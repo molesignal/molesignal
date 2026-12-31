@@ -59,7 +59,7 @@ export function queryResultToDataFrames(
         meta: {
           sourceType,
           preferredVisualization: 'time_series',
-          queryDurationMs: result.tookMs,
+          queryDuration: result.duration,
           scannedRows: result.scannedRows,
         },
       }));
@@ -69,7 +69,7 @@ export function queryResultToDataFrames(
   const frame = rowsToDataFrame(result.columns, result.rows, {
     refId,
     sourceType,
-    queryDurationMs: result.tookMs,
+    queryDuration: result.duration,
     scannedRows: result.scannedRows,
   });
 
@@ -133,7 +133,7 @@ export function rowsToDataFrame(
     refId: string;
     name?: string | undefined;
     sourceType?: string | undefined;
-    queryDurationMs?: number | undefined;
+    queryDuration?: number | undefined;
     scannedRows?: number | undefined;
   },
 ): DataFrame {
@@ -153,7 +153,7 @@ export function rowsToDataFrame(
     fields,
     meta: {
       sourceType: options.sourceType,
-      queryDurationMs: options.queryDurationMs,
+      queryDuration: options.queryDuration,
       scannedRows: options.scannedRows,
     },
   };

@@ -11,6 +11,7 @@ import type {
   SyntheticSecret,
   ValueSource,
 } from '@/api/synthetics';
+import { fromMicros, toMicros } from '@/lib/duration';
 
 import { activeRevision, clientId, detailToInput, valueSourceText } from '../model';
 import { buildSpec } from './spec';
@@ -209,7 +210,7 @@ export function draftFromDetail(
     name: input.name,
     description: input.description,
     kind: input.spec.kind,
-    timeoutMillis: String(input.timeoutMillis),
+    timeoutMillis: String(fromMicros(input.timeout, 'ms')),
     retries: String(input.maxRetries),
     failureThreshold: String(input.consecutiveFailures),
     recoveryThreshold: String(input.consecutiveRecoveries),
@@ -368,11 +369,11 @@ export function inputFromDraft(
         : draft.scheduleKind === 'cron'
           ? { kind: 'cron', expression: draft.cron.trim(), timezone: draft.timezone }
           : { kind: 'interval', everySeconds: interval },
-    timeoutMillis: timeout,
+    timeout: toMicros(timeout, 'ms'),
     maxRetries: Math.max(0, Math.min(2, Number(draft.retries) || 0)),
     consecutiveFailures: Math.max(1, Number(draft.failureThreshold) || 1),
     consecutiveRecoveries: Math.max(1, Number(draft.recoveryThreshold) || 1),
-    freshnessSeconds: Math.max(interval * 3, 60),
+    freshness: toMicros(Math.max(interval * 3, 60), 's'),
     locationPolicy: { kind: 'majority' },
     locationIds: draft.kind === 'heartbeat' ? [] : draft.locationIds,
     tags: draft.tags.split(',').map((tag) => tag.trim()).filter(Boolean),

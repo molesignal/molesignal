@@ -57,7 +57,7 @@ export function RedComparison({
         option === 'failed'
           ? t('explore.red.compare.choice.failed')
           : t(`explore.red.compare.choice.${option}`, {
-              duration: formatDuration(option === 'p95' ? total.p95Ns : total.p99Ns),
+              duration: formatDuration(option === 'p95' ? total.p95Time : total.p99Time),
             }),
       disabled: choiceParams(option, total) === null,
     })),

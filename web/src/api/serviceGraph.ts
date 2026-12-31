@@ -1,10 +1,12 @@
+import { toMicros } from '@/lib/duration';
 import { http } from '@/lib/http';
 
 export interface TopologyNode {
   id: string;
   name: string;
   errorRate: number;
-  p95Ms: number;
+  /** Microseconds. */
+  p95Time: number;
   rps: number;
   spanCount: number;
 }
@@ -14,7 +16,8 @@ export interface TopologyEdge {
   target: string;
   rps: number;
   errRate: number;
-  p95Ms: number;
+  /** Microseconds. */
+  p95Time: number;
 }
 
 export interface TopologySnapshot {
@@ -22,9 +25,10 @@ export interface TopologySnapshot {
   edges: TopologyEdge[];
 }
 
+/** The service graph of `[fromIso, toIso)`; the API takes the range in epoch microseconds. */
 export async function get(fromIso: string, toIso: string): Promise<TopologySnapshot> {
   const { data } = await http.get<TopologySnapshot>('/web/topology', {
-    params: { from: fromIso, to: toIso },
+    params: { from: toMicros(Date.parse(fromIso), 'ms'), to: toMicros(Date.parse(toIso), 'ms') },
   });
   return data;
 }

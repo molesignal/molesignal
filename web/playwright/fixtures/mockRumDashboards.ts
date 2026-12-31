@@ -186,7 +186,7 @@ export async function installRumDashboards(page: Page): Promise<RumDashboardsCap
     captured.statements.push(body.statement ?? '');
 
     return route.fulfill({
-      json: { columns: ['会话'], rows: [[18_420]], scannedRows: 0, tookMs: 1 },
+      json: { columns: ['会话'], rows: [[18_420]], scannedRows: 0, duration: 1000 },
     });
   });
 

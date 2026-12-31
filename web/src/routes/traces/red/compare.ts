@@ -13,7 +13,7 @@ export const COMPARE_CHOICES: readonly CompareChoice[] = ['failed', 'p95', 'p99'
 export function choiceParams(choice: CompareChoice | null, total: TraceRedFigures): TraceRedChoice | null {
   if (choice === 'failed') return total.errors ? { errors: true } : null;
 
-  const threshold = choice === 'p95' ? total.p95Ns : choice === 'p99' ? total.p99Ns : null;
+  const threshold = choice === 'p95' ? total.p95Time : choice === 'p99' ? total.p99Time : null;
 
   return threshold !== null && threshold > 0 ? { minDuration: Math.round(threshold) } : null;
 }

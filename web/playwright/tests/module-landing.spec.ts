@@ -93,7 +93,7 @@ async function serveProfiles(page: Page, count: number) {
     timestamp: NOW - (index + 1) * 60_000_000,
     totalValue: 1_000_000_000,
     sampleCount: 100,
-    durationNanos: 10_000_000_000,
+    duration: 10_000_000,
     unsymbolized: false,
   }));
   await page.route(/\/api\/v1\/profiles(?:\?.*)?$/, (route) => route.fulfill({ json: { profiles } }));

@@ -64,12 +64,12 @@ export function traceFieldValueStatements(
 export function loadedTraceWindow(
   traces: readonly TraceFieldRecord[],
 ): { start: number; end: number } | null {
-  const timed = traces.filter((trace) => Number.isFinite(trace.startNs) && trace.startNs > 0);
+  const timed = traces.filter((trace) => Number.isFinite(trace.startTime) && trace.startTime > 0);
   if (timed.length === 0) return null;
 
-  const starts = timed.map((trace) => Math.floor(trace.startNs / 1_000));
+  const starts = timed.map((trace) => Math.floor(trace.startTime));
   const ends = timed.map((trace) =>
-    Math.ceil(trace.startNs / 1_000 + Math.max(0, Number.isFinite(trace.durationMs) ? trace.durationMs : 0) * 1_000),
+    Math.ceil(trace.startTime + Math.max(0, Number.isFinite(trace.duration) ? trace.duration : 0)),
   );
 
   return { start: Math.min(...starts) - 1_000_000, end: Math.max(...ends) + 1_000_000 };

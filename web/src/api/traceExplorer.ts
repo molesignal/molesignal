@@ -13,8 +13,10 @@ export interface SpanListItem {
   parentSpanId?: string;
   service: string;
   operation: string;
-  startNs: number;
-  durationNs: number;
+  /** Epoch microseconds. */
+  startTime: number;
+  /** Microseconds. */
+  duration: number;
   /** `OK`, `ERROR` or `UNSET`. */
   status: string;
   /** As OTLP numbers it: 1 internal, 2 server, 3 client, 4 producer, 5 consumer. */
@@ -53,8 +55,10 @@ export interface LinkedSpan {
   spanId: string;
   service: string;
   operation: string;
-  startNs: number;
-  durationNs: number;
+  /** Epoch microseconds. */
+  startTime: number;
+  /** Microseconds. */
+  duration: number;
   status: string;
   /** The span of this trace the link points at. */
   linkedSpanId: string;
@@ -83,8 +87,9 @@ export type TimeCategory = 'own' | 'database' | 'cache' | 'http' | 'rpc' | 'mess
 /** Where a sample of the matching requests spent their time; empty with `unavailable` when it could not be read. */
 export interface TimeSpent {
   sampled: number;
+  /** Microseconds, as each part's `time`. */
   totalTime: number;
-  parts: Array<{ category: TimeCategory; micros: number }>;
+  parts: Array<{ category: TimeCategory; time: number }>;
   unavailable?: string;
 }
 

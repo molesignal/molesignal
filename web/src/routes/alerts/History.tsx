@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { ClearFiltersButton, DataTable } from '@/admin';
 import * as incidentsApi from '@/api/incidents';
+import { MICROS_PER_DAY } from '@/lib/duration';
 import { formatMicrosActive } from '@/lib/time';
 import type { ProductStateProps } from '@/product/states';
 import { ChromeButton } from '@/shell/chrome';
@@ -50,7 +51,7 @@ export function AlertsHistory() {
   const [pageSize, setPageSize] = React.useState(DEFAULT_PAGE_SIZE);
   const query = useQuery({
     queryKey: ['alerts-history'],
-    queryFn: () => incidentsApi.list({ scope: 'all', windowSecs: 90 * 24 * 60 * 60 }),
+    queryFn: () => incidentsApi.list({ scope: 'all', window: 90 * MICROS_PER_DAY }),
   });
   const rows = React.useMemo(
     () =>

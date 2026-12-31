@@ -54,7 +54,8 @@ export interface RelatedTrace {
   traceId: string;
   service?: string | null;
   spanCount: number;
-  durationMs?: number | null;
+  /** Microseconds. */
+  duration?: number | null;
   startedAt?: number | null;
   /** `direct`: a request of the session carried the trace id. `time-correlated`: it ran while the session did. */
   relation: 'direct' | 'time-correlated';

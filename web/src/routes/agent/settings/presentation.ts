@@ -1,3 +1,5 @@
+import { MICROS_PER_SECOND } from '@/lib/duration';
+
 export interface InvestigationEvidenceItem {
   toolCallId: string;
   tool: string;
@@ -47,9 +49,10 @@ export function fallbackToolLabel(name: string): string {
     .join(' ');
 }
 
-export function formatInvestigationDuration(durationMs: number): string {
-  if (!Number.isFinite(durationMs) || durationMs < 0) return '';
-  const totalSeconds = Math.floor(durationMs / 1000);
+/** A duration in microseconds, as hours, minutes and seconds: `5m 2s`. */
+export function formatInvestigationDuration(duration: number): string {
+  if (!Number.isFinite(duration) || duration < 0) return '';
+  const totalSeconds = Math.floor(duration / MICROS_PER_SECOND);
   if (totalSeconds < 1) return '<1s';
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);

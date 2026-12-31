@@ -117,9 +117,9 @@ export function toOtlpTrace(trace: TraceResponse): OtlpTrace {
 }
 
 function otlpSpan(traceId: string, span: Span, attributes: Record<string, unknown>): OtlpSpan {
-  const start = nanos(span.startNs);
-  const duration = nanos(span.durationNs);
-  const end = duration > 0n ? start + duration : nanos(span.endNs);
+  const start = nanosOfMicros(span.startTime);
+  const duration = nanosOfMicros(span.duration);
+  const end = duration > 0n ? start + duration : nanosOfMicros(span.endTime);
 
   return {
     traceId,
@@ -134,7 +134,7 @@ function otlpSpan(traceId: string, span: Span, attributes: Record<string, unknow
     attributes: keyValues(attributes),
     droppedAttributesCount: span.droppedAttributesCount ?? 0,
     events: (span.events ?? []).map((event) => ({
-      timeUnixNano: nanos(event.tsNs).toString(),
+      timeUnixNano: nanosOfMicros(event.time).toString(),
       name: event.name,
       attributes: keyValues(event.attributes ?? {}),
       droppedAttributesCount: event.droppedAttributesCount ?? 0,
@@ -161,9 +161,10 @@ function statusOf(span: Span): OtlpSpan['status'] {
 }
 
 /** Epoch nanoseconds held as a number: exact to what the number keeps, as an integer. */
-function nanos(value: unknown): bigint {
+/** Microseconds as the API gives them, in the nanoseconds OTLP writes. */
+function nanosOfMicros(value: unknown): bigint {
   const number = Number(value);
-  return Number.isFinite(number) && number > 0 ? BigInt(Math.round(number)) : 0n;
+  return Number.isFinite(number) && number > 0 ? BigInt(Math.round(number)) * 1_000n : 0n;
 }
 
 export function otlpAnyValue(value: unknown): OtlpAnyValue {

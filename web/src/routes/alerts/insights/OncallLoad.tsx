@@ -3,6 +3,7 @@ import type { useTranslation } from 'react-i18next';
 
 import * as incidentsApi from '@/api/incidents';
 import type { PersonLoad } from '@/api/incidents';
+import { MICROS_PER_DAY } from '@/lib/duration';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/shell/ui/table';
 import { useUsers } from '@/shell/useUsers';
 
@@ -11,15 +12,15 @@ import { SectionHeading } from './SectionHeading';
 
 type TFn = ReturnType<typeof useTranslation<'alerts'>>['t'];
 
-/** The shortest window the load is asked for: a night has to fit in it. */
-const MIN_WINDOW_SECS = 86_400;
+/** The shortest window the load is asked for, in microseconds: a night has to fit in it. */
+const MIN_WINDOW = MICROS_PER_DAY;
 
-/** Everyone's on-call load over the window: shifts, pages, and pages at night and at weekends. */
-export function OncallLoadSection({ windowSecs, t }: { windowSecs: number; t: TFn }) {
-  const window = Math.max(windowSecs, MIN_WINDOW_SECS);
+/** Everyone's on-call load over the window (microseconds): shifts, pages, and pages at night and at weekends. */
+export function OncallLoadSection({ window, t }: { window: number; t: TFn }) {
+  const asked = Math.max(window, MIN_WINDOW);
   const load = useQuery({
-    queryKey: ['alerts-oncall-load', window],
-    queryFn: () => incidentsApi.oncallLoad(window),
+    queryKey: ['alerts-oncall-load', asked],
+    queryFn: () => incidentsApi.oncallLoad(asked),
     staleTime: 30_000,
     retry: false,
   });
@@ -76,7 +77,7 @@ export function OncallLoadTable({ people, t }: { people: PersonLoad[]; t: TFn })
           <TableRow key={person.userId} data-load-row={person.userId}>
             <TableCell className="max-w-[240px] truncate font-strong text-tx-1">{nameOf(person.userId)}</TableCell>
             <TableCell className="text-right tabular-nums">
-              {person.oncallSecs > 0 ? formatDuration(person.oncallSecs, t) : '—'}
+              {person.oncallTime > 0 ? formatDuration(person.oncallTime, t) : '—'}
             </TableCell>
             <TableCell className="text-right tabular-nums">{person.pages}</TableCell>
             <TableCell className={person.nightPages > 0 ? 'text-right tabular-nums text-orange' : 'text-right tabular-nums'}>
@@ -87,7 +88,7 @@ export function OncallLoadTable({ people, t }: { people: PersonLoad[]; t: TFn })
             <TableCell className="text-right tabular-nums">
               {person.responded > 0
                 ? t('insights.load.mtta_of', {
-                    mtta: formatDuration(person.mttaSecs, t),
+                    mtta: formatDuration(person.mtta, t),
                     count: person.responded,
                   })
                 : '—'}

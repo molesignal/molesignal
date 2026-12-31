@@ -1,6 +1,7 @@
 import type { OverviewResponse, ServiceHealth, ServiceSummary } from '@/api/apm';
 import type { HomeHealthStatus } from '@/api/home';
 import type { MonitorState, SyntheticMonitor } from '@/api/synthetics';
+import { MICROS_PER_DAY, MICROS_PER_HOUR } from '@/lib/duration';
 import type { StatusTone } from '@/shell/StatusWord';
 import type { AlertRule, Incident, Severity } from '@/types/alerting';
 
@@ -8,10 +9,11 @@ export type HomeWindow = '1h' | '24h' | '7d';
 
 export const HOME_WINDOWS: readonly HomeWindow[] = ['1h', '24h', '7d'];
 
-export const WINDOW_SECS: Record<HomeWindow, number> = {
-  '1h': 60 * 60,
-  '24h': 24 * 60 * 60,
-  '7d': 7 * 24 * 60 * 60,
+/** How far back each window looks, in microseconds. */
+export const WINDOW_DURATION: Record<HomeWindow, number> = {
+  '1h': MICROS_PER_HOUR,
+  '24h': MICROS_PER_DAY,
+  '7d': 7 * MICROS_PER_DAY,
 };
 
 /** Buckets of the intake trend: one per five minutes over an hour, per hour over a day, per six hours over a week. */

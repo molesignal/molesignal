@@ -3,12 +3,12 @@ import { describe, expect, it } from 'vitest';
 import type { TraceFieldRecord } from './model';
 import { loadedTraceWindow, traceFieldValuesFrom, traceFieldValueStatements } from './valuesQuery';
 
-const trace = (id: string, startNs: number, durationMs: number): TraceFieldRecord => ({
+const trace = (id: string, startTime: number, duration: number): TraceFieldRecord => ({
   id,
   op: 'GET /',
   service: 'web',
-  startNs,
-  durationMs,
+  startTime,
+  duration,
   spans: 1,
   errors: 0,
 });
@@ -45,22 +45,22 @@ describe('the statements that read a field of the loaded spans', () => {
 describe('the stretch of time the loaded traces cover', () => {
   it('runs from the earliest start to the latest end, a second to spare', () => {
     expect(loadedTraceWindow([
-      trace('a', 2_000_000_000_000, 500),
-      trace('b', 1_000_000_000_000, 250),
+      trace('a', 2_000_000_000, 500_000),
+      trace('b', 1_000_000_000, 250_000),
     ])).toEqual({ start: 1_000_000_000 - 1_000_000, end: 2_000_500_000 + 1_000_000 });
   });
 
   it('is unknown for traces that carry no start', () => {
-    expect(loadedTraceWindow([trace('a', 0, 10)])).toBeNull();
+    expect(loadedTraceWindow([trace('a', 0, 10_000)])).toBeNull();
     expect(loadedTraceWindow([])).toBeNull();
   });
 });
 
 describe('the answers', () => {
-  const top = { columns: ['value', 'traces', 'spans'], rows: [['web', 19, 40], ['router', 1, 2], [null, 1, 1]], scannedRows: 0, tookMs: 0 };
+  const top = { columns: ['value', 'traces', 'spans'], rows: [['web', 19, 40], ['router', 1, 2], [null, 1, 1]], scannedRows: 0, duration: 0 };
 
   it('become the values with what they add up to', () => {
-    const summary = { columns: ['distinct_values', 'traces', 'samples'], rows: [[2, 20, 43]], scannedRows: 0, tookMs: 0 };
+    const summary = { columns: ['distinct_values', 'traces', 'samples'], rows: [[2, 20, 43]], scannedRows: 0, duration: 0 };
 
     expect(traceFieldValuesFrom(top, summary)).toEqual({
       traces: 20,
@@ -75,7 +75,7 @@ describe('the answers', () => {
       columns: ['distinct_values', 'traces', 'samples', 'min_value', 'max_value', 'avg_value'],
       rows: [[55, 20, 55, '1791701310072074000', '1791701335959397000', '1791701320000000000']],
       scannedRows: 0,
-      tookMs: 0,
+      duration: 0,
     };
 
     expect(traceFieldValuesFrom(top, summary).range).toEqual({
@@ -90,7 +90,7 @@ describe('the answers', () => {
       columns: ['distinct_values', 'traces', 'samples', 'min_value', 'max_value', 'avg_value'],
       rows: [[0, 0, 0, null, null, null]],
       scannedRows: 0,
-      tookMs: 0,
+      duration: 0,
     };
     const none = { ...top, rows: [] };
 

@@ -161,13 +161,13 @@ export function apmMetricValue(metric: ApmAlertMetric, red: RedSummary, bucketSe
 }
 
 /** A trend of APM read as the rows of a query, so the preview draws it as any rule's. */
-export function apmPreviewResult(trend: readonly TrendPoint[], metric: ApmAlertMetric, bucketSeconds: number, tookMs: number): QueryResult {
+export function apmPreviewResult(trend: readonly TrendPoint[], metric: ApmAlertMetric, bucketSeconds: number, duration: number): QueryResult {
   const rows = trend.flatMap((point) => {
     const value = apmMetricValue(metric, point.red, bucketSeconds);
     return value === null ? [] : [[point.bucketAt, value]];
   });
 
-  return { columns: ['_timestamp', 'value'], rows, scannedRows: rows.length, tookMs: tookMs };
+  return { columns: ['_timestamp', 'value'], rows, scannedRows: rows.length, duration };
 }
 
 /** The error groups first seen in each bucket of a trend, read as the rows of a query for the preview. */
@@ -175,7 +175,8 @@ export function apmNewErrorsPreview(
   trend: readonly TrendPoint[],
   errors: readonly Pick<ErrorSummary, 'firstSeenAt'>[],
   bucketSeconds: number,
-  tookMs: number,
+  /** How long the preview took, in microseconds. */
+  duration: number,
 ): QueryResult {
   const width = bucketSeconds * 1_000_000;
   const rows = trend.map((point) => [
@@ -183,5 +184,5 @@ export function apmNewErrorsPreview(
     errors.filter((error) => error.firstSeenAt >= point.bucketAt && error.firstSeenAt < point.bucketAt + width).length,
   ]);
 
-  return { columns: ['_timestamp', 'value'], rows, scannedRows: rows.length, tookMs: tookMs };
+  return { columns: ['_timestamp', 'value'], rows, scannedRows: rows.length, duration };
 }

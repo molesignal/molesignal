@@ -2,6 +2,7 @@ import * as queryApi from '@/api/query';
 import * as serviceGraphApi from '@/api/serviceGraph';
 import * as streamsApi from '@/api/streams';
 import type { StreamSummary } from '@/api/streams';
+import { toMicros } from '@/lib/duration';
 import type { QueryResult } from '@/types/query';
 
 const LOG_SERVICE_FIELDS = [
@@ -240,7 +241,7 @@ async function loadLogErrorObservations(
   );
   const [streams, runtime] = await Promise.all([
     streamsApi.list(200),
-    streamsApi.runtimeOverview({ windowSecs, bucketCount: 1 }).catch(() => null),
+    streamsApi.runtimeOverview({ window: toMicros(windowSecs, 's'), bucketCount: 1 }).catch(() => null),
   ]);
   const runtimeRows = new Map(
     (runtime?.streams ?? []).map((stream) => [

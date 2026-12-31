@@ -234,11 +234,13 @@ export interface MonitorRevision {
   number: number;
   spec: MonitorSpec;
   schedule: MonitorSchedule;
-  timeoutMillis: number;
+  /** How long one run may take, in microseconds. */
+  timeout: number;
   maxRetries: number;
   consecutiveFailures: number;
   consecutiveRecoveries: number;
-  freshnessSeconds: number;
+  /** How long after it is due a run still counts, in microseconds. */
+  freshness: number;
   locationPolicy: MultiLocationPolicy;
   locationIds: string[];
   escalationPolicyId?: string;
@@ -284,11 +286,13 @@ export interface CreateMonitorInput {
   description: string;
   spec: MonitorSpec;
   schedule: MonitorSchedule;
-  timeoutMillis: number;
+  /** How long one run may take, in microseconds. */
+  timeout: number;
   maxRetries: number;
   consecutiveFailures: number;
   consecutiveRecoveries: number;
-  freshnessSeconds: number;
+  /** How long after it is due a run still counts, in microseconds. */
+  freshness: number;
   locationPolicy: MultiLocationPolicy;
   locationIds: string[];
   teamId?: string;
@@ -402,9 +406,10 @@ export interface AvailabilitySummary {
   undecided: number;
   /** Available runs of those judged; null when no run was. */
   availability: number | null;
-  p50Ms: number | null;
-  p95Ms: number | null;
-  maxMs: number | null;
+  /** Response times of the runs, in microseconds. */
+  p50Time: number | null;
+  p95Time: number | null;
+  maxTime: number | null;
 }
 
 /** How the checks did over a range, from the `_synthetic_results` stream. Times in microseconds. */

@@ -16,7 +16,7 @@ import {
   summarizeIncidents,
   summarizeRules,
   WINDOW_BUCKETS,
-  WINDOW_SECS,
+  WINDOW_DURATION,
 } from './model';
 
 const REFRESH_MS = 60_000;
@@ -27,7 +27,7 @@ export const HOME_INCIDENTS_QUERY_KEY = ['home', 'incidents', 'active'] as const
 function windowRange(period: HomeWindow, nowMs: number): { from: number; to: number } {
   const to = Math.floor(nowMs / 60_000) * 60_000 * 1_000;
 
-  return { from: to - WINDOW_SECS[period] * 1_000_000, to };
+  return { from: to - WINDOW_DURATION[period], to };
 }
 
 /**
@@ -89,7 +89,7 @@ export function useHomeStatus(period: HomeWindow) {
   });
   const intake = useQuery({
     queryKey: ['home', 'intake', period, nowMs],
-    queryFn: () => homeApi.overview({ windowSecs: WINDOW_SECS[period], bucketCount: WINDOW_BUCKETS[period] }),
+    queryFn: () => homeApi.overview({ window: WINDOW_DURATION[period], bucketCount: WINDOW_BUCKETS[period] }),
     enabled: allowed.intake,
     placeholderData: (previous) => previous,
   });

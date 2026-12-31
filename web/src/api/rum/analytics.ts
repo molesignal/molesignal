@@ -21,8 +21,8 @@ export interface FunnelParams extends Range {
   /** What every step has to meet: the application, the environment… */
   filters?: RumFilter[];
   steps: AnalyticsStep[];
-  /** The longest from the first step to a later one. */
-  windowSecs?: number;
+  /** The longest from the first step to a later one, in microseconds. */
+  window?: number;
   /** A text field of the first step's rows to count the sessions by. */
   breakdown?: string;
 }
@@ -34,8 +34,8 @@ export interface FunnelStep {
   conversion: number | null;
   /** The share of the sessions of the step before that got here. */
   fromPrevious: number | null;
-  /** The middle of the times between the step before and this one. */
-  medianMs: number | null;
+  /** The middle of the times between the step before and this one, in microseconds. */
+  medianTime: number | null;
 }
 
 export interface FunnelGroup {

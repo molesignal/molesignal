@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next';
 import { describe, expect, it } from 'vitest';
 
 import type { ServiceLevelObjective } from '@/api/apmSlo';
+import { MICROS_PER_DAY } from '@/lib/duration';
 
 import { burnRateRules, formatBudget, formatBurn, formatSli, sloTarget } from './model';
 
@@ -15,7 +16,7 @@ const slo: ServiceLevelObjective = {
   transaction: { name: 'POST /orders', kind: 'http' },
   kind: 'availability',
   objective: 0.999,
-  windowDays: 30,
+  window: 30 * MICROS_PER_DAY,
   createdBy: 'u',
   createdAt: 0,
   updatedBy: 'u',

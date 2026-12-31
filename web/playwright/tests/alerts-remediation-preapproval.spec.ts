@@ -18,7 +18,7 @@ const restart = {
   services: ['checkout'],
   teamIds: [],
   risk: 'l2',
-  verifyAfterSecs: 0,
+  verifyAfter: 0,
   verifyBy: 'incident_resolved',
   enabled: true,
   secretsSet: [],

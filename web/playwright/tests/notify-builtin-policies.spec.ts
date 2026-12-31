@@ -12,9 +12,9 @@ const POLICY = {
   templateId: null,
   channelTemplates: {},
   fallbackConfig: { useUserFallbacks: true, useTeamDefaults: true, useOrganizationDefaults: true },
-  ackTimeoutSeconds: null,
+  ackTimeout: null,
   escalationConfig: null,
-  mergeWindowSecs: null,
+  mergeWindow: null,
   enabled: true,
   priority: 100,
   createdAt: 1,
@@ -26,7 +26,7 @@ const BUILT_IN = {
   id: 'builtin-1',
   name: 'Alert fired: notify the owner',
   builtinKey: 'alert_triggered',
-  mergeWindowSecs: 60,
+  mergeWindow: 60_000_000,
 };
 
 test.describe('Built-in notify policies', () => {
@@ -96,6 +96,6 @@ test.describe('Built-in notify policies', () => {
     await merge.click();
     await page.getByRole('option', { name: '5 minutes' }).click();
     await drawer.getByRole('button', { name: 'Save policy' }).click();
-    await expect.poll(() => saved).toMatchObject({ mergeWindowSecs: 300 });
+    await expect.poll(() => saved).toMatchObject({ mergeWindow: 300_000_000 });
   });
 });

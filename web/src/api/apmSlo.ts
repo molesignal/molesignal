@@ -23,7 +23,8 @@ export interface ServiceLevelObjective {
   latencyThreshold?: number | null;
   /** The share of good requests promised, such as 0.999. */
   objective: number;
-  windowDays: number;
+  /** The rolling window, in microseconds: 7, 28 or 30 days. */
+  window: number;
   createdBy: string;
   createdAt: number;
   updatedBy: string;

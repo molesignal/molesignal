@@ -9,6 +9,7 @@ import type {
   ProbeLocation,
 } from '@/api/synthetics';
 import { writeClipboardText } from '@/lib/clipboard';
+import { toMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { CopyIconButton } from '@/shell/CopyIconButton';
 import {
@@ -54,11 +55,11 @@ export function AgentTokenFormDrawer({
   }, [locations, open]);
   const issue = useMutation({
     mutationFn: () => rotateToken
-      ? syntheticsApi.rotateAgentToken(rotateToken.id, Number(expiry))
+      ? syntheticsApi.rotateAgentToken(rotateToken.id, toMicros(Number(expiry), 'd'))
       : syntheticsApi.createAgentToken({
           name: name.trim(),
           locationId: locationId,
-          expiresInDays: Number(expiry),
+          expiresIn: toMicros(Number(expiry), 'd'),
         }),
     onSuccess: (instructions) => {
       onOpenChange(false);

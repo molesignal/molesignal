@@ -2,6 +2,7 @@ import type * as React from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { MonitorRevision, ProbeLocation } from '@/api/synthetics';
+import { fromMicros } from '@/lib/duration';
 import { JsonView } from '@/shell/JsonEditor';
 
 import { carriesTraceContext, tracesRoute } from '../../editor/fields';
@@ -31,7 +32,7 @@ export function CheckConfiguration({
       : ([[t('checks.columns.target'), <code key="target" className="break-all font-code text-xs">{monitorTarget(revision.spec)}</code>]] as Array<[string, React.ReactNode]>)),
     [t(heartbeat ? 'detail.schedule_heartbeat' : 'checks.columns.interval'), scheduleText(revision.schedule)],
     // The label names the unit.
-    [t('editor.timeout'), revision.timeoutMillis.toLocaleString()],
+    [t('editor.timeout'), fromMicros(revision.timeout, 'ms').toLocaleString()],
     [t('editor.retries'), String(revision.maxRetries)],
     [t('editor.failure_threshold'), String(revision.consecutiveFailures)],
     [t('editor.recovery_threshold'), String(revision.consecutiveRecoveries)],

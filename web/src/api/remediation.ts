@@ -87,8 +87,8 @@ export interface RemediationAction {
   services: string[];
   teamIds: string[];
   risk: RemediationRisk;
-  /** Seconds after running to check it worked; 0 checks nothing. */
-  verifyAfterSecs: number;
+  /** Microseconds after running to check it worked; 0 checks nothing. */
+  verifyAfter: number;
   verifyBy: VerifyBy;
   enabled: boolean;
   /** Which secrets are set: `signing_secret`, `header:<name>`. */

@@ -6,14 +6,14 @@ import { linkedSpans, type LinkedSpan } from '@/api/traceExplorer';
 import type { Span, TraceWindow } from '@/api/web';
 import { cn } from '@/shell/lib/cn';
 
-import { formatTraceDurationNs } from '../duration';
+import { formatTraceDurationMicros } from '../duration';
 import { attributeText } from '../model/span';
 
 /** How far around the trace the spans linking to it are looked for. */
 export const LINK_SEARCH_PADDING_MICROS = 60 * 60 * 1_000_000;
 
 /** A trace to open from a link, at the span the link names. */
-export type OpenLinkedTrace = (traceId: string, spanId: string | null, aroundNs: number | null) => void;
+export type OpenLinkedTrace = (traceId: string, spanId: string | null, aroundTime: number | null) => void;
 
 /**
  * The span's links to spans outside its own line of calls: the ones it keeps
@@ -74,7 +74,7 @@ export function SpanLinks({
           <ul className="space-y-1">
             {toThisSpan.map((linked) => (
               <li key={`${linked.traceId}-${linked.spanId}`}>
-                <IncomingLine linked={linked} onOpen={() => onOpenTrace(linked.traceId, linked.spanId, linked.startNs)} />
+                <IncomingLine linked={linked} onOpen={() => onOpenTrace(linked.traceId, linked.spanId, linked.startTime)} />
               </li>
             ))}
           </ul>
@@ -165,7 +165,7 @@ function IncomingLine({ linked, onOpen }: { linked: LinkedSpan; onOpen: () => vo
         <span className="min-w-0 truncate font-strong text-tx-0">{linked.service}</span>
         <span className="min-w-0 flex-1 truncate text-tx-1">{linked.operation}</span>
         <span className={cn('shrink-0 tabular-nums', failed ? 'text-[var(--red-ink)]' : 'text-tx-2')}>
-          {formatTraceDurationNs(linked.durationNs)}
+          {formatTraceDurationMicros(linked.duration)}
         </span>
       </span>
       <span className="mt-0.5 block truncate font-sans text-xs tabular-nums text-tx-3">{linked.traceId}</span>

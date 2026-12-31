@@ -178,7 +178,8 @@ export interface Automation {
   /** Who it runs as: whoever saved it last. */
   runAsUserId: string;
   language: string;
-  timeoutSecs: number;
+  /** The longest a run may take, in microseconds. */
+  timeout: number;
   template?: string | null;
   /** The start of its API token; the token itself is shown once. */
   apiTokenPrefix?: string | null;
@@ -201,7 +202,8 @@ export interface AutomationInput {
   enabled: boolean;
   trigger: AutomationTrigger;
   outputs: AutomationOutputs;
-  timeoutSecs: number;
+  /** Microseconds. */
+  timeout: number;
   /** New ones only: whose it is, and the template it started from. */
   scope?: 'org' | 'team' | 'personal';
   teamId?: string;

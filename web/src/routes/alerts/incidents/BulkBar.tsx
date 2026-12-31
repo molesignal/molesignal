@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { TableBulkBar } from '@/admin';
 import * as incidentsApi from '@/api/incidents';
+import { fromMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { ChromeButton } from '@/shell/chrome';
 import { AssignDialog, MergeDialog, SnoozeDialog } from '@/shell/incident/ActionDialogs';
@@ -80,9 +81,9 @@ export function IncidentBulkBar({ incidents, onClear }: { incidents: Incident[];
           </ChromeButton>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-40">
-          {SNOOZE_PRESETS.map((secs) => (
-            <DropdownMenuItem key={secs} onSelect={() => run.mutate({ action: 'snooze', durationSecs: secs })}>
-              {t('incident_actions.snooze_hours', { count: secs / 3600 })}
+          {SNOOZE_PRESETS.map((duration) => (
+            <DropdownMenuItem key={duration} onSelect={() => run.mutate({ action: 'snooze', duration })}>
+              {t('incident_actions.snooze_hours', { count: fromMicros(duration, 'h') })}
             </DropdownMenuItem>
           ))}
           <DropdownMenuItem onSelect={() => setDialog('snooze')}>{t('incident_actions.snooze_custom')}</DropdownMenuItem>

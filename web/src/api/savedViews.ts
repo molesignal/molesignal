@@ -11,8 +11,8 @@ export interface SavedView {
   name: string;
   language: QueryLanguage;
   statement: string;
-  /** Default look-back window, in seconds, applied when the view is opened. */
-  timeRangeSecs: number;
+  /** Default look-back window, in microseconds, applied when the view is opened. */
+  timeRange: number;
   stream: string | null;
   tags: string[];
   pinned: boolean;
@@ -26,7 +26,8 @@ export interface SavedViewInput {
   name: string;
   language: QueryLanguage;
   statement: string;
-  timeRangeSecs: number;
+  /** Microseconds. */
+  timeRange: number;
   stream?: string | null;
   tags?: string[];
   pinned?: boolean;

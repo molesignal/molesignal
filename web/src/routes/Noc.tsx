@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import * as dashboardsApi from '@/api/dashboards';
 import * as incidentsApi from '@/api/incidents';
 import * as webApi from '@/api/web';
+import { fromMicros } from '@/lib/duration';
 import { Dot, Pill, uiLabelClass, uiTableHeaderClass } from '@/shell/chrome';
 import { cn } from '@/shell/lib/cn';
 import { LogoMark } from '@/shell/LogoMark';
@@ -126,9 +127,13 @@ export function Noc() {
       ? allEdges.reduce((a, e) => a + e.rps * e.errRate, 0)
       : (topology?.nodes ?? []).reduce((a, node) => a + node.rps * node.errorRate, 0);
   const errRate = totalRps > 0 ? totalErrors / totalRps : 0;
-  const maxP95 = Math.max(
-    allEdges.reduce((a, e) => Math.max(a, e.p95Ms), 0),
-    (topology?.nodes ?? []).reduce((a, node) => Math.max(a, node.p95Ms), 0),
+  // The API gives microseconds; the wall reads whole milliseconds.
+  const maxP95 = fromMicros(
+    Math.max(
+      allEdges.reduce((a, e) => Math.max(a, e.p95Time), 0),
+      (topology?.nodes ?? []).reduce((a, node) => Math.max(a, node.p95Time), 0),
+    ),
+    'ms',
   );
   const trafficServices = React.useMemo(
     () =>
@@ -387,7 +392,7 @@ export function Noc() {
                     />
                     <div className="text-tx-0">{s.name}</div>
                     <div className="text-right text-tx-1">{Math.round(s.rps).toLocaleString()}</div>
-                    <div className="text-right text-tx-1">{Math.round(s.p95Ms)}ms</div>
+                    <div className="text-right text-tx-1">{Math.round(fromMicros(s.p95Time, 'ms'))}ms</div>
                     <div className={`text-right ${s.errorRate > 0.01 ? 'text-red-soft' : s.errorRate > 0.001 ? 'text-[var(--yellow-ink)]' : 'text-tx-1'}`}>
                       {(s.errorRate * 100).toFixed(2)}
                     </div>

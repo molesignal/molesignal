@@ -6,12 +6,13 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 import * as profilesApi from '@/api/profiles';
 import type { ProfileTypeName } from '@/api/profiles';
+import { formatDurationMicros } from '@/lib/duration';
 import { useActionAccess } from '@/product/actionAccess';
 import { productStateFor } from '@/product/states';
 import { ListPage } from '@/product/templates';
 import { ChromeButton, TimeRangeChip } from '@/shell/chrome';
 import { QueryState } from '@/shell/query/State';
-import { formatDuration, formatValue, topFunctions } from '@/viz/profiles/flamebearer';
+import { formatValue, topFunctions } from '@/viz/profiles/flamebearer';
 import { Flamegraph } from '@/viz/profiles/Flamegraph';
 
 import {
@@ -177,7 +178,7 @@ export function Profiles() {
     [selectedRows],
   );
   const totalDuration = React.useMemo(
-    () => selectedRows.reduce((sum, row) => sum + (row.durationNanos || 0), 0),
+    () => selectedRows.reduce((sum, row) => sum + (row.duration || 0), 0),
     [selectedRows],
   );
   const selectedServices = React.useMemo(
@@ -295,7 +296,7 @@ export function Profiles() {
               totalValue={fb ? formatValue(fb.numTicks, fb.units) : null}
               sampleCount={totalSamples}
               serviceCount={selectedServices.length}
-              duration={selectedRows.length > 0 ? formatDuration(totalDuration) : null}
+              duration={selectedRows.length > 0 ? formatDurationMicros(totalDuration) : null}
               selectedCount={selectedRows.length}
               profileCount={tableRows.length}
               hotFunction={hotFunction}

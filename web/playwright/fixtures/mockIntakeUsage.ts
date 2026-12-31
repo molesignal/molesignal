@@ -237,9 +237,9 @@ export function registerIntakeUsageRoutes(app: Express, nowIso: string): void {
 
   app.get('/api/v1/streams/usage', (req: Request, res: Response) => {
     const dimension = String(req.query.dimension ?? 'credential') as UsageDimension;
-    const windowSecs = Number(req.query.windowSecs ?? 86_400);
-    const days = windowSecs / 86_400;
-    const windowStart = nowMicros - windowSecs * 1_000_000;
+    const window = Number(req.query.window ?? DAY_MICROS);
+    const days = window / DAY_MICROS;
+    const windowStart = nowMicros - window;
     const started = startedAt();
     const covered = started !== null && started <= windowStart;
     const seeded = SEED[dimension] ?? [];
@@ -270,7 +270,7 @@ export function registerIntakeUsageRoutes(app: Express, nowIso: string): void {
       generatedAt: nowMicros,
       windowStart: windowStart,
       windowEnd: nowMicros,
-      windowSecs: windowSecs,
+      window,
       dimension,
       available: state.available,
       meteringStartedAt: started,
@@ -288,19 +288,19 @@ export function registerIntakeUsageRoutes(app: Express, nowIso: string): void {
   app.get('/api/v1/streams/usage/detail', (req: Request, res: Response) => {
     const dimension = String(req.query.dimension) as UsageDimension;
     const key = String(req.query.sourceKey ?? '');
-    const windowSecs = Number(req.query.windowSecs ?? 86_400);
+    const window = Number(req.query.window ?? DAY_MICROS);
     const bucketCount = Number(req.query.bucketCount ?? 24);
-    const windowStart = nowMicros - windowSecs * 1_000_000;
+    const windowStart = nowMicros - window;
     const seeded = seedOf(dimension, key);
-    const totalBytes = (seeded?.bytes_per_day ?? 0) * (windowSecs / 86_400);
-    const totalEvents = (seeded?.events_per_day ?? 0) * (windowSecs / 86_400);
-    const width = (windowSecs * 1_000_000) / bucketCount;
+    const totalBytes = (seeded?.bytes_per_day ?? 0) * (window / DAY_MICROS);
+    const totalEvents = (seeded?.events_per_day ?? 0) * (window / DAY_MICROS);
+    const width = window / bucketCount;
 
     res.json({
       generatedAt: nowMicros,
       windowStart: windowStart,
       windowEnd: nowMicros,
-      windowSecs: windowSecs,
+      window,
       meteringStartedAt: startedAt(),
       intakeBytes: totalBytes,
       events: totalEvents,

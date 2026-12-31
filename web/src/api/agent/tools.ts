@@ -35,7 +35,8 @@ export interface ToolCapabilities {
 }
 
 export interface ToolLimits {
-  timeoutMs: number;
+  /** Microseconds. */
+  timeout: number;
   maxCallsPerRun: number;
   maxResponseBytes: number;
 }
@@ -43,7 +44,8 @@ export interface ToolLimits {
 export interface ToolStatistics {
   calls24h: number;
   successRate?: number | null;
-  p95Ms?: number | null;
+  /** Microseconds. */
+  p95Time?: number | null;
   lastCalledAt?: number | null;
   lastError?: string | null;
 }
@@ -100,7 +102,8 @@ export interface ToolPolicyInput {
   risk?: RiskLevel;
   executionMode?: ToolExecutionMode;
   environmentOverrides?: Record<string, ToolExecutionMode>;
-  timeoutMs?: number;
+  /** Microseconds. */
+  timeout?: number;
   maxCallsPerRun?: number;
   maxResponseBytes?: number;
 }
@@ -127,7 +130,8 @@ export interface ToolCallRecord {
   outputSummary?: string | null;
   status: string;
   error?: string | null;
-  durationMs: number;
+  /** Microseconds. */
+  duration: number;
   calledBy: string;
   callSource: 'chat' | 'investigation' | 'automation' | 'manual_test' | string;
   profileId?: string | null;
@@ -143,7 +147,8 @@ export interface ToolTestResult {
   dryRun: boolean;
   executed: boolean;
   sideEffects: boolean;
-  durationMs?: number;
+  /** Microseconds. */
+  duration?: number;
   message?: string;
   request?: Record<string, unknown>;
   response?: unknown;

@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { DataTable, type DataTableColumn, TableExportButton } from '@/admin';
 import * as notifyApi from '@/api/notify';
+import { formatDurationMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { useActionAccess } from '@/product/actionAccess';
 import { productStateFor } from '@/product/states';
@@ -181,13 +182,9 @@ export function NotifyDeliveriesPage() {
       key: 'latency',
       header: t('deliveries.columns.latency'),
       width: 90,
-      value: (row) => row.latencyMs ?? null,
+      value: (row) => (row.latency == null ? null : formatDurationMicros(row.latency)),
       cell: (row) => (
-        <span className="font-mono text-xs text-tx-2">
-          {row.latencyMs === null || row.latencyMs === undefined
-            ? '—'
-            : `${row.latencyMs} ms`}
-        </span>
+        <span className="font-mono text-xs text-tx-2">{formatDurationMicros(row.latency)}</span>
       ),
     },
     {

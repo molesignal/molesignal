@@ -1046,7 +1046,7 @@ export function registerRoutes(app: Express): void {
     sourceFailures: 30,
     accountFailures: 20,
     accountIntervalSecs: 60,
-    lockMinutes: 15,
+    lockTime: 900_000_000,
   };
   const signinLimitsView = () => ({
     ...signinLimits,
@@ -1349,7 +1349,7 @@ export function registerRoutes(app: Express): void {
       name: 'Yesterday errors',
       language: 'sql',
       statement: "SELECT * FROM \"app_logs\" WHERE level = 'ERROR'",
-      timeRangeSecs: 86_400,
+      timeRange: 86_400_000_000,
       stream: 'app_logs',
       tags: ['errors'],
       pinned: true,
@@ -1430,7 +1430,7 @@ export function registerRoutes(app: Express): void {
       sourceStream: 'logs',
       targetStream: 'access_logs',
       cron: 'every:5m',
-      lookbackSecs: 300,
+      lookback: 300_000_000,
       enabled: true,
       readUntil: { logs: Date.parse(FROZEN_NOW_ISO) * 1000 - 60_000_000 },
       retry: null,
@@ -1648,7 +1648,7 @@ export function registerRoutes(app: Express): void {
       baseUrl: null,
       defaultModel: 'gpt-4o',
       enabled: true,
-      timeoutMs: 30_000,
+      timeout: 30_000_000,
       maxTokens: 4096,
       priceCurrency: 'USD',
       inputPricePerMtok: 2.5,
@@ -1666,7 +1666,7 @@ export function registerRoutes(app: Express): void {
       baseUrl: 'https://llm.internal.example/v1',
       defaultModel: 'qwen2.5-72b-instruct',
       enabled: true,
-      timeoutMs: 30_000,
+      timeout: 30_000_000,
       maxTokens: 8192,
       priceCurrency: 'CNY',
       keyLast4: '5678',
@@ -1992,7 +1992,7 @@ export function registerRoutes(app: Express): void {
       },
       networkAccess: 'blocked',
       maxContextTokens: 32_000,
-      maxInvestigationSecs: 1_800,
+      maxInvestigationTime: 1_800_000_000,
       maxToolCalls: 32,
       isDefault: true,
       enabled: true,
@@ -2134,7 +2134,7 @@ export function registerRoutes(app: Express): void {
       streaming: false,
     },
     limits: {
-      timeoutMs: 30_000,
+      timeout: 30_000_000,
       maxCallsPerRun: 32,
       maxResponseBytes: 1_048_576,
     },
@@ -2143,7 +2143,7 @@ export function registerRoutes(app: Express): void {
     statistics: {
       calls24h: name === 'query_logs' ? 184 : 0,
       successRate: name === 'query_logs' ? 99.4 : null,
-      p95Ms: name === 'query_logs' ? 412 : null,
+      p95Time: name === 'query_logs' ? 412_000 : null,
       lastCalledAt: name === 'query_logs' ? nowMicros - 120_000_000 : null,
       lastError: null,
     },
@@ -2287,7 +2287,7 @@ export function registerRoutes(app: Express): void {
       allowedCidrs: ['10.0.0.0/8'],
       followRedirects: false,
       tlsVerify: true,
-      timeoutMs: 10_000,
+      timeout: 10_000_000,
       maxResponseBytes: 1_048_576,
       enabled: true,
       status: 'healthy',
@@ -2324,7 +2324,7 @@ export function registerRoutes(app: Express): void {
       allowedCidrs: [],
       followRedirects: false,
       tlsVerify: true,
-      timeoutMs: 10_000,
+      timeout: 10_000_000,
       maxResponseBytes: 1_048_576,
       enabled: true,
       status: 'healthy',
@@ -2381,7 +2381,7 @@ export function registerRoutes(app: Express): void {
                 outputSummary: '128 rows',
                 status: 'success',
                 error: null,
-                durationMs: 284,
+                duration: 284_000,
                 calledBy: 'dev',
                 callSource: 'chat',
                 profileId: 'profile-production',
@@ -2401,7 +2401,7 @@ export function registerRoutes(app: Express): void {
       dryRun: req.body?.dryRun !== false,
       executed: false,
       sideEffects: false,
-      durationMs: 18,
+      duration: 18_000,
       message: '参数校验与 dry-run 已完成。',
       request: req.body?.arguments ?? {},
       response: { rows: 0, preview: [] },
@@ -2744,9 +2744,9 @@ export function registerRoutes(app: Express): void {
   // a few minutes behind, no profiles. Each signal's buckets rise and fall over the day.
   app.get('/api/v1/home/overview', (req, res) => {
     const end = Date.parse(FROZEN_NOW_ISO) * 1_000;
-    const windowSecs = Number(req.query.windowSecs ?? 86_400);
+    const window = Number(req.query.window ?? 86_400_000_000);
     const bucketCount = Math.min(48, Math.max(6, Number(req.query.bucketCount ?? 24)));
-    const start = end - windowSecs * 1_000_000;
+    const start = end - window;
     const step = (end - start) / bucketCount;
     const shape = (base: number, phase: number) =>
       Array.from({ length: bucketCount }, (_, index) =>
@@ -2771,7 +2771,7 @@ export function registerRoutes(app: Express): void {
     const storedBytes = signals.reduce((sum, signal) => sum + signal.storedBytes, 0);
     res.json({
       generatedAt: end,
-      window: { startTime: start, endTime: end, windowSecs },
+      window: { startTime: start, endTime: end, duration: window },
       intakeStatus: 'healthy',
       probeReason: null,
       intakeBytes: storedBytes * 7,
@@ -2843,14 +2843,14 @@ export function registerRoutes(app: Express): void {
         columns: ['_timestamp', 'value', 'status'],
         rows,
         scannedRows: 8421,
-        tookMs: 14,
+        duration: 14000,
       });
     }
     return res.json({
       columns: ['_timestamp', 'value'],
       rows: [[Date.parse(FROZEN_NOW_ISO) * 1_000, 1]],
       scannedRows: 1,
-      tookMs: 2,
+      duration: 2000,
     });
   };
   app.post('/api/v1/query', (req: Request, res: Response) => answerQuery(req.body, res));
@@ -3089,7 +3089,7 @@ export function registerRoutes(app: Express): void {
       name: string;
       policyId?: string;
       permissions?: string[];
-      expiresInDays?: number;
+      expiresIn?: number;
     };
     const issuedAt = Date.parse(FROZEN_NOW_ISO) * 1000;
     const token = {
@@ -3102,9 +3102,7 @@ export function registerRoutes(app: Express): void {
       permissions: body.permissions ?? null,
       applicationId: null,
       serviceAccountId: null,
-      expiresAt: body.expiresInDays
-        ? issuedAt + body.expiresInDays * 86_400_000_000
-        : null,
+      expiresAt: body.expiresIn ? issuedAt + body.expiresIn : null,
       lastUsedAt: null,
       revoked: false,
       createdAt: issuedAt,
@@ -3395,15 +3393,10 @@ export function registerRoutes(app: Express): void {
       });
     }
     const createdAt = Date.parse(FROZEN_NOW_ISO) * 1_000;
-    const expiresInSecs =
-      typeof req.body?.expiresInSecs === 'number'
-        ? req.body.expiresInSecs
-        : null;
+    const expiresIn =
+      typeof req.body?.expiresIn === 'number' ? req.body.expiresIn : null;
     const token = `ms${String(resourceShares.length + 1).padStart(10, '0')}`;
-    const expiresAt =
-      expiresInSecs === null
-        ? null
-        : createdAt + expiresInSecs * 1_000_000;
+    const expiresAt = expiresIn === null ? null : createdAt + expiresIn;
     const share = {
       id: `share-${resourceShares.length + 1}`,
       organizationId: 'acme-prod',
@@ -3574,7 +3567,7 @@ export function registerRoutes(app: Express): void {
       columns: ['timestamp', 'value'],
       rows: [[Date.parse(FROZEN_NOW_ISO) * 1_000, 1]],
       scannedRows: 1,
-      tookMs: 1,
+      duration: 1000,
     }),
   );
   app.post('/api/v1/public/share/unlock', (req, res) => {

@@ -94,7 +94,7 @@ export function ServiceTraces({ address }: { address: ServiceAddress }) {
             openTrace(
               {
                 traceId: trace.id,
-                window: listedTraceWindow(trace.startNs, trace.durationMs),
+                window: listedTraceWindow(trace.startTime, trace.duration),
               },
               row,
             )

@@ -12,9 +12,9 @@ export function statusPageInput(
     timezone: page.timezone,
     language: page.language,
     languages: page.languages,
-    historyDays: page.historyDays,
-    deliveryRetentionDays: page.deliveryRetentionDays,
-    privateSessionDays: page.privateSessionDays,
+    historyWindow: page.historyWindow,
+    deliveryRetention: page.deliveryRetention,
+    privateSessionLifetime: page.privateSessionLifetime,
     visibility: page.visibility,
     ...patch,
   };

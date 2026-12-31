@@ -13,8 +13,8 @@ const trace = (id: string, durationMs: number, spans: number, errors = 0): Trace
   id,
   op: 'GET /',
   service: 'web',
-  startNs: 1_786_704_600_000_000_000,
-  durationMs,
+  startTime: 1_786_704_600_000_000,
+  duration: durationMs * 1_000,
   spans,
   errors,
 });

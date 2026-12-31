@@ -1,4 +1,6 @@
+import { toMicros } from '@/lib/duration';
 import type { QueryResult } from '@/types/query';
+import { NANOS_PER_MICRO } from '@/viz/trace/duration';
 
 import type { DisplayTrace } from './types';
 
@@ -39,21 +41,20 @@ function numberTraceCell(row: unknown[], index: Record<string, number>, names: s
 export function traceSqlResultToDisplayTraces(result: QueryResult): DisplayTrace[] {
   const index = traceColumnIndex(result);
   return result.rows.map((row, rowIndex) => {
+    // A statement's columns keep the stream's nanoseconds; the list holds microseconds.
     const startNs = numberTraceCell(row, index, ['start_ns', 'start_time_unix_nano'], 0);
     const endNs = numberTraceCell(row, index, ['end_ns', 'end_time_unix_nano'], 0);
-    const durationMs = numberTraceCell(
-      row,
-      index,
-      ['duration_ms'],
-      numberTraceCell(row, index, ['duration_us'], endNs > startNs ? (endNs - startNs) / 1000 : 0) / 1000,
-    );
+    const durationMillis = numberTraceCell(row, index, ['duration_ms'], NaN);
+    const duration = Number.isFinite(durationMillis)
+      ? toMicros(durationMillis, 'ms')
+      : numberTraceCell(row, index, ['duration_us'], endNs > startNs ? (endNs - startNs) / NANOS_PER_MICRO : 0);
     const status = stringTraceCell(row, index, ['status_code', 'status'], 'OK').toUpperCase();
     return {
       id: stringTraceCell(row, index, ['trace_id', 'id'], `sql-row-${rowIndex + 1}`),
       op: stringTraceCell(row, index, ['operation', 'op', 'operation_name'], '-'),
       service: stringTraceCell(row, index, ['service', 'service_name'], '-'),
-      startNs,
-      durationMs,
+      startTime: Math.floor(startNs / NANOS_PER_MICRO),
+      duration,
       spans: Math.max(1, Math.round(numberTraceCell(row, index, ['span_count', 'spans', 'count'], 1))),
       errors: Math.max(0, Math.round(numberTraceCell(row, index, ['error_count', 'errors'], status === 'ERROR' ? 1 : 0))),
     };

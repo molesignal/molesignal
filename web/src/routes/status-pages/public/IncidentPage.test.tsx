@@ -26,7 +26,7 @@ const snapshot: PublicStatusPageSnapshot = {
     timezone: 'UTC',
     language: 'en-us',
     languages: ['en-us', 'zh-cn'],
-    historyDays: 90,
+    historyWindow: 90 * 86_400_000_000,
     visibility: 'public',
   },
   overallStatus: 'partial_outage',

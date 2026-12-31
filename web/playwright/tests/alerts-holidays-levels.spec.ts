@@ -46,7 +46,7 @@ test('a policy at an added urgency level keeps it when the levels load after the
           steps: [{ targets: [{ kind: 'user', userId: 'u1' }], ackTimeoutSecs: 300, minSeverity: null }],
           repeat: false,
           maxLoops: 1,
-          ackRetriggerSecs: null,
+          ackRetriggerTime: null,
           urgencyRule: { mode: 'always', urgency: 'urgent' },
           escalateLowUrgency: false,
         },
@@ -120,9 +120,9 @@ const POLICY = {
   templateId: null,
   channelTemplates: {},
   fallbackConfig: { useUserFallbacks: true, useTeamDefaults: true, useOrganizationDefaults: true },
-  ackTimeoutSeconds: null,
+  ackTimeout: null,
   escalationConfig: null,
-  mergeWindowSecs: null,
+  mergeWindow: null,
   enabled: true,
   priority: 50,
   createdAt: 1,
@@ -184,7 +184,7 @@ test('a real-time rule is decided in one cluster of the federation', async ({ pa
     annotations: {},
   };
   await page.route(/\/api\/v1\/query(\?.*)?$/, (route) =>
-    route.fulfill({ json: { columns: ['value'], rows: [[2], [7], [3]], scannedRows: 3, tookMs: 2 } }),
+    route.fulfill({ json: { columns: ['value'], rows: [[2], [7], [3]], scannedRows: 3, duration: 2000 } }),
   );
   await page.route(/\/api\/v1\/alerts\/sources\/clusters$/, (route) =>
     route.fulfill({

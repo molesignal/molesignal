@@ -21,20 +21,20 @@ export interface TraceRedFigures {
   requests: number;
   /** `null` where failures cannot be told: no status, or a masked one. */
   errors: number | null;
-  /** How long the requests took, in nanoseconds; `null` without a request or where durations are masked. */
-  p50Ns: number | null;
-  p95Ns: number | null;
-  p99Ns: number | null;
+  /** How long the requests took, in microseconds (estimates, with a fraction); `null` without a request or where durations are masked. */
+  p50Time: number | null;
+  p95Time: number | null;
+  p99Time: number | null;
 }
 
 export interface TraceRedBucket extends TraceRedFigures {
   startTime: number;
 }
 
-/** How many requests took from `from_ns` up to `to_ns`; the last bar has no end. */
+/** How many requests took from `fromTime` up to `toTime`, in microseconds; the last bar has no end. */
 export interface TraceRedLatencyBar {
-  fromNs: number;
-  toNs: number | null;
+  fromTime: number;
+  toTime: number | null;
   requests: number;
   errors: number | null;
 }
@@ -55,7 +55,7 @@ export interface TraceRedPoint {
   startTime: number;
   requests: number;
   errors: number | null;
-  p95Ns: number | null;
+  p95Time: number | null;
 }
 
 export interface TraceRedGroup extends TraceRedFigures {
@@ -146,9 +146,9 @@ export interface TraceRedCompareResponse {
 /** Which requests are compared with the rest: those that failed, took at least or less than so long, or all of it. */
 export interface TraceRedChoice {
   errors?: boolean;
-  /** Nanoseconds, inclusive. */
+  /** Microseconds, inclusive. */
   minDuration?: number;
-  /** Nanoseconds, exclusive. */
+  /** Microseconds, exclusive. */
   maxDuration?: number;
 }
 

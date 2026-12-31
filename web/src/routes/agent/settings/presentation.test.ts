@@ -41,10 +41,10 @@ describe('Mole Agent investigation presentation', () => {
   });
 
   it('formats compact Codex-style investigation durations', () => {
-    expect(formatInvestigationDuration(320)).toBe('<1s');
-    expect(formatInvestigationDuration(5_000)).toBe('5s');
-    expect(formatInvestigationDuration(302_000)).toBe('5m 2s');
-    expect(formatInvestigationDuration(3_661_000)).toBe('1h 1m 1s');
+    expect(formatInvestigationDuration(320_000)).toBe('<1s');
+    expect(formatInvestigationDuration(5_000_000)).toBe('5s');
+    expect(formatInvestigationDuration(302_000_000)).toBe('5m 2s');
+    expect(formatInvestigationDuration(3_661_000_000)).toBe('1h 1m 1s');
     expect(formatInvestigationDuration(Number.NaN)).toBe('');
   });
 

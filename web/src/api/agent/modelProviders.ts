@@ -9,8 +9,8 @@ export interface ModelProvider {
   baseUrl?: string | null;
   defaultModel: string;
   enabled: boolean;
-  /** How long a call may go without receiving any data before it fails. */
-  timeoutMs: number;
+  /** How long a call may go without receiving any data before it fails, in microseconds. */
+  timeout: number;
   maxTokens?: number | null;
   /** ISO 4217: what the prices, and the costs they give, are in. */
   priceCurrency: string;
@@ -36,7 +36,8 @@ export interface CreateProviderInput {
   baseUrl?: string | undefined;
   defaultModel: string;
   enabled?: boolean | undefined;
-  timeoutMs?: number | undefined;
+  /** Microseconds. */
+  timeout?: number | undefined;
   maxTokens?: number | undefined;
   priceCurrency?: string | undefined;
   inputPricePerMtok?: number | null | undefined;
@@ -52,7 +53,8 @@ export interface UpdateProviderInput {
   baseUrl?: string | undefined;
   defaultModel: string;
   enabled: boolean;
-  timeoutMs?: number | undefined;
+  /** Microseconds. */
+  timeout?: number | undefined;
   maxTokens?: number | undefined;
   priceCurrency?: string | undefined;
   inputPricePerMtok?: number | null | undefined;
@@ -60,7 +62,7 @@ export interface UpdateProviderInput {
   outputPricePerMtok?: number | null | undefined;
 }
 
-/** Default and bounds of `timeout_ms`, the same as the backend's. */
+/** Default and bounds of `timeout` in milliseconds, as the form takes it; the same as the backend's. */
 export const DEFAULT_TIMEOUT_MS = 120_000;
 export const MIN_TIMEOUT_MS = 1_000;
 export const MAX_TIMEOUT_MS = 600_000;

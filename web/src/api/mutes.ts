@@ -32,7 +32,8 @@ export async function remove(id: string): Promise<void> {
 
 export async function silenceIncident(
   incidentId: string,
-  input: { durationSecs: number; comment: string },
+  /** `duration` is in microseconds. */
+  input: { duration: number; comment: string },
 ): Promise<MuteRule> {
   const { data } = await http.post<MuteRule>(
     `/incidents/${encodeURIComponent(incidentId)}/silence`,

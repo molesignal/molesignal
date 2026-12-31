@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import * as statusPagesApi from '@/api/statusPages';
 import type { StatusPageLanguage } from '@/api/statusPages';
+import { fromMicros, toMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { ChromeButton } from '@/shell/chrome';
 import { FormChecklist, FormField, FormGroup, FormInput, FormRow, FormSelect } from '@/shell/FormDrawer';
@@ -27,13 +28,13 @@ export function StatusPageLocalizationSettings() {
   const [timezone, setTimezone] = React.useState(page.timezone);
   const [language, setLanguage] = React.useState(page.language);
   const [languages, setLanguages] = React.useState(() => statusPageLanguages(page.language, page.languages));
-  const [historyDays, setHistoryDays] = React.useState(String(page.historyDays));
+  const [historyDays, setHistoryDays] = React.useState(String(fromMicros(page.historyWindow, 'd')));
   const mutation = useMutation({
     mutationFn: () => statusPagesApi.update(pageId, statusPageInput(page, {
       timezone: timezone.trim(),
       language,
       languages,
-      historyDays: Number(historyDays),
+      historyWindow: toMicros(Number(historyDays), 'd'),
     })),
     onSuccess: async () => {
       toast.success(t('toast.page_updated'));

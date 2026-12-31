@@ -15,6 +15,7 @@ import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 
 import * as incidentsApi from '@/api/incidents';
+import { MICROS_PER_HOUR, fromMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { useActionAccess } from '@/product/actionAccess';
 import { ChromeButton } from '@/shell/chrome';
@@ -47,7 +48,8 @@ import {
 import { refreshIncidents } from './refresh';
 
 /** Snooze choices of the menu, in seconds; any other length goes through the custom dialog. */
-export const SNOOZE_PRESETS = [3600, 4 * 3600, 8 * 3600, 24 * 3600] as const;
+/** Snooze choices in microseconds: 1, 4, 8 and 24 hours. */
+export const SNOOZE_PRESETS = [1, 4, 8, 24].map((hours) => hours * MICROS_PER_HOUR);
 
 const SEVERITIES: Severity[] = ['critical', 'error', 'warning', 'info'];
 /** The radio value that clears the priority. */
@@ -84,7 +86,7 @@ export function IncidentActions({
   };
 
   const snooze = useMutation({
-    mutationFn: (secs: number) => incidentsApi.snooze(incident.id, secs),
+    mutationFn: (duration: number) => incidentsApi.snooze(incident.id, duration),
     onSuccess: () => done(t('incident_actions.toasts.snoozed')),
     onError: (error) => toast.error(toApiError(error).message),
   });
@@ -155,9 +157,9 @@ export function IncidentActions({
               {t('incident_actions.snooze')}
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent className="w-40">
-              {SNOOZE_PRESETS.map((secs) => (
-                <DropdownMenuItem key={secs} onSelect={() => snooze.mutate(secs)}>
-                  {t('incident_actions.snooze_hours', { count: secs / 3600 })}
+              {SNOOZE_PRESETS.map((duration) => (
+                <DropdownMenuItem key={duration} onSelect={() => snooze.mutate(duration)}>
+                  {t('incident_actions.snooze_hours', { count: fromMicros(duration, 'h') })}
                 </DropdownMenuItem>
               ))}
               <DropdownMenuItem onSelect={() => setDialog('snooze')}>

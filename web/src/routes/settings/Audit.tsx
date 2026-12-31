@@ -7,6 +7,7 @@ import { DataTable, type DataTableColumn, PageHeader, TableExportButton } from '
 import * as auditApi from '@/api/audit';
 import * as usersApi from '@/api/users';
 import { writeClipboardText } from '@/lib/clipboard';
+import { fromMicros } from '@/lib/duration';
 import { type ApiError, toApiError } from '@/lib/http';
 import { ProductState } from '@/product/states';
 import { ChromeButton } from '@/shell/chrome';
@@ -89,7 +90,7 @@ export function Audit() {
   const [nextCursor, setNextCursor] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<ApiError | null>(null);
-  const [retentionDays, setRetentionDays] = React.useState<number | null>(null);
+  const [retention, setRetention] = React.useState<number | null>(null);
   const [selected, setSelected] = React.useState<auditApi.AuditEvent | null>(null);
   const selectedChatId = React.useMemo(
     () => (selected ? auditChatId(selected) : null),
@@ -128,7 +129,7 @@ export function Audit() {
 
         setItems(page.items);
         setNextCursor(page.nextCursor);
-        setRetentionDays(page.retentionDays);
+        setRetention(page.retention);
         setError(null);
       } catch (e) {
         if (thisRun !== lastRun.current) return;
@@ -210,11 +211,13 @@ export function Audit() {
   const permissionDenied = error?.status === 403;
   // How long records are kept is said once the first page has told.
   const subtitle =
-    retentionDays === null || retentionDays === undefined
+    retention === null || retention === undefined
       ? t('audit.subtitle')
-      : retentionDays === 0
+      : retention === 0
         ? t('audit.subtitle_retention_forever')
-        : t('audit.subtitle_retention_days', { count: retentionDays });
+        : t('audit.subtitle_retention_days', {
+            count: Math.round(fromMicros(retention, 'd')),
+          });
 
   return (
     <>

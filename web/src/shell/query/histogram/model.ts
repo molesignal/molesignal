@@ -9,15 +9,15 @@ export interface HistogramBucket {
   err: number;
   startTime: number;
   endTime: number;
-  /** How long the bar's results took at three percentiles, in nanoseconds, where they were counted. */
+  /** How long the bar's results took at three percentiles, in microseconds, where they were counted. */
   latency?: HistogramLatency | undefined;
 }
 
-/** How long some results took at the median and the 95th and 99th percentile, in nanoseconds. */
+/** How long some results took at the median and the 95th and 99th percentile, in microseconds. */
 export interface HistogramLatency {
-  p50Ns: number;
-  p95Ns: number;
-  p99Ns: number;
+  p50Time: number;
+  p95Time: number;
+  p99Time: number;
 }
 
 export interface HistogramPoint {

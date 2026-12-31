@@ -13,7 +13,7 @@ test('a query rule split by host checks the column in its preview and is saved w
           ['web-1', 7],
         ],
         scannedRows: 3,
-        tookMs: 4,
+        duration: 4000,
       },
     }),
   );

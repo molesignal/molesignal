@@ -3,6 +3,7 @@ import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { docsLocale } from '@/i18n';
+import { formatDurationMicros } from '@/lib/duration';
 import { ChromeButton, Dot, Pill, uiSectionTitleClass } from '@/shell/chrome';
 import { ErrorState } from '@/shell/ErrorState';
 import { cn } from '@/shell/lib/cn';
@@ -53,7 +54,7 @@ export function QueryPreview({
   threshold,
   currentValue,
   scannedRows,
-  tookMs,
+  duration,
   hours,
   groups,
   onRun,
@@ -69,7 +70,8 @@ export function QueryPreview({
   threshold: SeverityThreshold | null;
   currentValue?: number;
   scannedRows?: number;
-  tookMs?: number;
+  /** How long the preview query took, in microseconds. */
+  duration?: number;
   /**
    * How many hours the preview covers: six when left out, as a query's is. A figure of a product
    * is read over what the server chose for the rule's window, which is known once it has run.
@@ -204,9 +206,9 @@ export function QueryPreview({
               <PreviewStat
                 label={t('workbench.preview.cost')}
                 value={
-                  scannedRows === undefined || tookMs === undefined
+                  scannedRows === undefined || duration === undefined
                     ? '—'
-                    : `${scannedRows.toLocaleString()} · ${tookMs}ms`
+                    : `${scannedRows.toLocaleString()} · ${formatDurationMicros(duration)}`
                 }
               />
             </dl>

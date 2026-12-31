@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import * as connectorsApi from '@/api/connectors';
 import type { Connector } from '@/api/connectors';
+import { fromMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { ChromeButton } from '@/shell/chrome';
 import { cn } from '@/shell/lib/cn';
@@ -39,7 +40,7 @@ export function ConnectionTest({ draft, saved }: { draft: ConnectorDraft; saved?
   const status = test.isPending
     ? { tone: 'text-tx-2', text: t('connectors.test.running') }
     : result?.ok
-      ? { tone: 'text-green', text: t('connectors.test.ok', { ms: result.elapsedMs }) }
+      ? { tone: 'text-green', text: t('connectors.test.ok', { ms: Math.round(fromMicros(result.elapsedTime, 'ms')) }) }
       : result
         ? { tone: 'text-red', text: t(`connectors.test.codes.${result.code}`) }
         : failure

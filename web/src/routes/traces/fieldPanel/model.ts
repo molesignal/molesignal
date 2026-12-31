@@ -1,6 +1,6 @@
 import type { FieldType } from '@/api/streams';
 import type { FieldTypeTone } from '@/shell/query/fields/TypeChip';
-import { formatTraceDurationMs, formatTraceDurationNs } from '@/viz/trace/duration';
+import { formatTraceDurationMs, formatTraceDurationNs, NANOS_PER_MICRO } from '@/viz/trace/duration';
 
 import { isTraceLevelField, type TraceFieldDef, type TraceFieldName } from '../fieldQueryModel';
 
@@ -9,8 +9,10 @@ export interface TraceFieldRecord {
   id: string;
   op: string;
   service: string;
-  startNs: number;
-  durationMs: number;
+  /** When the trace began, in epoch microseconds. */
+  startTime: number;
+  /** Microseconds. */
+  duration: number;
   spans: number;
   errors: number;
   /** How the root span ended, where the list says: `OK`, `ERROR` or `UNSET`. */
@@ -84,8 +86,8 @@ export function traceLevelValue(trace: TraceFieldRecord, field: TraceFieldName):
   if (field === 'trace_id') return trace.id;
   if (field === 'span_count') return String(trace.spans);
   if (field === 'error_count') return String(trace.errors);
-  // The list gives a trace's duration in milliseconds; a filter takes it in nanoseconds.
-  return Number.isFinite(trace.durationMs) ? String(Math.round(trace.durationMs * 1_000_000)) : '';
+  // The list gives a trace's duration in microseconds; a filter on `duration_ns` takes nanoseconds.
+  return Number.isFinite(trace.duration) ? String(Math.round(trace.duration * NANOS_PER_MICRO)) : '';
 }
 
 /**

@@ -16,7 +16,7 @@ describe('alert rule preview model', () => {
         [1_720_000_060_000_000, 'api', 0.18],
       ],
       scannedRows: 2,
-      tookMs: 4,
+      duration: 4000,
     };
 
     expect(extractQueryPoints(result)).toEqual([

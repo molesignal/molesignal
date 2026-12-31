@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import * as apiTokens from '@/api/apiTokens';
 import * as serviceAccountsApi from '@/api/serviceAccounts';
 import { writeClipboardText } from '@/lib/clipboard';
+import { toMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import type { ActionAccess } from '@/product/actionAccess';
 import { ChromeButton } from '@/shell/chrome';
@@ -82,7 +83,7 @@ export function CreateApiTokenDrawer({
       const payload: apiTokens.CreateApiTokenPayload = {
         name: name.trim(),
         ...scopePayload(scope),
-        ...(trimmedDays ? { expiresInDays: Number(trimmedDays) } : {}),
+        ...(trimmedDays ? { expiresIn: toMicros(Number(trimmedDays), 'd') } : {}),
       };
       return forServiceAccount
         ? apiTokens.createForServiceAccount({

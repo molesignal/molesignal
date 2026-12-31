@@ -89,7 +89,7 @@ function overview(fields: Partial<UsageOverview> = {}): UsageOverview {
     generatedAt: 2_000,
     windowStart: 1_000,
     windowEnd: 2_000,
-    windowSecs: 86_400,
+    window: 86_400_000_000,
     dimension: 'credential',
     available: true,
     meteringStartedAt: 0,
@@ -138,7 +138,7 @@ describe('IntakeUsage', () => {
     renderPage('/streams/usage?dimension=service&window=7d');
 
     await waitFor(() =>
-      expect(mocks.overview).toHaveBeenCalledWith({ dimension: 'service', windowSecs: 7 * 86_400 }),
+      expect(mocks.overview).toHaveBeenCalledWith({ dimension: 'service', window: 7 * 86_400_000_000 }),
     );
   });
 
@@ -415,7 +415,7 @@ describe('IntakeUsage', () => {
       generatedAt: 2,
       windowStart: 0,
       windowEnd: 2,
-      windowSecs: 86_400,
+      window: 86_400_000_000,
       meteringStartedAt: 0,
       intakeBytes: 20 * GIB,
       events: 1000,
@@ -447,7 +447,7 @@ describe('IntakeUsage', () => {
     expect(mocks.detail).toHaveBeenCalledWith({
       dimension: 'credential',
       sourceKey: 'api_token:t-1',
-      windowSecs: 86_400,
+      window: 86_400_000_000,
       bucketCount: 24,
     });
   });

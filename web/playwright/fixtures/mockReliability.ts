@@ -281,11 +281,11 @@ function revisions(seed: MonitorSeed, now: number): MonitorRevision[] {
       seed.kind === 'heartbeat'
         ? { kind: 'heartbeat', expectedSeconds: seed.every, graceSeconds: 1_800 }
         : { kind: 'interval', everySeconds: seed.every },
-    timeoutMillis: seed.kind === 'browser' ? 45_000 : 10_000,
+    timeout: seed.kind === 'browser' ? 45_000_000 : 10_000_000,
     maxRetries: 1,
     consecutiveFailures: 2,
     consecutiveRecoveries: 2,
-    freshnessSeconds: seed.every * 3,
+    freshness: seed.every * 3 * 1_000_000,
     locationPolicy: seed.locationIds.length > 2 ? { kind: 'majority' } : { kind: 'any' },
     locationIds: seed.locationIds,
     alertOnDegraded: true,
@@ -514,9 +514,9 @@ function statusPages(now: number): StatusPage[] {
     timezone: 'UTC',
     language: 'en-us',
     languages: ['en-us', 'zh-cn'],
-    historyDays: 90,
-    deliveryRetentionDays: 30,
-    privateSessionDays: 7,
+    historyWindow: 90 * 86_400_000_000,
+    deliveryRetention: 30 * 86_400_000_000,
+    privateSessionLifetime: 7 * 86_400_000_000,
     visibility: 'public',
     lifecycle: 'active',
     archivedAt: null,
@@ -767,7 +767,7 @@ function publicSnapshot(page: StatusPage, now: number): PublicStatusPageSnapshot
       timezone: page.timezone,
       language: page.language,
       languages: page.languages,
-      historyDays: page.historyDays,
+      historyWindow: page.historyWindow,
       visibility: page.visibility,
     },
     overallStatus: full.overallStatus,
@@ -910,7 +910,6 @@ function summarize(runs: SyntheticResult[]) {
   const durations = runs
     .map((run) => run.attempts.at(-1)?.timing.totalTime)
     .filter((micros): micros is number => micros !== undefined)
-    .map((micros) => micros / 1_000)
     .sort((left, right) => left - right);
   const at = (share: number) =>
     durations.length > 0 ? durations[Math.min(durations.length - 1, Math.floor(share * durations.length))]! : null;
@@ -921,9 +920,9 @@ function summarize(runs: SyntheticResult[]) {
     failing,
     undecided: runs.length - available - failing,
     availability: available + failing > 0 ? available / (available + failing) : null,
-    p50Ms: at(0.5),
-    p95Ms: at(0.95),
-    maxMs: durations.at(-1) ?? null,
+    p50Time: at(0.5),
+    p95Time: at(0.95),
+    maxTime: durations.at(-1) ?? null,
   };
 }
 

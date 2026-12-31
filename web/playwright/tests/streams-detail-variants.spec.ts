@@ -75,7 +75,7 @@ test.describe('stream detail signal variants', () => {
             generatedAt: Date.now() * 1000,
             windowStart: 0,
             windowEnd: Date.now() * 1000,
-            windowSecs: 86_400,
+            window: 86_400_000_000,
             streams: STREAMS.map((stream) => ({
               id: stream.id,
               name: stream.name,

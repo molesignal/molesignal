@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 
 import { intlLocale, isChinese, toLocale } from '@/i18n/locales';
+import { MICROS_PER_DAY, fromMicros } from '@/lib/duration';
 import { uiSectionTitleClass } from '@/shell/chrome';
 import type { Incident } from '@/types/alerting';
 import { TimeSeriesChart } from '@/viz/timeseries/TimeSeriesChart';
@@ -17,12 +18,12 @@ interface TimelineBucket {
 
 export function buildIncidentTimeline(
   incidents: readonly Pick<Incident, 'createdAt'>[],
-  windowSecs: number,
+  window: number,
   nowMs = Date.now(),
   locale = 'zh-CN',
 ): TimelineBucket[] {
-  const hourly = windowSecs <= 86_400;
-  const rangeStartMs = nowMs - windowSecs * 1_000;
+  const hourly = window <= MICROS_PER_DAY;
+  const rangeStartMs = nowMs - fromMicros(window, 'ms');
   const bucketStart = hourly ? startOfLocalHour : startOfLocalDay;
   const nextBucket = hourly ? addHour : addDay;
   const firstBucket = bucketStart(rangeStartMs);
@@ -52,19 +53,20 @@ export function buildIncidentTimeline(
 
 export function IncidentTimeline({
   incidents,
-  windowSecs,
+  window,
   locale,
   t,
 }: {
   incidents: readonly Incident[];
-  windowSecs: number;
+  /** Microseconds. */
+  window: number;
   locale: string;
   t: AlertsTranslation;
 }) {
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const rangeEndMs = Date.now();
-  const rangeStartMs = rangeEndMs - windowSecs * 1_000;
-  const buckets = buildIncidentTimeline(incidents, windowSecs, rangeEndMs, locale);
+  const rangeStartMs = rangeEndMs - fromMicros(window, 'ms');
+  const buckets = buildIncidentTimeline(incidents, window, rangeEndMs, locale);
   const maxCount = Math.max(0, ...buckets.map((bucket) => bucket.count));
   const busiest = buckets.filter((bucket) => bucket.count === maxCount && maxCount > 0);
   const peakSummary = t('insights.hourly.peak_summary', {

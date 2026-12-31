@@ -27,7 +27,7 @@ describe('Mole Agent profile tool selection', () => {
       riskPolicy: {},
       networkAccess: 'blocked' as const,
       maxContextTokens: 32000,
-      maxInvestigationSecs: 1800,
+      maxInvestigationTime: 1_800_000_000,
       maxToolCalls: 32,
       isDefault: true,
       enabled: true,
@@ -80,7 +80,7 @@ describe('Mole Agent profile tool selection', () => {
       },
       networkAccess: 'allowed',
       riskPolicy: { l2: 'two_person_approval' },
-      maxInvestigationSecs: 720,
+      maxInvestigationTime: 720_000_000,
       maxToolCalls: 7,
     });
   });

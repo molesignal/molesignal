@@ -112,7 +112,7 @@ export function BusinessBreakdownCard({
                 {failed === null ? '—' : `${(failed * 100).toFixed(failed >= 0.1 ? 1 : 2)}%`}
               </span>
               <span role="cell" className="text-right tabular-nums text-tx-1">
-                {group.p95Ns === null ? '—' : formatDuration(group.p95Ns / NANOS_PER_MICRO)}
+                {group.p95Time === null ? '—' : formatDuration(group.p95Time)}
               </span>
             </div>
           );

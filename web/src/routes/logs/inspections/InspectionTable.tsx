@@ -9,7 +9,7 @@ import { Switch } from '@/shell/ui/switch';
 import { formatRelativeMicros, formatRelativeSpan } from '@/time/relative';
 
 import { StandingMark } from './LevelMark';
-import { durationLabel, scheduleLabel, standingOf } from './model';
+import { durationLabel, scheduleLabel, standingOf, windowSeconds } from './model';
 import { InspectionRowActions } from './RowActions';
 
 // A column says its name on one line: the widths are set for the cells, not for a wrapped head.
@@ -95,7 +95,7 @@ export function InspectionTable({
             <div>
               <div className="truncate text-tx-1">{scheduleLabel(t, inspection.schedule)}</div>
               <div className="mt-0.5 truncate text-xs text-tx-2">
-                {t('inspections.cells.window', { duration: durationLabel(t, inspection.windowSecs) })}
+                {t('inspections.cells.window', { duration: durationLabel(t, windowSeconds(inspection)) })}
               </div>
             </div>
           ),

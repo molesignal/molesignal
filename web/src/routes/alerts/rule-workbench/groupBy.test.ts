@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { countGroups, formatGroupBy, missingGroupColumns, parseGroupBy } from './groupBy';
 
-const result = (columns: string[], rows: unknown[][]) => ({ columns, rows, scannedRows: rows.length, tookMs: 1 });
+const result = (columns: string[], rows: unknown[][]) => ({ columns, rows, scannedRows: rows.length, duration: 1000 });
 
 describe('split by columns', () => {
   it('reads the columns typed with commas of either width', () => {

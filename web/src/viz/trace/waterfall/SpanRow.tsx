@@ -6,7 +6,7 @@ import { cn } from '@/shell/lib/cn';
 import { isNestedControlClick } from '@/shell/lib/nestedControl';
 import { SignalReference, type SignalReferenceTime } from '@/shell/SignalReference';
 
-import { formatTraceDurationNs } from '../duration';
+import { formatTraceDurationNs, NANOS_PER_MICRO } from '../duration';
 import { QUIET_REFERENCE, signalLabelsForSpan } from './model';
 import { percentAcross } from '../model/axis';
 import type { CriticalSegment } from '../model/criticalPath';
@@ -210,7 +210,7 @@ export const SpanRow = React.memo(function SpanRow({
                     key={`${event.name}-${index}`}
                     title={event.name}
                     className="absolute top-[-3px] h-[18px] w-px bg-tx-0"
-                    style={{ left: `${percentAcross(event.tsNs - traceStartNs - node.offsetNs, 0, node.durationNs)}%` }}
+                    style={{ left: `${percentAcross(event.time * NANOS_PER_MICRO - traceStartNs - node.offsetNs, 0, node.durationNs)}%` }}
                   />
                 ))}
               </div>

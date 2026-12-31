@@ -42,8 +42,8 @@ const SHAPES: Record<RumAlertMetric, { low: number; high: number; digits: number
 };
 
 /** The windows a preview holds when the request names no range: as the server chooses them. */
-function windowsOf(periodSecs: number): number {
-  const bar = periodSecs * 1_000_000;
+function windowsOf(period: number): number {
+  const bar = period;
   const wanted = Math.min(72, Math.max(12, Math.floor((6 * HOUR) / bar)));
 
   return Math.min(wanted, Math.max(1, Math.floor((24 * HOUR) / bar)));
@@ -54,12 +54,12 @@ export type CurrentFigures = Partial<Record<RumAlertMetric, number | null>>;
 
 export function previewFor(
   query: RumAlertQuery,
-  periodSecs: number,
+  period: number,
   now: number = Date.now() * 1_000,
   current?: number | null,
 ): RumAlertPreview {
-  const bar = periodSecs * 1_000_000;
-  const windows = windowsOf(periodSecs);
+  const bar = period;
+  const windows = windowsOf(period);
   const from = now - windows * bar;
   const shape = SHAPES[query.metric];
   const minimum = query.minSamples ?? rumDefaultMinSamples(query.metric);
@@ -90,7 +90,7 @@ export function previewFor(
     metric: query.metric,
     unit: rumMetricUnit(query.metric),
     minSamples: minimum,
-    periodSecs: periodSecs,
+    period,
     from,
     to: now,
     points,
@@ -102,7 +102,7 @@ export interface RumAlertsCaptured {
   /** The rules created, as sent. */
   rules: Array<Record<string, unknown>>;
   /** The previews asked for, as sent. */
-  previews: Array<{ query: RumAlertQuery; periodSecs: number }>;
+  previews: Array<{ query: RumAlertQuery; period: number }>;
 }
 
 /** Answers the preview and keeps the rules the page creates and updates. */
@@ -110,12 +110,12 @@ export async function installRumAlertRoutes(page: Page, current: CurrentFigures 
   const captured: RumAlertsCaptured = { rules: [], previews: [] };
 
   await page.route(/\/api\/v1\/rum\/alerts\/preview$/, async (route) => {
-    const body = route.request().postDataJSON() as { query: RumAlertQuery; periodSecs: number; to?: number };
+    const body = route.request().postDataJSON() as { query: RumAlertQuery; period: number; to?: number };
 
     captured.previews.push(body);
 
     return route.fulfill({
-      json: previewFor(body.query, body.periodSecs, body.to, Object.hasOwn(current, body.query.metric) ? current[body.query.metric] : undefined),
+      json: previewFor(body.query, body.period, body.to, Object.hasOwn(current, body.query.metric) ? current[body.query.metric] : undefined),
     });
   });
 

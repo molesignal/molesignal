@@ -15,6 +15,7 @@ import * as homeApi from '@/api/home';
 import type { HomeHealthStatus } from '@/api/home';
 import * as incidentsApi from '@/api/incidents';
 import * as schedulesApi from '@/api/schedules';
+import { MICROS_PER_DAY, MICROS_PER_HOUR } from '@/lib/duration';
 import { cn } from '@/shell/lib/cn';
 import { useUsers } from '@/shell/useUsers';
 import { useAuthStore } from '@/stores/auth';
@@ -75,7 +76,7 @@ export function SystemContext({
 
   const homeOverview = useQuery({
     queryKey: ['home', 'overview', orgId, 3_600, 12],
-    queryFn: () => homeApi.overview({ windowSecs: 3_600, bucketCount: 12 }),
+    queryFn: () => homeApi.overview({ window: MICROS_PER_HOUR, bucketCount: 12 }),
     enabled: Boolean(orgId),
     retry: false,
     staleTime: 30_000,
@@ -83,7 +84,7 @@ export function SystemContext({
   const incidents = useQuery({
     queryKey: ['alerts', 'incidents', 'active', 7 * 86_400],
     queryFn: () =>
-      incidentsApi.list({ scope: 'active', windowSecs: 7 * 86_400 }),
+      incidentsApi.list({ scope: 'active', window: 7 * MICROS_PER_DAY }),
     enabled: Boolean(orgId),
     retry: false,
     staleTime: 30_000,

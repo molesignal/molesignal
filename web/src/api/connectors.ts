@@ -84,7 +84,8 @@ export interface ConnectionCheck {
   code: ConnectionCheckCode;
   /** What the other side or the client said, in its own words. */
   detail?: string | null;
-  elapsedMs: number;
+  /** How long the check took, in microseconds. */
+  elapsedTime: number;
 }
 
 export interface ConnectionTestInput {

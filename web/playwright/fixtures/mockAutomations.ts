@@ -15,7 +15,7 @@ function baseOf(now: number) {
   return {
     runAsUserId: 'dev',
     language: 'en-us',
-    timeoutSecs: 600,
+    timeout: 600_000_000,
     template: null,
     apiTokenPrefix: null,
     createdBy: 'dev',
@@ -202,7 +202,7 @@ export function registerAutomationRoutes(app: Express, now: number) {
       enabled: body.enabled ?? true,
       trigger: body.trigger,
       outputs: body.outputs,
-      timeoutSecs: body.timeoutSecs ?? 600,
+      timeout: body.timeout ?? 600_000_000,
       template: body.template ?? null,
       apiTokenPrefix: null,
       nextRunAt: body.trigger?.kind === 'schedule' && body.enabled ? now + 60 * MINUTE : null,
@@ -224,7 +224,7 @@ export function registerAutomationRoutes(app: Express, now: number) {
       enabled: req.body?.enabled,
       trigger: req.body?.trigger,
       outputs: req.body?.outputs,
-      timeoutSecs: req.body?.timeoutSecs,
+      timeout: req.body?.timeout,
       updatedAt: now,
     });
     return res.json(automation);

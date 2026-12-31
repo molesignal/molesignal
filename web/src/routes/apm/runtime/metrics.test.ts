@@ -48,7 +48,7 @@ describe('runtime metrics of a service', () => {
           [2, 'NaN', 'b'],
         ],
         scannedRows: 4,
-        tookMs: 1,
+        duration: 1000,
       },
       'percentunit',
     );

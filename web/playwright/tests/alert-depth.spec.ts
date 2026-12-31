@@ -7,7 +7,7 @@ test.describe('the rule workbench', () => {
     const start = Date.parse('2026-05-23T09:00:00Z') * 1000;
     const rows = Array.from({ length: 20 }, (_, index) => [start + index * 60_000_000, index % 7 === 3 ? 5000 : 1]);
     await page.route('**/api/v1/query**', (route) =>
-      route.fulfill({ json: { columns: ['_timestamp', 'value'], rows, scannedRows: 20, tookMs: 3 } }),
+      route.fulfill({ json: { columns: ['_timestamp', 'value'], rows, scannedRows: 20, duration: 3000 } }),
     );
 
     await page.goto('/alerts/rules/new');

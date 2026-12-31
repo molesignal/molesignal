@@ -3,6 +3,7 @@ import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 
 import * as providersApi from '@/api/agent/modelProviders';
+import { fromMicros, toMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { useActionAccess } from '@/product/actionAccess';
 import {
@@ -60,7 +61,7 @@ function providerDraft(target: Exclude<ProviderEditorTarget, null>): ProviderDra
     name: target.name,
     baseUrl: target.baseUrl ?? '',
     model: target.defaultModel,
-    timeoutMs: String(target.timeoutMs),
+    timeoutMs: String(fromMicros(target.timeout, 'ms')),
     maxTokens: target.maxTokens == null ? '' : String(target.maxTokens),
     currency: target.priceCurrency || DEFAULT_CURRENCY,
     inputPrice:
@@ -169,7 +170,7 @@ export function ModelProviderEditorDrawer({
         baseUrl: draft.baseUrl.trim() || undefined,
         defaultModel: draft.model.trim(),
         enabled: draft.enabled,
-        timeoutMs: Math.round(timeoutMs),
+        timeout: toMicros(Math.round(timeoutMs), 'ms'),
         maxTokens: maxTokens === undefined ? undefined : Math.round(maxTokens),
         priceCurrency: draft.currency,
         inputPricePerMtok: inputPrice,

@@ -1,6 +1,7 @@
 import * as incidentsApi from '@/api/incidents';
 import { whenStreamExists } from '@/api/missingStream';
 import * as queryApi from '@/api/query';
+import { MICROS_PER_DAY } from '@/lib/duration';
 import type { Incident } from '@/types/alerting';
 
 import type { PipelineSignalType } from '../../PipelineGraph/model';
@@ -52,14 +53,14 @@ function stepValue(signalType: PipelineSignalType, column: string, value: unknow
 }
 
 /** How far back the incidents offered as samples go. */
-const RECENT_INCIDENTS_SECS = 7 * 24 * 3600;
+const RECENT_INCIDENTS_WINDOW = 7 * MICROS_PER_DAY;
 
 /** How many incidents are offered as samples. */
 const RECENT_INCIDENTS = 20;
 
 /** The latest incidents, to pick one as a sample. */
 export async function recentIncidents(): Promise<Incident[]> {
-  const incidents = await incidentsApi.list({ scope: 'all', windowSecs: RECENT_INCIDENTS_SECS });
+  const incidents = await incidentsApi.list({ scope: 'all', window: RECENT_INCIDENTS_WINDOW });
 
   return [...incidents].sort((a, b) => b.createdAt - a.createdAt).slice(0, RECENT_INCIDENTS);
 }

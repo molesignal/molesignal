@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { fromMicros } from '@/lib/duration';
 import { QueryIconAction } from '@/shell/query/IconAction';
 import { ModuleToggle } from '@/shell/query/ModuleToggle';
 import { QuerySplitToggle } from '@/shell/queryTabs';
@@ -23,7 +24,8 @@ import { LogColumnMenu, type LogColumnDropPosition } from './ColumnMenu';
 
 interface LogResultSummaryProps {
   eventCount: number;
-  tookMs: number;
+  /** How long the query ran, in microseconds. */
+  duration: number;
   timeWindowLabel: string;
   pending: boolean;
   fields: string[];
@@ -59,7 +61,7 @@ interface LogResultSummaryProps {
  */
 export function LogResultSummary({
   eventCount,
-  tookMs,
+  duration,
   timeWindowLabel,
   pending,
   fields,
@@ -90,7 +92,7 @@ export function LogResultSummary({
           <span className="font-semibold text-tx-0">
             {t('explore.table.events_summary', {
               events: eventCount.toLocaleString(),
-              ms: tookMs,
+              ms: Math.round(fromMicros(duration, 'ms')),
             })}
           </span>
           <span className="text-tx-3">·</span>

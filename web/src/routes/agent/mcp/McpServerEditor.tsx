@@ -3,6 +3,7 @@ import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 
 import * as agentApi from '@/api/agent';
+import { fromMicros, toMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import {
   FormDrawer,
@@ -98,7 +99,7 @@ export function McpServerEditor({
     setAllowedDomains((existing?.allowedDomains ?? []).join('\n'));
     setAllowedCidrs((existing?.allowedCidrs ?? []).join('\n'));
     setTlsVerify(existing?.tlsVerify ?? true);
-    setTimeoutMs(String(existing?.timeoutMs ?? 10000));
+    setTimeoutMs(String(existing ? fromMicros(existing.timeout, 'ms') : 10000));
     setMaxResponseBytes(String(existing?.maxResponseBytes ?? 1048576));
     setEnabled(existing?.enabled ?? true);
   }, [existing, target]);
@@ -162,7 +163,7 @@ export function McpServerEditor({
         allowedCidrs: remote && organization ? splitLines(allowedCidrs) : [],
         followRedirects: false,
         tlsVerify: !remote || !organization || tlsVerify,
-        timeoutMs: Number(timeoutMs),
+        timeout: toMicros(Number(timeoutMs), 'ms'),
         maxResponseBytes: Number(maxResponseBytes),
         enabled,
         ...(remote && endpointUrl ? { endpointUrl: endpointUrl } : {}),

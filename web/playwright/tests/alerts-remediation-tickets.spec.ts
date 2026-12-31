@@ -17,7 +17,7 @@ const restart = {
   services: [],
   teamIds: [],
   risk: 'l2',
-  verifyAfterSecs: 600,
+  verifyAfter: 600_000_000,
   verifyBy: 'incident_resolved',
   enabled: true,
   secretsSet: ['header:Authorization'],

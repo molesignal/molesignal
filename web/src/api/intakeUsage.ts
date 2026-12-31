@@ -51,7 +51,8 @@ export interface UsageOverview {
   generatedAt: number;
   windowStart: number;
   windowEnd: number;
-  windowSecs: number;
+  /** Window length in microseconds. */
+  window: number;
   dimension: UsageDimension;
   /** False when the figures could not be read: everything is unknown, not zero. */
   available: boolean;
@@ -81,7 +82,8 @@ export interface UsageDetail {
   generatedAt: number;
   windowStart: number;
   windowEnd: number;
-  windowSecs: number;
+  /** Window length in microseconds. */
+  window: number;
   meteringStartedAt: number | null;
   intakeBytes: number;
   events: number;
@@ -106,10 +108,11 @@ export interface SetBudgetInput {
 
 export async function overview(params: {
   dimension: UsageDimension;
-  windowSecs: number;
+  /** Window length in microseconds. */
+  window: number;
 }): Promise<UsageOverview> {
   const { data } = await http.get<UsageOverview>('/streams/usage', {
-    params: { dimension: params.dimension, windowSecs: params.windowSecs },
+    params: { dimension: params.dimension, window: params.window },
   });
   return data;
 }
@@ -117,14 +120,15 @@ export async function overview(params: {
 export async function detail(params: {
   dimension: UsageDimension;
   sourceKey: string;
-  windowSecs: number;
+  /** Window length in microseconds. */
+  window: number;
   bucketCount: number;
 }): Promise<UsageDetail> {
   const { data } = await http.get<UsageDetail>('/streams/usage/detail', {
     params: {
       dimension: params.dimension,
       sourceKey: params.sourceKey,
-      windowSecs: params.windowSecs,
+      window: params.window,
       bucketCount: params.bucketCount,
     },
   });

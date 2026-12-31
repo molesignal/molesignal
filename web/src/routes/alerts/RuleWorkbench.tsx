@@ -958,7 +958,7 @@ export function AlertRuleWorkbench() {
               {...(preview.data
                 ? {
                     scannedRows: preview.data.result.scannedRows,
-                    tookMs: preview.data.result.tookMs,
+                    duration: preview.data.result.duration,
                   }
                 : {})}
               {...(previewHours !== undefined ? { hours: previewHours } : {})}

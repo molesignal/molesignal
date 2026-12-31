@@ -328,7 +328,8 @@ export interface SigninLimitSettings {
   /** While an account is slowed down, how often one password is checked. */
   accountIntervalSecs: number;
   /** How long an address stays locked, and how far back failures count. */
-  lockMinutes: number;
+  /** Microseconds, whole minutes. */
+  lockTime: number;
 }
 
 /** What the sign-in limits see of the request that read the settings. */

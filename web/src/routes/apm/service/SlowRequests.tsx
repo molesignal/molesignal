@@ -9,7 +9,7 @@ import type { TraceFilter } from '@/api/web';
 import { useTimeFormatter } from '@/lib/time';
 import { listedTraceWindow } from '@/routes/traces/explorer/drawer/model';
 import { cn } from '@/shell/lib/cn';
-import { formatTraceDurationNs } from '@/viz/trace/duration';
+import { formatTraceDurationMicros } from '@/viz/trace/duration';
 import { OUTCOME_FILL, requestOutcome } from '@/viz/trace/model/span';
 
 import type { ServiceAddress } from './useService';
@@ -98,7 +98,7 @@ export function SlowRequests({ address, transaction }: { address: ServiceAddress
                   {
                     traceId: span.traceId,
                     spanId: span.spanId,
-                    window: listedTraceWindow(span.startNs, span.durationNs / 1_000_000),
+                    window: listedTraceWindow(span.startTime, span.duration),
                   },
                   event.currentTarget,
                 )
@@ -107,12 +107,12 @@ export function SlowRequests({ address, transaction }: { address: ServiceAddress
             >
               <span className="flex min-w-0 items-center gap-2">
                 <span aria-hidden className={cn('h-2 w-2 shrink-0 rounded-full', OUTCOME_FILL[requestOutcome(span.status === 'ERROR', span.httpStatusCode)])} />
-                <span className="truncate tabular-nums text-tx-2">{time.micros(Math.floor(span.startNs / 1_000))}</span>
+                <span className="truncate tabular-nums text-tx-2">{time.micros(span.startTime)}</span>
               </span>
               <span className="truncate tabular-nums text-tx-3" title={span.traceId}>
                 {span.traceId.slice(0, 8)}
               </span>
-              <span className="text-right font-strong tabular-nums text-tx-0">{formatTraceDurationNs(span.durationNs)}</span>
+              <span className="text-right font-strong tabular-nums text-tx-0">{formatTraceDurationMicros(span.duration)}</span>
             </button>
           ))}
         </ApmQueryState>

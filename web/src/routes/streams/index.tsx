@@ -17,6 +17,7 @@ import {
   streamHealthWindowFromParams,
   type StreamHealthFilter,
 } from '@/investigation/streamHealth';
+import { fromMicros, toMicros } from '@/lib/duration';
 import { formatMicrosActive } from '@/lib/time';
 import {
   type ActionAccess,
@@ -207,7 +208,7 @@ export function Streams() {
     queryKey: ['streams', 'runtime', requestedRuntimeWindowSecs],
     queryFn: () =>
       streamsApi.runtimeOverview({
-        windowSecs: requestedRuntimeWindowSecs,
+        window: toMicros(requestedRuntimeWindowSecs, 's'),
         bucketCount: requestedRuntimeWindowSecs > 24 * 60 * 60 ? 28 : 24,
       }),
     refetchInterval: 60_000,
@@ -445,7 +446,8 @@ export function Streams() {
             }
           : null;
 
-  const runtimeWindowSecs = runtimeQuery.data?.windowSecs ?? requestedRuntimeWindowSecs;
+  const runtimeWindowSecs =
+    runtimeQuery.data != null ? fromMicros(runtimeQuery.data.window, 's') : requestedRuntimeWindowSecs;
   const generatedAt = runtimeQuery.data?.generatedAt;
 
   const changeStatusFilter = React.useCallback(

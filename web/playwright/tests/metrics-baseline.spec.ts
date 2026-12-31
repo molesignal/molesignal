@@ -29,7 +29,7 @@ test('lays the same query over the stretch before on the graph, dashed, and over
           [end, 2, 'checkout'],
         ],
         scannedRows: 3,
-        tookMs: 1,
+        duration: 1000,
       },
     });
   });

@@ -50,7 +50,7 @@ describe('synthetics editor model', () => {
     });
 
     expect(input.schedule).toEqual({ kind: 'interval', everySeconds: 60 });
-    expect(input.timeoutMillis).toBe(59_999);
+    expect(input.timeout).toBe(59_999_000);
   });
 
   it('creates a location-free heartbeat schedule', () => {

@@ -48,7 +48,7 @@ function buildTopology(n: number): TopologyResponse {
       id: `svc-${i}`,
       name: `svc-${i}`,
       errorRate: (i % 17) / 100,
-      p95Ms: 20 + ((i * 7) % 400),
+      p95Time: (20 + ((i * 7) % 400)) * 1_000,
       rps: 5 + ((i * 11) % 200),
       spanCount: 100 + i * 13,
     };
@@ -59,8 +59,8 @@ function buildTopology(n: number): TopologyResponse {
     const a = `svc-${i}`;
     const b1 = `svc-${(i + 3) % n}`;
     const b2 = `svc-${(i + 7) % n}`;
-    if (a !== b1) edges.push({ source: a, target: b1, rps: 10 + i, errRate: 0.01, p95Ms: 50 });
-    if (a !== b2) edges.push({ source: a, target: b2, rps: 5 + i, errRate: 0.005, p95Ms: 30 });
+    if (a !== b1) edges.push({ source: a, target: b1, rps: 10 + i, errRate: 0.01, p95Time: 50_000 });
+    if (a !== b2) edges.push({ source: a, target: b2, rps: 5 + i, errRate: 0.005, p95Time: 30_000 });
   }
   return { nodes, edges };
 }

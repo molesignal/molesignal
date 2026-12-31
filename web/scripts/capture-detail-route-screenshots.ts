@@ -58,8 +58,8 @@ async function mockDetailBackends(page: Page) {
       json: {
         columns: ['trace_id', 'service', 'operation', 'start_ns', 'duration_ms'],
         rows: [['trace-1', 'api-gateway', 'GET /api/orders', 0, 30.2]],
-        scanned_rows: 1,
-        took_ms: 3,
+        scannedRows: 1,
+        duration: 3000,
       },
     }),
   );

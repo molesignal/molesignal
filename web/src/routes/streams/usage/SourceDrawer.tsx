@@ -104,7 +104,7 @@ export function SourceDrawer({
       usageApi.detail({
         dimension,
         sourceKey: source?.sourceKey ?? '',
-        windowSecs: usageWindow.secs,
+        window: usageWindow.window,
         bucketCount: usageWindow.buckets,
       }),
     enabled: source !== null,

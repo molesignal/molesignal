@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 
 import type { Funnel, FunnelGroup } from '@/api/rum';
+import { fromMicros } from '@/lib/duration';
 import { cn } from '@/shell/lib/cn';
 
 import { formatDurationMs } from '../_helpers';
@@ -59,7 +60,7 @@ export function FunnelBars({ group, language }: { group: FunnelGroup; language: 
               <span className={cn(NUMBER, 'hidden sm:block', dropped !== null && dropped > 0.5 ? 'text-[var(--red-ink)]' : 'text-tx-2')}>
                 {index === 0 || dropped === null ? '—' : dropped > 0 ? `−${formatPercent(dropped)}` : formatPercent(0)}
               </span>
-              <span className={cn(NUMBER, 'hidden text-tx-2 md:block')}>{index === 0 || step.medianMs === null ? '—' : formatDurationMs(step.medianMs)}</span>
+              <span className={cn(NUMBER, 'hidden text-tx-2 md:block')}>{index === 0 || step.medianTime === null ? '—' : formatDurationMs(fromMicros(step.medianTime, 'ms'))}</span>
             </li>
           );
         })}

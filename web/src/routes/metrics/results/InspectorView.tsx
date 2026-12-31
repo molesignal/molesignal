@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { formatDurationMicros } from '@/lib/duration';
 import type { MetricSeriesQuality } from '@/lib/metricsSeries';
 import { ChromeButton } from '@/shell/chrome';
 import { QueryState } from '@/shell/query/State';
@@ -50,7 +51,7 @@ export function InspectorView({
     [t('explore.query_stats.series'), metricSeriesCount.toLocaleString()],
     [t('explore.query_stats.points'), quality.dataPoints.toLocaleString()],
     [t('explore.query_stats.scanned'), result.scannedRows.toLocaleString()],
-    [t('explore.query_stats.duration'), `${result.tookMs} ms`],
+    [t('explore.query_stats.duration'), formatDurationMicros(result.duration)],
     [
       t('explore.query_stats.range'),
       formatMetricDuration(timeRangeSeconds, language),

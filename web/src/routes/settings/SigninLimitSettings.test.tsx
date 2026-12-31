@@ -33,7 +33,7 @@ const LIMITS = {
   sourceFailures: 30,
   accountFailures: 20,
   accountIntervalSecs: 60,
-  lockMinutes: 15,
+  lockTime: 900_000_000,
 };
 
 function serves(source: {
@@ -122,7 +122,7 @@ describe('SigninLimitSettings', () => {
     fireEvent.click(saveButton());
 
     await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1));
-    expect(mocks.update.mock.calls[0]?.[0]).toEqual({ ...LIMITS, lockMinutes: 30 });
+    expect(mocks.update.mock.calls[0]?.[0]).toEqual({ ...LIMITS, lockTime: 1_800_000_000 });
     await waitFor(() => expect(saveButton()).toBeDisabled());
   });
 

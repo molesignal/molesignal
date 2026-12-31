@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { MICROS_PER_DAY } from '@/lib/duration';
+
 import { buildIncidentTimeline } from './IncidentTimeline';
 
 describe('buildIncidentTimeline', () => {
@@ -8,7 +10,7 @@ describe('buildIncidentTimeline', () => {
     const createdAt = new Date(2026, 7, 14, 12, 15).getTime();
     const buckets = buildIncidentTimeline(
       [{ createdAt: createdAt * 1_000 }],
-      86_400,
+      MICROS_PER_DAY,
       now,
       'zh-CN',
     );
@@ -25,7 +27,7 @@ describe('buildIncidentTimeline', () => {
     const createdAt = new Date(2026, 7, 13, 23, 45).getTime();
     const buckets = buildIncidentTimeline(
       [{ createdAt: createdAt * 1_000 }],
-      604_800,
+      7 * MICROS_PER_DAY,
       now,
       'zh-CN',
     );
@@ -42,7 +44,7 @@ describe('buildIncidentTimeline', () => {
     const oldIncident = new Date(2026, 6, 1).getTime();
     const buckets = buildIncidentTimeline(
       [{ createdAt: oldIncident * 1_000 }],
-      604_800,
+      7 * MICROS_PER_DAY,
       now,
       'zh-CN',
     );

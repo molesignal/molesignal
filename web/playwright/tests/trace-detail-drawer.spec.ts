@@ -44,15 +44,16 @@ const TRACE_STREAM = {
   updatedAt: 1,
 };
 
-const START_NS = 1_786_704_600_000_000_000;
+/** Epoch microseconds. */
+const START_MICROS = 1_786_704_600_000_000;
 
 /** Enough traces that the list scrolls. */
 const TRACES = Array.from({ length: 60 }, (_, index) => ({
   traceId: `trace-${String(index).padStart(2, '0')}`,
   service: 'checkout-api',
   operation: index % 2 === 0 ? 'POST /api/orders' : 'GET /api/orders',
-  startNs: START_NS - index * 1_000_000_000,
-  durationMs: 40 + index,
+  startTime: START_MICROS - index * 1_000_000,
+  duration: (40 + index) * 1_000,
   spanCount: 3,
   errorCount: 0,
 }));
@@ -72,8 +73,8 @@ function traceDetail(traceId: string) {
     parentSpanId: parentSpanId,
     service,
     operation,
-    startNs: listed.startNs + fromMs * 1_000_000,
-    endNs: listed.startNs + toMs * 1_000_000,
+    startTime: listed.startTime + fromMs * 1_000,
+    endTime: listed.startTime + toMs * 1_000,
     status: 'OK',
     resource: { attributes: {} },
     attributes: {},
@@ -85,7 +86,7 @@ function traceDetail(traceId: string) {
     rootSpanId: 'root',
     truncated: false,
     spans: [
-      span('root', null, listed.service, listed.operation, 0, listed.durationMs),
+      span('root', null, listed.service, listed.operation, 0, listed.duration / 1_000),
       span('call', 'root', 'inventory', 'GET /stock', 4, 20),
       span('query', 'call', 'postgres', 'SELECT stock', 6, 12),
     ],

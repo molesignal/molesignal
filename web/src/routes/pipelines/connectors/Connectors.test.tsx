@@ -367,7 +367,7 @@ describe('connectors', () => {
       ok: false,
       code: 'denied',
       detail: 's3 put: <Code>AccessDenied</Code>',
-      elapsedMs: 42,
+      elapsedTime: 42_000,
     });
 
     renderPage();
@@ -393,13 +393,13 @@ describe('connectors', () => {
     expect(status()).toBe('');
     expect(drawer().queryByText('s3 put: <Code>AccessDenied</Code>')).toBeNull();
 
-    api.testConnection.mockResolvedValue({ ok: true, code: 'ok', elapsedMs: 87 });
+    api.testConnection.mockResolvedValue({ ok: true, code: 'ok', elapsedTime: 87_000 });
     fireEvent.click(test());
     await waitFor(() => expect(status()).toBe('Connected in 87 ms'));
   });
 
   it('tests a saved connector with the secrets it holds', async () => {
-    api.testConnection.mockResolvedValue({ ok: true, code: 'ok', elapsedMs: 5 });
+    api.testConnection.mockResolvedValue({ ok: true, code: 'ok', elapsedTime: 5_000 });
     renderPage([ARCHIVE]);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));

@@ -17,7 +17,7 @@ async function answerPreviews(page: Page): Promise<void> {
           [1_700_000_060_000_000, 0.07],
         ],
         scannedRows: 2,
-        tookMs: 3,
+        duration: 3000,
       },
     }),
   );

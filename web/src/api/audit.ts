@@ -31,8 +31,8 @@ export interface AuditQueryParams {
 export interface AuditPage {
   items: AuditEvent[];
   nextCursor: string | null;
-  /** 审计记录保留天数（部署级设置）；0 表示永久保留。 */
-  retentionDays: number;
+  /** 审计记录保留时长，微秒（部署级设置）；0 表示永久保留。 */
+  retention: number;
 }
 
 export interface AuditChat extends Chat {

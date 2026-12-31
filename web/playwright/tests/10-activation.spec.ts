@@ -85,7 +85,7 @@ async function overrideHomeData(
       window: {
         startTime: 100,
         endTime: 200,
-        windowSecs: 100,
+        duration: 100,
       },
       intakeStatus: overviewStreams.length > 0 ? 'healthy' : 'no_data',
       probeReason: null,

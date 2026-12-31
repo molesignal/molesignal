@@ -76,7 +76,8 @@ export interface CreateApiTokenPayload {
   name: string;
   policyId?: string | undefined;
   permissions?: string[] | undefined;
-  expiresInDays?: number | undefined;
+  /** Lifetime in microseconds; without it the token never expires. */
+  expiresIn?: number | undefined;
 }
 
 export interface CreateServiceAccountTokenPayload extends CreateApiTokenPayload {

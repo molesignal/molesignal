@@ -4,6 +4,7 @@ import type {
   NetworkAccess,
   RegisteredTool,
 } from '@/api/agent';
+import { fromMicros, toMicros } from '@/lib/duration';
 
 import { parseDelimitedList } from '../../editorModel';
 import { optionalAmount } from '../amount';
@@ -130,7 +131,7 @@ export function createProfileDraft(
     networkAccess: target.networkAccess,
     maxContextTokens: String(target.maxContextTokens),
     maxInvestigationMinutes: String(
-      Math.max(1, Math.round(target.maxInvestigationSecs / 60)),
+      Math.max(1, Math.round(fromMicros(target.maxInvestigationTime, 'min'))),
     ),
     maxToolCalls: String(target.maxToolCalls),
     temperature: target.temperature == null ? '' : String(target.temperature),
@@ -187,7 +188,7 @@ export function profileInputFromDraft(
     },
     networkAccess: draft.networkAccess,
     maxContextTokens: Math.round(maxContextTokens),
-    maxInvestigationSecs: Math.round(maxInvestigationMinutes * 60),
+    maxInvestigationTime: toMicros(Math.round(maxInvestigationMinutes * 60), 's'),
     maxToolCalls: Math.round(maxToolCalls),
     temperature,
     allowBypassPermissions: draft.allowBypassPermissions,

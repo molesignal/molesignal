@@ -167,8 +167,8 @@ function incident(seed: IncidentSeed, now: number, full: boolean): Incident {
   };
 }
 
-function insights(now: number, windowSecs: number): AlertInsights {
-  const inWindow = INCIDENT_SEEDS.filter((seed) => seed.opened <= windowSecs * 1_000_000);
+function insights(now: number, window: number): AlertInsights {
+  const inWindow = INCIDENT_SEEDS.filter((seed) => seed.opened <= window);
   const closed = inWindow.filter((seed) => seed.resolved !== undefined);
   const count = (key: (seed: IncidentSeed) => string) => {
     const counts = new Map<string, number>();
@@ -180,11 +180,11 @@ function insights(now: number, windowSecs: number): AlertInsights {
   for (const seed of inWindow) byHour[new Date((now - seed.opened) / 1_000).getUTCHours()]! += 1;
 
   return {
-    windowSecs: windowSecs,
+    window,
     total: inWindow.length,
     active: inWindow.length - closed.length,
     closed: closed.length,
-    mttrSecs: closed.length === 0 ? 0 : Math.round(closed.reduce((total, seed) => total + (seed.opened - seed.resolved!), 0) / closed.length / 1_000_000),
+    mttr: closed.length === 0 ? 0 : Math.round(closed.reduce((total, seed) => total + (seed.opened - seed.resolved!), 0) / closed.length),
     noiseRate: 0.17,
     byHour: byHour,
     bySeverity: Object.fromEntries(count((seed) => seed.severity).map(({ key, count: total }) => [key, total])),
@@ -194,10 +194,10 @@ function insights(now: number, windowSecs: number): AlertInsights {
       current: response(inWindow.length, 0.25),
       previous: response(Math.max(1, inWindow.length - 2), 0.4),
       breakdown: {
-        teams: [{ key: 'team-platform', incidents: 3, mttaSecs: 240, mttrSecs: 1_800, escalationRate: 0.33 }],
-        services: [{ key: 'api-gateway', incidents: 2, mttaSecs: 180, mttrSecs: 2_400, escalationRate: 0.5 }],
-        people: [{ key: 'u2', incidents: 2, mttaSecs: 150, mttrSecs: 1_500, escalationRate: 0 }],
-        priorities: [{ key: 'P1', incidents: 1, mttaSecs: 90, mttrSecs: 1_200, escalationRate: 0 }],
+        teams: [{ key: 'team-platform', incidents: 3, mtta: 240_000_000, mttr: 1_800_000_000, escalationRate: 0.33 }],
+        services: [{ key: 'api-gateway', incidents: 2, mtta: 180_000_000, mttr: 2_400_000_000, escalationRate: 0.5 }],
+        people: [{ key: 'u2', incidents: 2, mtta: 150_000_000, mttr: 1_500_000_000, escalationRate: 0 }],
+        priorities: [{ key: 'P1', incidents: 1, mtta: 90_000_000, mttr: 1_200_000_000, escalationRate: 0 }],
       },
     },
   };
@@ -208,8 +208,8 @@ function response(incidents: number, escalated: number): AlertInsights['response
   return {
     incidents,
     responded: Math.max(0, incidents - 1),
-    mtta: { meanSecs: 240, p50Secs: 180, p90Secs: 600 },
-    mttr: { meanSecs: 2_100, p50Secs: 1_500, p90Secs: 5_400 },
+    mtta: { meanTime: 240_000_000, p50Time: 180_000_000, p90Time: 600_000_000 },
+    mttr: { meanTime: 2_100_000_000, p50Time: 1_500_000_000, p90Time: 5_400_000_000 },
     escalationRate: escalated,
     steps: [
       { step: 0, reached: incidents, acknowledged: Math.max(0, incidents - 2) },
@@ -455,10 +455,10 @@ export function registerAlertRoutes(
   );
   app.get('/api/v1/incidents', (req, res) => {
     const active = req.query.scope === 'active';
-    const windowSecs = Number(req.query.windowSecs ?? 0);
+    const window = Number(req.query.window ?? 0);
     res.json(
       INCIDENT_SEEDS.filter((seed) => !active || seed.resolved === undefined)
-        .filter((seed) => !windowSecs || seed.opened <= windowSecs * 1_000_000)
+        .filter((seed) => !window || seed.opened <= window)
         .map((seed) => incident(seed, now, false)),
     );
   });
@@ -488,16 +488,16 @@ export function registerAlertRoutes(
   app.get('/api/v1/incidents/:id/timeline', (_req, res) =>
     res.json({ entries: [], deliveries: [], merged: [] }),
   );
-  app.get('/api/v1/incidents/insights', (req, res) => res.json(insights(now, Number(req.query.windowSecs ?? 7 * 86_400))));
+  app.get('/api/v1/incidents/insights', (req, res) => res.json(insights(now, Number(req.query.window ?? 7 * 86_400_000_000))));
   // Two people on call in the window; one was paged twice at night.
   app.get('/api/v1/incidents/insights/oncall-load', (req, res) =>
     res.json({
-      windowSecs: Number(req.query.windowSecs ?? 30 * 86_400),
+      window: Number(req.query.window ?? 30 * 86_400_000_000),
       nightStartHour: 22,
       nightEndHour: 8,
       people: [
-        { userId: 'u2', oncallSecs: 7 * 86_400, pages: 5, nightPages: 2, weekendPages: 1, interruptedNights: 2, timezone: 'Asia/Shanghai', responded: 3, mttaSecs: 150 },
-        { userId: 'u3', oncallSecs: 7 * 86_400, pages: 1, nightPages: 0, weekendPages: 0, interruptedNights: 0, timezone: 'Asia/Shanghai', responded: 1, mttaSecs: 420 },
+        { userId: 'u2', oncallTime: 7 * 86_400_000_000, pages: 5, nightPages: 2, weekendPages: 1, interruptedNights: 2, timezone: 'Asia/Shanghai', responded: 3, mtta: 150_000_000 },
+        { userId: 'u3', oncallTime: 7 * 86_400_000_000, pages: 1, nightPages: 0, weekendPages: 0, interruptedNights: 0, timezone: 'Asia/Shanghai', responded: 1, mtta: 420_000_000 },
       ],
     }),
   );

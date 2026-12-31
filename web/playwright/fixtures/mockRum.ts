@@ -667,7 +667,7 @@ export function registerRumRoutes(app: Express, nowIso: string): void {
       {
         ...asking(source),
         steps: list(source.steps),
-        windowSecs: optional(source.windowSecs),
+        window: optional(source.window),
         breakdown: present(source.breakdown) ? String(source.breakdown) : undefined,
       },
       heldBy,
@@ -860,7 +860,7 @@ export function registerRumRoutes(app: Express, nowIso: string): void {
         sessionId: id,
         primaryService: 'checkout-api',
         traces: [
-          { traceId: MOCK_RUM.trace, service: 'checkout-api', spanCount: 14, durationMs: 482, startedAt: traced.timestamp, relation: 'direct' },
+          { traceId: MOCK_RUM.trace, service: 'checkout-api', spanCount: 14, duration: 482_000, startedAt: traced.timestamp, relation: 'direct' },
         ],
       });
     } else if (id === MOCK_RUM.session.frustrated) {
@@ -871,8 +871,8 @@ export function registerRumRoutes(app: Express, nowIso: string): void {
         sessionId: id,
         primaryService: 'payments',
         traces: [
-          { traceId: '7d5c0e2a91b84f36a0c1e8d4b2f97a63', service: 'payments', spanCount: 9, durationMs: 3_012, startedAt: at + 60_000_000, relation: 'time-correlated' },
-          { traceId: 'c3a8f1d27e4b49a6b0d5e2f917a4c836', service: 'inventory', spanCount: 6, durationMs: 96, startedAt: at + 90_000_000, relation: 'time-correlated' },
+          { traceId: '7d5c0e2a91b84f36a0c1e8d4b2f97a63', service: 'payments', spanCount: 9, duration: 3_012_000, startedAt: at + 60_000_000, relation: 'time-correlated' },
+          { traceId: 'c3a8f1d27e4b49a6b0d5e2f917a4c836', service: 'inventory', spanCount: 6, duration: 96_000, startedAt: at + 90_000_000, relation: 'time-correlated' },
         ],
       });
     } else {

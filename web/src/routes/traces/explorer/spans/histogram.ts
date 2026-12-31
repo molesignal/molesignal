@@ -71,8 +71,8 @@ export function useSpanHistogram({
             startTime: bucket.startTime,
             total: bucket.requests,
             errors: bucket.errors ?? 0,
-            ...(bucket.p50Ns !== null && bucket.p95Ns !== null && bucket.p99Ns !== null
-              ? { latency: { p50Ns: bucket.p50Ns, p95Ns: bucket.p95Ns, p99Ns: bucket.p99Ns } }
+            ...(bucket.p50Time !== null && bucket.p95Time !== null && bucket.p99Time !== null
+              ? { latency: { p50Time: bucket.p50Time, p95Time: bucket.p95Time, p99Time: bucket.p99Time } }
               : {}),
           })),
         };
@@ -83,7 +83,7 @@ export function useSpanHistogram({
   const points = React.useMemo(
     () =>
       spans.map((span) => ({
-        micros: Number.isFinite(span.startNs) && span.startNs > 0 ? Math.floor(span.startNs / 1_000) : null,
+        micros: Number.isFinite(span.startTime) && span.startTime > 0 ? Math.floor(span.startTime) : null,
         error: span.status === 'ERROR',
       })),
     [spans],

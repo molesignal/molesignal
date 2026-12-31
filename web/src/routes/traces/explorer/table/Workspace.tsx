@@ -92,15 +92,15 @@ export function TraceTableExplorer({
     if (!first || !second) return;
     navigate(
       traceCompareHref(
-        { traceId: first.id, window: listedTraceWindow(first.startNs, first.durationMs) },
-        { traceId: second.id, window: listedTraceWindow(second.startNs, second.durationMs) },
+        { traceId: first.id, window: listedTraceWindow(first.startTime, first.duration) },
+        { traceId: second.id, window: listedTraceWindow(second.startTime, second.duration) },
       ),
     );
   };
 
   const open = React.useCallback((trace: DisplayTrace, row?: HTMLElement) => {
     if (row) opener.current = row;
-    setDrawer(openedTrace({ traceId: trace.id, window: listedTraceWindow(trace.startNs, trace.durationMs) }));
+    setDrawer(openedTrace({ traceId: trace.id, window: listedTraceWindow(trace.startTime, trace.duration) }));
   }, []);
 
   const index = traceList.findIndex((trace) => trace.id === listed);

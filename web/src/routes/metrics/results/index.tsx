@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { fromMicros, toMicros } from '@/lib/duration';
 import { cn } from '@/shell/lib/cn';
 import { QueryRecommendations } from '@/shell/query/Recommendations';
 import { QuerySplitToggle } from '@/shell/queryTabs';
@@ -111,7 +112,9 @@ export function MetricsExploreResults({
                   })}
                 </span>
                 <span className="tabular-nums">
-                  {t('explore.results.query_time', { ms: query.result.tookMs })}
+                  {t('explore.results.query_time', {
+                    ms: Math.round(fromMicros(query.result.duration, 'ms')),
+                  })}
                 </span>
               </span>
             ) : null}
@@ -174,7 +177,7 @@ export function MetricsExploreResults({
           result={query.result}
           statement={query.executedPromql ?? ''}
           language="promql"
-          timeRangeSecs={Math.round(timeRangeSeconds)}
+          timeRange={toMicros(timeRangeSeconds, 's')}
           className="mt-3 shrink-0"
         />
       ) : null}

@@ -81,13 +81,21 @@ const middle = (values: number[]): number | null => {
   return sorted.length % 2 === 1 ? (sorted[half] as number) : ((sorted[half - 1] as number) + (sorted[half] as number)) / 2;
 };
 
+/** The middle in whole microseconds, as the backend answers it. */
+const roundedMiddle = (values: number[]): number | null => {
+  const value = middle(values);
+
+  return value === null ? null : Math.round(value);
+};
+
 const share = (part: number, whole: number) => (whole > 0 ? part / whole : null);
 
 const label = (step: Step, index: number) => step.name?.trim() || step.filters?.[0]?.value?.trim() || `#${index + 1}`;
 
 export interface FunnelAsk extends Asked {
   steps: Step[];
-  windowSecs?: number | undefined;
+  /** Microseconds. */
+  window?: number | undefined;
   breakdown?: string | undefined;
 }
 
@@ -101,7 +109,7 @@ export function funnelAnswer(
 
   if (steps.length < MIN_STEPS || steps.length > MAX_STEPS) throw new Invalid(`a funnel has ${MIN_STEPS} to ${MAX_STEPS} steps`);
   checked(ask);
-  if (ask.windowSecs !== undefined && !(ask.windowSecs > 0)) throw new Invalid('the window of a funnel must be positive');
+  if (ask.window !== undefined && !(ask.window > 0)) throw new Invalid('the window of a funnel must be positive');
 
   const breakdown = ask.breakdown?.trim() || undefined;
 
@@ -121,7 +129,7 @@ export function funnelAnswer(
   for (const [session, entries] of first) {
     const earliest = [...entries].sort((a, b) => a.timestamp - b.timestamp)[0] as RumRow;
     const times = [earliest.timestamp];
-    const limit = ask.windowSecs === undefined ? Number.POSITIVE_INFINITY : earliest.timestamp + ask.windowSecs * 1_000_000;
+    const limit = ask.window === undefined ? Number.POSITIVE_INFINITY : earliest.timestamp + ask.window;
 
     for (const step of found.slice(1)) {
       const later = (step.get(session) ?? [])
@@ -145,14 +153,14 @@ export function funnelAnswer(
       const counts = at.length;
       const first = group.length;
       const before = index > 0 ? group.filter((entry) => entry.times.length >= index).length : 0;
-      const gaps = at.map((entry) => ((entry.times[index] as number) - (entry.times[index - 1] as number)) / 1_000);
+      const gaps = at.map((entry) => (entry.times[index] as number) - (entry.times[index - 1] as number));
 
       return {
         name: label(step, index),
         sessions: counts,
         conversion: share(counts, first),
         fromPrevious: index > 0 ? share(counts, before) : null,
-        medianMs: index > 0 ? middle(gaps) : null,
+        medianTime: index > 0 ? roundedMiddle(gaps) : null,
       };
     });
 

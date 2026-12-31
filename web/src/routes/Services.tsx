@@ -7,6 +7,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { DataTable, type MetadataStripItem } from '@/admin';
 import * as serviceGraphApi from '@/api/serviceGraph';
 import type { TopologyEdge, TopologyNode } from '@/api/serviceGraph';
+import { fromMicros } from '@/lib/duration';
 import { productStateFor, type ProductStateProps } from '@/product/states';
 import { DetailPage, ListPage } from '@/product/templates';
 import { Pill, type PillTone } from '@/shell/chrome';
@@ -19,8 +20,9 @@ import { resolveWindow, useTimeStore } from '@/stores/useTimeStore';
 function fmtRps(v: number): string {
   return v >= 100 ? v.toFixed(0) : v.toFixed(1);
 }
-function fmtMs(v: number): string {
-  return `${v.toFixed(0)}ms`;
+/** A p95 the API gives in microseconds, in whole milliseconds. */
+function fmtP95(micros: number): string {
+  return `${fromMicros(micros, 'ms').toFixed(0)}ms`;
 }
 function fmtPct(fraction: number): string {
   return `${(fraction * 100).toFixed(2)}%`;
@@ -120,7 +122,7 @@ export function Services() {
           {
             key: 'p95',
             header: t('list.columns.p95', { defaultValue: 'p95' }),
-            cell: (n) => <span className="tabular-nums text-[var(--blue-ink)]">{fmtMs(n.p95Ms)}</span>,
+            cell: (n) => <span className="tabular-nums text-[var(--blue-ink)]">{fmtP95(n.p95Time)}</span>,
             width: 110,
           },
           {
@@ -176,7 +178,7 @@ export function ServiceDetail() {
           label: t('list.columns.error_rate', { defaultValue: 'Error rate' }),
           value: <Pill tone={errorTone(node.errorRate)}>{fmtPct(node.errorRate)}</Pill>,
         },
-        { label: t('list.columns.p95', { defaultValue: 'p95' }), value: <span className="tabular-nums">{fmtMs(node.p95Ms)}</span> },
+        { label: t('list.columns.p95', { defaultValue: 'p95' }), value: <span className="tabular-nums">{fmtP95(node.p95Time)}</span> },
         { label: t('list.columns.spans', { defaultValue: 'Spans' }), value: <span className="tabular-nums">{node.spanCount.toLocaleString()}</span> },
       ]
     : undefined;
@@ -247,7 +249,7 @@ function DepSection({
                 {t('detail.edge_rps', { defaultValue: '{{rps}} rps', rps: fmtRps(e.rps) })}
               </span>
               <Pill tone={errorTone(e.errRate)}>{fmtPct(e.errRate)}</Pill>
-              <span className="tabular-nums text-xs text-[var(--blue-ink)]">{fmtMs(e.p95Ms)}</span>
+              <span className="tabular-nums text-xs text-[var(--blue-ink)]">{fmtP95(e.p95Time)}</span>
             </li>
           ))}
         </ul>

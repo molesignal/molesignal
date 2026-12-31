@@ -43,21 +43,21 @@ function buildTrace(n: number): TraceResponse {
   const spans: Span[] = new Array(n);
   const SERVICES = ['web', 'api', 'auth', 'db', 'cache', 'queue', 'worker'];
   const OPS = ['GET /', 'POST /api', 'SELECT', 'UPDATE', 'INSERT', 'enqueue', 'process'];
-  // Total duration ~5s; each span gets a slice proportional to depth.
-  const totalNs = 5_000_000_000;
+  // Total duration ~5s, in microseconds; each span gets a slice proportional to depth.
+  const totalMicros = 5_000_000;
   for (let i = 0; i < n; i++) {
     const parentIdx = i === 0 ? -1 : Math.floor((i - 1) / 2);
     const depth = Math.floor(Math.log2(i + 1));
-    const start = i === 0 ? 0 : Math.floor((i / n) * totalNs * 0.9);
-    const dur = Math.floor((totalNs / (1 << depth)) * 0.8);
+    const start = i === 0 ? 0 : Math.floor((i / n) * totalMicros * 0.9);
+    const dur = Math.floor((totalMicros / (1 << depth)) * 0.8);
     spans[i] = {
       spanId: `s${i}`,
       ...(parentIdx >= 0 && { parentSpanId: `s${parentIdx}` }),
       service: SERVICES[i % SERVICES.length]!,
       operation: OPS[i % OPS.length]!,
-      startNs: start,
-      endNs: start + dur,
-      durationNs: dur,
+      startTime: start,
+      endTime: start + dur,
+      duration: dur,
       kind: 1,
       status: i % 97 === 0 ? 'ERROR' : 'OK',
       traceFlags: 0,

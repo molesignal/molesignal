@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
 import * as homeApi from '@/api/home';
+import { toMicros } from '@/lib/duration';
 import { ChromeButton } from '@/shell/chrome';
 import { cn } from '@/shell/lib/cn';
 import {
@@ -94,7 +95,7 @@ export function Datasource() {
 
   const overviewQuery = useQuery({
     queryKey: ['home-overview', 'datasource', RECEIPT_WINDOW_SECS],
-    queryFn: () => homeApi.overview({ windowSecs: RECEIPT_WINDOW_SECS, bucketCount: 6 }),
+    queryFn: () => homeApi.overview({ window: toMicros(RECEIPT_WINDOW_SECS, 's'), bucketCount: 6 }),
     staleTime: 15_000,
     refetchInterval: 30_000,
   });

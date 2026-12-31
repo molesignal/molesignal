@@ -91,7 +91,8 @@ export interface SpanException {
   type: string;
   message: string;
   stacktrace: string;
-  tsNs: number;
+  /** Epoch microseconds. */
+  time: number;
 }
 
 export function spanExceptions(span: Pick<Span, 'events'>): SpanException[] {
@@ -101,7 +102,7 @@ export function spanExceptions(span: Pick<Span, 'events'>): SpanException[] {
       type: text(event.attributes?.['exception.type']),
       message: text(event.attributes?.['exception.message']),
       stacktrace: text(event.attributes?.['exception.stacktrace']),
-      tsNs: event.tsNs,
+      time: event.time,
     }));
 }
 

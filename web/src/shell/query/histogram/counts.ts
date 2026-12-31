@@ -50,9 +50,9 @@ export interface HistogramCountsPayload {
     startTime: number;
     total: number;
     errors: number;
-    p50Ns?: number | null;
-    p95Ns?: number | null;
-    p99Ns?: number | null;
+    p50Time?: number | null;
+    p95Time?: number | null;
+    p99Time?: number | null;
   }> | null;
   split?: boolean;
   unavailable?: string | null;
@@ -70,8 +70,8 @@ export function answerFromPayload(payload: HistogramCountsPayload | null | undef
       total: bucket.total,
       errors: bucket.errors,
       // Where the results have a duration, how long a bar's took comes with its count.
-      ...(typeof bucket.p50Ns === 'number' && typeof bucket.p95Ns === 'number' && typeof bucket.p99Ns === 'number'
-        ? { latency: { p50Ns: bucket.p50Ns, p95Ns: bucket.p95Ns, p99Ns: bucket.p99Ns } }
+      ...(typeof bucket.p50Time === 'number' && typeof bucket.p95Time === 'number' && typeof bucket.p99Time === 'number'
+        ? { latency: { p50Time: bucket.p50Time, p95Time: bucket.p95Time, p99Time: bucket.p99Time } }
         : {}),
     })),
     split: payload.split !== false,

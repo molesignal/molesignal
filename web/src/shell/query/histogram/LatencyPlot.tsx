@@ -1,7 +1,7 @@
 import * as React from 'react';
 
 import { cn } from '@/shell/lib/cn';
-import { formatTraceDurationNs } from '@/viz/trace/duration';
+import { formatTraceDurationMicros } from '@/viz/trace/duration';
 
 import { type AxisClock, momentLabel, tickLabelLength, timeTicks } from './axis';
 import { barIndexAt, type Histogram, type HistogramLatency } from './model';
@@ -17,15 +17,15 @@ export interface LatencyLabels {
 }
 
 const LINES: ReadonlyArray<{ key: keyof HistogramLatency; color: string; label: keyof LatencyLabels }> = [
-  { key: 'p50Ns', color: 'var(--chart-7)', label: 'p50' },
-  { key: 'p95Ns', color: 'var(--chart-1)', label: 'p95' },
-  { key: 'p99Ns', color: 'var(--chart-5)', label: 'p99' },
+  { key: 'p50Time', color: 'var(--chart-7)', label: 'p50' },
+  { key: 'p95Time', color: 'var(--chart-1)', label: 'p95' },
+  { key: 'p99Time', color: 'var(--chart-5)', label: 'p99' },
 ];
 
 const LABEL_PIXELS_PER_CHARACTER = 6.5;
 const LABEL_AIR_PIXELS = 44;
 
-/** The marks of a duration axis: 1, 2 or 5 of a power of ten nanoseconds, a few of them to the top line. */
+/** The marks of a duration axis: 1, 2 or 5 of a power of ten microseconds, a few of them to the top line. */
 function durationTicks(max: number, intervals: number): number[] {
   if (!(max > 0)) return [0];
 
@@ -70,10 +70,10 @@ export function LatencyPlot({
   const [pointed, setPointed] = React.useState<number | null>(null);
   const { buckets, binMicros, frame } = histogram;
   const span = frame.end - frame.start;
-  const slowest = Math.max(0, ...buckets.map((bucket) => bucket.latency?.p99Ns ?? 0));
+  const slowest = Math.max(0, ...buckets.map((bucket) => bucket.latency?.p99Time ?? 0));
   const ticks = durationTicks(slowest, short ? 2 : 3);
   const top = Math.max(1, ticks.at(-1) ?? 1);
-  const labelsOfTicks = ticks.map((tick) => (tick === 0 ? '0' : formatTraceDurationNs(tick)));
+  const labelsOfTicks = ticks.map((tick) => (tick === 0 ? '0' : formatTraceDurationMicros(tick)));
 
   const timeMarks = React.useMemo(() => {
     const labelPixels = tickLabelLength(binMicros, clock) * LABEL_PIXELS_PER_CHARACTER + LABEL_AIR_PIXELS;
@@ -81,7 +81,7 @@ export function LatencyPlot({
   }, [binMicros, clock, frame, plotPixels]);
 
   const x = (index: number) => ((index + 0.5) / buckets.length) * 100;
-  const y = (ns: number) => 100 - (ns / top) * 100;
+  const y = (micros: number) => 100 - (micros / top) * 100;
 
   const paths = LINES.map((line) => {
     const segments: string[] = [];
@@ -155,7 +155,7 @@ export function LatencyPlot({
                 <div key={line.key} className="flex items-center gap-1.5 tabular-nums">
                   <span aria-hidden="true" className="h-[2px] w-2.5 rounded-full" style={{ backgroundColor: line.color }} />
                   <span className="text-tx-2">{labels[line.label]}</span>
-                  <span className="ml-auto pl-2 font-strong text-tx-0">{formatTraceDurationNs(bucket.latency![line.key])}</span>
+                  <span className="ml-auto pl-2 font-strong text-tx-0">{formatTraceDurationMicros(bucket.latency![line.key])}</span>
                 </div>
               ))}
             </div>

@@ -37,7 +37,7 @@ const incident: Automation = {
   outputs: { channels: [], writeRca: true },
   runAsUserId: 'user-1',
   language: 'en-us',
-  timeoutSecs: 1_200,
+  timeout: 1_200_000_000,
   createdBy: 'user-1',
   updatedBy: 'user-1',
   createdAt: 1,
@@ -65,7 +65,7 @@ describe('an automation in the editor', () => {
         labels: { env: 'prod', region: 'eu' },
       },
       outputs: { channels: [], writeRca: true },
-      timeoutSecs: 1_200,
+      timeout: 1_200_000_000,
     });
   });
 

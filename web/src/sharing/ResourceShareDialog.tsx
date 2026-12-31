@@ -22,6 +22,7 @@ import { Link } from 'react-router-dom';
 import * as iamApi from '@/api/iam';
 import * as resourceSharesApi from '@/api/resourceShares';
 import { writeClipboardText } from '@/lib/clipboard';
+import { toMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { hasPermission, useProductAccess } from '@/product/access';
 import { ChromeButton, Pill } from '@/shell/chrome';
@@ -177,7 +178,7 @@ export function ResourceShareDialog({
         resourceId: resourceId,
         shareMode: mode,
         ...(mode === 'public_link' || expiresInSecs > 0
-          ? { expiresInSecs: expiresInSecs }
+          ? { expiresIn: toMicros(expiresInSecs, 's') }
           : {}),
         ...(mode === 'cross_org'
           ? {

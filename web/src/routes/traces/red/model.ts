@@ -1,6 +1,7 @@
 import type { TraceRedFigures, TraceRedLatencyBar, TraceRedPoint } from '@/api/traceRed';
 import type { TraceFilter } from '@/api/web';
 import { joinFieldConjuncts } from '@/shell/query/fieldExpression';
+import { NANOS_PER_MICRO } from '@/viz/trace/duration';
 import { appendAttributeClause, attributeClause } from '@/viz/trace/span-detail/model';
 
 import { splitTraceStatement, traceClauseOf, type TraceFieldDef } from '../fieldQueryModel';
@@ -219,7 +220,7 @@ export function pointValue(point: TraceRedPoint, signal: RedSignal): number | nu
   if (signal === 'rate') return point.requests;
   if (signal === 'errors') return errorRate(point);
 
-  return point.p95Ns;
+  return point.p95Time;
 }
 
 /**
@@ -232,7 +233,7 @@ export function sortGroups<T extends TraceRedFigures>(groups: readonly T[], sign
     if (signal === 'rate') return group.requests;
     if (signal === 'errors') return errorRate(group);
 
-    return group.p95Ns;
+    return group.p95Time;
   };
 
   return [...groups].sort((left, right) => {
@@ -292,7 +293,11 @@ export interface LatencySlot {
  */
 export function latencySlots(bars: readonly TraceRedLatencyBar[]): LatencySlot[] {
   const placed = bars
-    .map((bar) => ({ bar, index: bar.fromNs === 0 ? 0 : LATENCY_EDGES_NS.indexOf(bar.fromNs) }))
+    // The API gives the edges in microseconds, with a fraction for the shortest bars.
+    .map((bar) => {
+      const fromNs = Math.round(bar.fromTime * NANOS_PER_MICRO);
+      return { bar, index: fromNs === 0 ? 0 : LATENCY_EDGES_NS.indexOf(fromNs) };
+    })
     .filter(({ index }) => index >= 0);
   if (placed.length === 0) return [];
 

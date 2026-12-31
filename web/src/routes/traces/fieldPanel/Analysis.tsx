@@ -83,7 +83,7 @@ export function TraceFieldAnalysis({ field, traces, source, onClose }: TraceFiel
       kind,
       // A trace is placed in time by when it began.
       {
-        micros: traces.map((trace) => (trace.startNs > 0 ? Math.floor(trace.startNs / 1_000) : null)),
+        micros: traces.map((trace) => (trace.startTime > 0 ? Math.floor(trace.startTime) : null)),
         range: loadedTraceWindow(traces) ?? source.range,
       },
     );

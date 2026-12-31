@@ -383,7 +383,7 @@ describe('a pipeline as it is saved', () => {
         ],
       }),
       cron: 'every:5m',
-      lookbackSecs: 300,
+      lookback: 300_000_000,
       enabled: true,
     });
 
@@ -392,7 +392,7 @@ describe('a pipeline as it is saved', () => {
       sourceStream: 'app_logs',
       targetStream: 'clean_logs',
       cron: 'every:5m',
-      lookbackSecs: 300,
+      lookback: 300_000_000,
       enabled: true,
       functionSteps: {
         mode: 'scheduled',

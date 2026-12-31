@@ -1,5 +1,7 @@
 import type { Span, TraceResponse } from '@/api/web';
 
+import { NANOS_PER_MICRO } from '../duration';
+
 /** A span in the tree of its trace, with what the views work out for it. */
 export interface TraceNode {
   span: Span;
@@ -172,13 +174,13 @@ function filled(span: Span): Span {
 }
 
 function nodeOf(span: Span): TraceNode {
-  // An epoch in nanoseconds is past what a JSON number holds exactly, a
-  // duration is not: a span's length is its own `duration_ns` where it has one.
-  const startNs = Number(span.startNs) || 0;
-  const ownDuration = Number(span.durationNs);
+  // The API gives microseconds; the views lay spans out in nanoseconds. A
+  // span's length is its own `duration` where it has one.
+  const startNs = (Number(span.startTime) || 0) * NANOS_PER_MICRO;
+  const ownDuration = Number(span.duration) * NANOS_PER_MICRO;
   const endNs = Number.isFinite(ownDuration) && ownDuration > 0
     ? startNs + ownDuration
-    : Math.max(startNs, Number(span.endNs) || startNs);
+    : Math.max(startNs, (Number(span.endTime) || 0) * NANOS_PER_MICRO || startNs);
 
   return {
     span,

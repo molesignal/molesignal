@@ -161,7 +161,8 @@ async function executeProfiles(
         profile.profileType,
         profile.totalValue,
         profile.sampleCount,
-        profile.durationNanos,
+        // The column keeps the stream's name and nanoseconds, as saved panels read it; the API gives microseconds.
+        profile.duration * 1_000,
         profile.traceId ?? null,
         profile.spanId ?? null,
         profile.id,

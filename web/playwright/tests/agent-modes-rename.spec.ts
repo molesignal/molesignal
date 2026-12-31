@@ -23,7 +23,7 @@ async function allowBypass(page: Page) {
                 riskPolicy: {},
                 networkAccess: 'blocked',
                 maxContextTokens: 32_000,
-                maxInvestigationSecs: 1_800,
+                maxInvestigationTime: 1_800_000_000,
                 maxToolCalls: 32,
                 allowBypassPermissions: true,
                 isDefault: true,

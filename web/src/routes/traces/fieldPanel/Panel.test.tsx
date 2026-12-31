@@ -35,14 +35,14 @@ const trace = (id: string, durationMs: number, spans = 3): TraceFieldRecord => (
   id,
   op: 'GET /',
   service: 'web',
-  startNs: 2_000_000_000_000,
-  durationMs,
+  startTime: 2_000_000_000,
+  duration: durationMs * 1_000,
   spans,
   errors: 0,
 });
 const TRACES = [trace('t-1', 10), trace('t-2', 20), trace('t-3', 30)];
 
-const result = (columns: string[], rows: unknown[][]): QueryResult => ({ columns, rows, scannedRows: 0, tookMs: 0 });
+const result = (columns: string[], rows: unknown[][]): QueryResult => ({ columns, rows, scannedRows: 0, duration: 0 });
 const SERVICES = {
   top: result(['value', 'traces', 'spans'], [['web', 3, 7], ['router', 1, 2]]),
   summary: result(['distinct_values', 'traces', 'samples'], [[2, 3, 9]]),

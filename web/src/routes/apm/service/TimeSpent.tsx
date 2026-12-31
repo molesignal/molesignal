@@ -52,8 +52,8 @@ export function TimeSpent({ address, transaction }: { address: ServiceAddress; t
     staleTime: 60_000,
   });
   const data = query.data;
-  const total = data?.parts.reduce((sum, part) => sum + part.micros, 0) ?? 0;
-  const widest = Math.max(...(data?.parts ?? []).map((part) => part.micros), 1);
+  const total = data?.parts.reduce((sum, part) => sum + part.time, 0) ?? 0;
+  const widest = Math.max(...(data?.parts ?? []).map((part) => part.time), 1);
 
   return (
     <ApmCard
@@ -70,7 +70,7 @@ export function TimeSpent({ address, transaction }: { address: ServiceAddress; t
       >
         <ol aria-label={t('endpoint.time_spent.title')} className="px-3 py-2">
           {(data?.parts ?? []).map((part) => {
-            const share = total > 0 ? part.micros / total : 0;
+            const share = total > 0 ? part.time / total : 0;
             return (
               <li
                 key={part.category}
@@ -79,15 +79,15 @@ export function TimeSpent({ address, transaction }: { address: ServiceAddress; t
                 title={t('endpoint.time_spent.row', {
                   part: t(`endpoint.time_spent.parts.${part.category}`),
                   share: `${Math.round(share * 100)}%`,
-                  each: formatDuration(part.micros / Math.max(1, data!.sampled)),
+                  each: formatDuration(part.time / Math.max(1, data!.sampled)),
                 })}
               >
                 <span className={cn('truncate text-right font-strong', PART_TEXT[part.category])}>{t(`endpoint.time_spent.parts.${part.category}`)}</span>
                 <span className="relative mr-[120px] h-[10px]">
-                  <span className="absolute inset-y-0 left-0 rounded-[3px]" style={{ width: `${Math.max(0.6, (part.micros / widest) * 100)}%`, background: PART_FILL[part.category] }} />
-                  <span className="pointer-events-none absolute top-1/2 flex -translate-y-1/2 items-center gap-1.5 whitespace-nowrap pl-1.5 tabular-nums" style={{ left: `${(part.micros / widest) * 100}%` }}>
+                  <span className="absolute inset-y-0 left-0 rounded-[3px]" style={{ width: `${Math.max(0.6, (part.time / widest) * 100)}%`, background: PART_FILL[part.category] }} />
+                  <span className="pointer-events-none absolute top-1/2 flex -translate-y-1/2 items-center gap-1.5 whitespace-nowrap pl-1.5 tabular-nums" style={{ left: `${(part.time / widest) * 100}%` }}>
                     <span className="text-tx-1">{Math.round(share * 100)}%</span>
-                    <span className="text-tx-3">{t('endpoint.time_spent.each', { time: formatDuration(part.micros / Math.max(1, data!.sampled)) })}</span>
+                    <span className="text-tx-3">{t('endpoint.time_spent.each', { time: formatDuration(part.time / Math.max(1, data!.sampled)) })}</span>
                   </span>
                 </span>
               </li>

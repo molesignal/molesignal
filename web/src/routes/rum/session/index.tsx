@@ -5,6 +5,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 
 import * as rumApi from '@/api/rum';
 import type { RelatedTrace } from '@/api/rum';
+import { fromMicros } from '@/lib/duration';
 import { productStateFor } from '@/product/states';
 import { Pill } from '@/shell/chrome';
 import { queryStateFor } from '@/shell/query/State';
@@ -247,7 +248,7 @@ function RelatedTraces({
           </span>
           <span className="text-right">
             <span className="block font-mono text-xs font-strong text-tx-1">
-              {row.durationMs != null ? `${Math.round(row.durationMs)} ms` : '—'}
+              {row.duration != null ? `${Math.round(fromMicros(row.duration, 'ms'))} ms` : '—'}
             </span>
             <Pill tone={row.relation === 'direct' ? 'green' : 'yellow'}>
               {t(row.relation === 'direct' ? 'session_detail.relation_direct' : 'session_detail.relation_time_correlated')}

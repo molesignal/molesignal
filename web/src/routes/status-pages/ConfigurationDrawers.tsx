@@ -6,6 +6,7 @@ import type {
   StatusPageInput,
   StatusPageLanguage,
 } from '@/api/statusPages';
+import { optionalFromMicros, toMicros } from '@/lib/duration';
 import {
   FormChecklist,
   FormDrawer,
@@ -70,9 +71,11 @@ function pageDraft(page: StatusPage | null): PageDraft {
     timezone: page.timezone,
     language: page.language,
     languages: statusPageLanguages(page.language, page.languages),
-    historyDays: String(page.historyDays ?? DEFAULT_STATUS_PAGE_HISTORY_DAYS),
-    deliveryRetentionDays: String(page.deliveryRetentionDays ?? 90),
-    privateSessionDays: String(page.privateSessionDays ?? 7),
+    historyDays: String(
+      optionalFromMicros(page.historyWindow, 'd') ?? DEFAULT_STATUS_PAGE_HISTORY_DAYS,
+    ),
+    deliveryRetentionDays: String(optionalFromMicros(page.deliveryRetention, 'd') ?? 90),
+    privateSessionDays: String(optionalFromMicros(page.privateSessionLifetime, 'd') ?? 7),
     visibility: page.visibility,
   };
 }
@@ -171,9 +174,9 @@ export function PageFormDrawer({
               timezone: draft.timezone.trim(),
               language: draft.language,
               languages: draft.languages,
-              historyDays: Number(draft.historyDays),
-              deliveryRetentionDays: Number(draft.deliveryRetentionDays),
-              privateSessionDays: Number(draft.privateSessionDays),
+              historyWindow: toMicros(Number(draft.historyDays), 'd'),
+              deliveryRetention: toMicros(Number(draft.deliveryRetentionDays), 'd'),
+              privateSessionLifetime: toMicros(Number(draft.privateSessionDays), 'd'),
               visibility: draft.visibility,
             },
             logoFile,

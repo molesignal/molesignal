@@ -77,7 +77,7 @@ describe('IncidentSilenceDialog', () => {
 
     await waitFor(() => {
       expect(silenceIncident).toHaveBeenCalledWith('incident-1', {
-        durationSecs: 3_600,
+        duration: 3_600_000_000,
         comment: '',
       });
       expect(onOpenChange).toHaveBeenCalledWith(false);

@@ -12,6 +12,7 @@ import type {
   LogInspectionRun,
 } from '@/api/logInspections';
 import { type NotifyConnector, templateProvider } from '@/api/notify';
+import { fromMicros, MICROS_PER_DAY, MICROS_PER_HOUR, MICROS_PER_MINUTE, toMicros } from '@/lib/duration';
 
 export type ScheduleKind = InspectionSchedule['type'];
 
@@ -102,11 +103,21 @@ export function channelConnectors(
 
 /** What the limits are taken to be until the instance has said. */
 export const DEFAULT_LIMITS: InspectionLimits = {
-  minIntervalSecs: 3_600,
+  minInterval: MICROS_PER_HOUR,
   maxPerOrg: 20,
-  runTimeoutSecs: 300,
-  reportRetentionDays: 30,
+  runTimeout: 5 * MICROS_PER_MINUTE,
+  reportRetention: 30 * MICROS_PER_DAY,
 };
+
+/** The shortest period between runs the instance allows, in seconds. */
+export function minIntervalSeconds(limits: InspectionLimits): number {
+  return fromMicros(limits.minInterval, 's');
+}
+
+/** How much time before the run an inspection looks over, in seconds. */
+export function windowSeconds(inspection: Pick<LogInspection, 'window'>): number {
+  return fromMicros(inspection.window, 's');
+}
 
 /** An inspection as the form holds it: one value per control. */
 export interface InspectionDraft {
@@ -128,7 +139,7 @@ export interface InspectionDraft {
 
 /** The intervals this instance allows, shortest first. */
 export function intervalOptions(limits: InspectionLimits): number[] {
-  return INTERVAL_MINUTES.filter((minutes) => minutes * 60 >= limits.minIntervalSecs);
+  return INTERVAL_MINUTES.filter((minutes) => minutes * 60 >= minIntervalSeconds(limits));
 }
 
 /** How far apart two runs of a schedule are, in seconds. */
@@ -168,7 +179,7 @@ interface DraftSeed {
 export function newDraft(limits: InspectionLimits, seed: DraftSeed = {}): InspectionDraft {
   const allowed = intervalOptions(limits);
   const everyMinutes = allowed.find((minutes) => minutes >= 60) ?? allowed[0] ?? 60;
-  const daily = allowed.length === 0 && limits.minIntervalSecs <= 86_400;
+  const daily = allowed.length === 0 && minIntervalSeconds(limits) <= 86_400;
   const kind: ScheduleKind = allowed.length > 0 ? 'interval' : daily ? 'daily' : 'weekly';
 
   return {
@@ -202,7 +213,7 @@ export function draftFromInspection(inspection: LogInspection): InspectionDraft 
     hour: schedule.type === 'interval' ? 9 : schedule.hour,
     minute: schedule.type === 'interval' ? 0 : schedule.minute,
     weekday: schedule.type === 'weekly' ? schedule.weekday : 1,
-    windowSecs: inspection.windowSecs,
+    windowSecs: windowSeconds(inspection),
     providerId: inspection.providerId,
     notifyWhen: inspection.notifyWhen,
     routes: inspection.notifyRoutes.map((route) => ({ ...route })),
@@ -226,7 +237,7 @@ export function draftProblems(draft: InspectionDraft, limits: InspectionLimits):
   if (!name || name.length > NAME_MAX) problems.push('name');
   if (!draft.stream.trim()) problems.push('stream');
   if (!draft.providerId) problems.push('provider');
-  if (periodSeconds(draft.scheduleKind, draft.everyMinutes) < limits.minIntervalSecs) {
+  if (periodSeconds(draft.scheduleKind, draft.everyMinutes) < minIntervalSeconds(limits)) {
     problems.push('schedule');
   }
   if (draft.routes.some((route) => !route.target.trim())) problems.push('route_target');
@@ -249,7 +260,7 @@ export function inputFromDraft(
     name: draft.name.trim(),
     stream: draft.stream.trim(),
     statement: draft.statement.trim(),
-    windowSecs: draft.windowSecs,
+    window: toMicros(draft.windowSecs, 's'),
     requirements: draft.requirements.trim(),
     schedule: scheduleOf(draft),
     timezone: context.timezone,

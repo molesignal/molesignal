@@ -263,13 +263,14 @@ export function pipelineInputFromGraph({
   name,
   graph,
   cron,
-  lookbackSecs,
+  lookback,
   enabled,
 }: {
   name: string;
   graph: PipelineGraphModel;
   cron: string;
-  lookbackSecs?: number;
+  /** Microseconds. */
+  lookback?: number;
   enabled?: boolean;
 }): PipelineInput {
   if (graph.mode === 'alert') return alertPipelineInput({ name, graph, enabled });
@@ -320,7 +321,7 @@ export function pipelineInputFromGraph({
       })),
     },
     cron: graph.mode === 'realtime' ? '' : cron,
-    ...(lookbackSecs !== undefined && { lookbackSecs: lookbackSecs }),
+    ...(lookback !== undefined && { lookback }),
     ...(enabled !== undefined && { enabled }),
   };
 }
