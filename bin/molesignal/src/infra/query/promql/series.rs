@@ -79,6 +79,10 @@ pub(super) trait SeriesSink: Default {
             .sum()
     }
 
+    /// Says that the next `samples` samples pushed are what the file being read holds of the
+    /// series, so that a sink keeping them can make room for them all at once.
+    fn reserve(&mut self, _samples: usize) {}
+
     /// The samples' worth of memory the sink holds besides [`SERIES_COST`](Self::SERIES_COST).
     fn held(&self) -> usize {
         0
@@ -288,6 +292,8 @@ pub(super) struct SeriesBuilder<'a, S> {
     key_buffer: Vec<u8>,
     // At or before every sample still to be read after the current file (see `read_until`).
     bound: i64,
+    // The samples of the run about to be pushed that fall in the window (see `expect_run`).
+    expected: usize,
 }
 
 impl<'a, S: SeriesSink> SeriesBuilder<'a, S> {
@@ -311,6 +317,7 @@ impl<'a, S: SeriesSink> SeriesBuilder<'a, S> {
             last: None,
             key_buffer: Vec::new(),
             bound: i64::MAX,
+            expected: 0,
         }
     }
 

@@ -56,6 +56,14 @@ impl Steps {
         }
     }
 
+    /// How many steps there are.
+    pub(super) fn count(self) -> usize {
+        match self.end_us >= self.start_us {
+            true => self.place(self.end_us) + 1,
+            false => 0,
+        }
+    }
+
     /// The place of step `t` among the steps, 0 for the first.
     pub(super) fn place(self, t: i64) -> usize {
         ((t - self.start_us) / self.step_us.max(1)) as usize
@@ -117,6 +125,15 @@ mod tests {
         assert_eq!(range_step_us(&request(hour, Some(15_000_000))), 15_000_000);
         assert_eq!(range_step_us(&request(hour, None)), hour);
         assert_eq!(range_step_us(&request(0, None)), 1);
+    }
+
+    /// Every step up to the end is counted, the end only when a step falls on it.
+    #[test]
+    fn the_steps_are_counted_as_visited() {
+        assert_eq!(Steps::new(0, 100, 10).count(), 11);
+        assert_eq!(Steps::new(0, 105, 10).count(), 11);
+        assert_eq!(Steps::new(7, 7, 10).count(), 1);
+        assert_eq!(Steps::new(8, 7, 10).count(), 0);
     }
 
     #[test]

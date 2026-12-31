@@ -213,7 +213,7 @@ impl PromQLEngine {
         // The series' points are worked out on the query threads; they are added here, in the
         // order of the series, so each cell adds its values in the same order as one thread would.
         let mut chunks = std::pin::pin!(self.evaluate_series(series, move |mut labels, series| {
-            let mut points = Vec::new();
+            let mut points = Vec::with_capacity(steps.count());
 
             if drop_names {
                 drop_name(&mut labels);

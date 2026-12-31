@@ -119,7 +119,7 @@ pub(in crate::infra::query::promql) async fn window_range(
 ) -> Result<RangeVector> {
     let mut chunks = std::pin::pin!(engine.evaluate_series(series, move |labels, series| {
         let labels = Arc::new(labels);
-        let mut points = Vec::new();
+        let mut points = Vec::with_capacity(steps.count());
 
         window.each_step(series, steps, range_us, |ts_us, value| {
             points.push(RangePoint {
