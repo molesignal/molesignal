@@ -5,6 +5,7 @@ use super::*;
 
 mod counter;
 mod fold;
+mod plain;
 
 pub(super) use counter::CounterSteps;
 
