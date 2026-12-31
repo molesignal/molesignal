@@ -67,9 +67,10 @@ pub struct EdgeSnapshot {
     pub bucket_at: i64,
     pub request_count: u64,
     pub error_count: u64,
-    pub p50_us: Option<i64>,
-    pub p95_us: Option<i64>,
-    pub p99_us: Option<i64>,
+    /// Latency percentiles in microseconds; the columns keep the `_us` names.
+    pub p50_time: Option<i64>,
+    pub p95_time: Option<i64>,
+    pub p99_time: Option<i64>,
 }
 
 pub struct ServiceGraphAggregator {
@@ -278,9 +279,9 @@ impl ServiceGraphAggregator {
                     bucket_at: k.bucket_at_micros,
                     request_count: b.request_count,
                     error_count: b.error_count,
-                    p50_us: p(0.50),
-                    p95_us: p(0.95),
-                    p99_us: p(0.99),
+                    p50_time: p(0.50),
+                    p95_time: p(0.95),
+                    p99_time: p(0.99),
                 });
             }
         }
@@ -389,8 +390,8 @@ mod tests {
         let s = &snaps[0];
         assert_eq!(s.request_count, 100);
         assert_eq!(s.error_count, 10);
-        assert!(s.p50_us.unwrap() < s.p95_us.unwrap());
-        assert!(s.p95_us.unwrap() <= s.p99_us.unwrap());
+        assert!(s.p50_time.unwrap() < s.p95_time.unwrap());
+        assert!(s.p95_time.unwrap() <= s.p99_time.unwrap());
     }
 
     #[test]
@@ -404,7 +405,7 @@ mod tests {
         let snaps = a.flush_due(BUCKET_SIZE_US);
         assert_eq!(snaps[0].request_count, (SAMPLE_CAP * 3) as u64);
         // p99 must be < SAMPLE_CAP (which shows only the first cap samples were used)
-        assert!(snaps[0].p99_us.unwrap() < SAMPLE_CAP as i64);
+        assert!(snaps[0].p99_time.unwrap() < SAMPLE_CAP as i64);
     }
 
     #[test]
@@ -561,7 +562,7 @@ mod tests {
         assert_eq!(snaps[0].client_service, "web");
         assert_eq!(snaps[0].server_service, "api");
         assert_eq!(snaps[0].error_count, 1);
-        assert_eq!(snaps[0].p95_us, Some(2_000), "2_000_000ns → 2000us");
+        assert_eq!(snaps[0].p95_time, Some(2_000), "2_000_000ns → 2000us");
     }
 
     #[test]
