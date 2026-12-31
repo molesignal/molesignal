@@ -88,11 +88,8 @@ fn automation_row(row: PgRow) -> Result<Automation> {
         outputs: json(&row, "outputs")?,
         run_as_user_id: Id(row.try_get("run_as_user_id").map_err(sqlx_err)?),
         language: row.try_get("language").map_err(sqlx_err)?,
-        timeout_secs: row
-            .try_get::<i32, _>("timeout_secs")
-            .map_err(sqlx_err)?
-            .try_into()
-            .unwrap_or(agent::automations::DEFAULT_TIMEOUT_SECS),
+        // The column holds seconds.
+        timeout: i64::from(row.try_get::<i32, _>("timeout_secs").map_err(sqlx_err)?) * 1_000_000,
         template: row.try_get("template").map_err(sqlx_err)?,
         api_token_prefix: row.try_get("api_token_prefix").map_err(sqlx_err)?,
         next_run_at: micros("next_run_at")?,
@@ -218,7 +215,7 @@ impl AutomationRepository for PgAutomationRepository {
         .bind(Json(&automation.outputs))
         .bind(&automation.run_as_user_id.0)
         .bind(&automation.language)
-        .bind(i32::try_from(automation.timeout_secs).unwrap_or(i32::MAX))
+        .bind(i32::try_from(automation.timeout / 1_000_000).unwrap_or(i32::MAX))
         .bind(automation.template.as_deref())
         .bind(automation.next_run_at)
         .bind(automation.incident_cursor)
@@ -252,7 +249,7 @@ impl AutomationRepository for PgAutomationRepository {
         .bind(Json(&automation.outputs))
         .bind(&automation.run_as_user_id.0)
         .bind(&automation.language)
-        .bind(i32::try_from(automation.timeout_secs).unwrap_or(i32::MAX))
+        .bind(i32::try_from(automation.timeout / 1_000_000).unwrap_or(i32::MAX))
         .bind(automation.next_run_at)
         .bind(automation.incident_cursor)
         .bind(&automation.updated_by.0)

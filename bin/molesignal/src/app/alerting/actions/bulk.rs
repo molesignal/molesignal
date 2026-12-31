@@ -23,7 +23,8 @@ pub enum BulkAction {
     Acknowledge,
     Resolve,
     Snooze {
-        duration_secs: u32,
+        /// 微秒。
+        duration: i64,
     },
     Reassign {
         to: Reassignment,
@@ -65,8 +66,8 @@ impl IncidentActions {
                     .resolve(id, actor.user_id.clone(), actor.at, actor.via)
                     .await
                     .map(drop),
-                BulkAction::Snooze { duration_secs } => {
-                    self.snooze(actor, id, *duration_secs).await.map(drop)
+                BulkAction::Snooze { duration } => {
+                    self.snooze(actor, id, *duration).await.map(drop)
                 }
                 BulkAction::Reassign { to } => self.reassign(actor, id, to.clone()).await.map(drop),
                 BulkAction::SetSeverity { severity } => {

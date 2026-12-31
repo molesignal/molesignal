@@ -166,9 +166,9 @@ fn a_summary_gives_means_ranks_steps_and_ways() {
 
     assert_eq!(summary.incidents, 4);
     assert_eq!(summary.responded, 3);
-    assert!((summary.mtta.mean_secs - 280.0).abs() < 1e-9);
-    assert!((summary.mtta.p50_secs - 180.0).abs() < 1e-9);
-    assert!((summary.mtta.p90_secs - 600.0).abs() < 1e-9);
+    assert_eq!(summary.mtta.mean_time, 280_000_000);
+    assert_eq!(summary.mtta.p50_time, 180_000_000);
+    assert_eq!(summary.mtta.p90_time, 600_000_000);
     assert!((summary.escalation_rate - 0.5).abs() < 1e-9);
     assert_eq!(
         summary.steps,
@@ -210,7 +210,7 @@ fn a_breakdown_counts_each_service_and_the_first_responder() {
         ["cart", "checkout"]
     );
     assert_eq!(rows[0].incidents, 2);
-    assert!((rows[0].mtta_secs - 120.0).abs() < 1e-9);
+    assert_eq!(rows[0].mtta, 120_000_000);
 
     let people = breakdown(std::slice::from_ref(&base), Dimension::Person);
     assert_eq!(people[0].key, "u1");

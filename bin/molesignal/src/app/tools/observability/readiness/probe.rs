@@ -305,7 +305,7 @@ mod tests {
             columns: vec!["total".into(), "service".into(), "time_sample".into()],
             rows: vec![vec![json!(120), json!(90), json!("2026-11-11 08:00:00")]],
             scanned_rows: 0,
-            took_ms: 0,
+            duration: 0,
             federation: None,
         };
 
@@ -326,7 +326,7 @@ mod tests {
                 vec![Value::Null, json!(""), json!(5)],
             ],
             scanned_rows: 0,
-            took_ms: 0,
+            duration: 0,
             federation: None,
         };
 

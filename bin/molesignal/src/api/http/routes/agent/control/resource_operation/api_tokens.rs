@@ -11,7 +11,8 @@ use super::super::OperationOutcome;
 use crate::api::{
     AppState,
     http::routes::api_tokens::{
-        RequestedScope, TokenSpec, expires_at, issue_scope, new_token, validate_name,
+        MICROS_PER_DAY, RequestedScope, TokenSpec, expires_at, issue_scope, new_token,
+        validate_name,
     },
 };
 
@@ -39,6 +40,7 @@ struct CreateToken {
     policy_id: Option<String>,
     #[serde(default)]
     permissions: Option<Vec<String>>,
+    /// Days, as the model asks for them (tool argument `expiresInDays`).
     #[serde(default)]
     expires_in_days: Option<i64>,
 }
@@ -80,7 +82,12 @@ async fn create(
             scope,
             token_kind: ApiTokenKind::Personal,
             service_account_id: None,
-            expires_at: expires_at(now, parameters.expires_in_days),
+            expires_at: expires_at(
+                now,
+                parameters
+                    .expires_in_days
+                    .map(|days| days.saturating_mul(MICROS_PER_DAY)),
+            ),
         },
         now,
     );

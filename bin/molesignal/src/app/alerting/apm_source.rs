@@ -63,7 +63,7 @@ pub fn apm_stream_hint() -> StreamHint {
 
 /// A reading as the rest of the evaluator reads a query result: the value
 /// first, then the service and a sample trace an incident is told by.
-pub fn reading_result(reading: Option<ApmAlertReading>, took_ms: u64) -> QueryResult {
+pub fn reading_result(reading: Option<ApmAlertReading>, duration: u64) -> QueryResult {
     let rows = reading
         .map(|reading| {
             vec![vec![
@@ -78,7 +78,7 @@ pub fn reading_result(reading: Option<ApmAlertReading>, took_ms: u64) -> QueryRe
         columns: vec!["value".into(), "service".into(), "trace_id".into()],
         scanned_rows: rows.len() as u64,
         rows,
-        took_ms,
+        duration,
         federation: None,
     }
 }

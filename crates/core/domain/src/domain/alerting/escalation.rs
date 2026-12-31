@@ -16,11 +16,11 @@ use super::{incident::Severity, urgency::UrgencyRule};
 /// 名为 `default` 的策略，见 [`EscalationPolicy::resolve`]。
 pub const DEFAULT_POLICY_ID: &str = "default";
 
-/// 「确认后仍未解决」最短多久：5 分钟。
-pub const MIN_ACK_RETRIGGER_SECS: u32 = 5 * 60;
+/// 「确认后仍未解决」最短多久：5 分钟，微秒。
+pub const MIN_ACK_RETRIGGER_TIME: i64 = 5 * 60 * 1_000_000;
 
-/// 「确认后仍未解决」最长多久：24 小时。
-pub const MAX_ACK_RETRIGGER_SECS: u32 = 24 * 60 * 60;
+/// 「确认后仍未解决」最长多久：24 小时，微秒。
+pub const MAX_ACK_RETRIGGER_TIME: i64 = 24 * 60 * 60 * 1_000_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,10 +32,10 @@ pub struct EscalationPolicy {
     /// 走完所有步骤后是否循环；true 时配合 max_loops。
     pub repeat: bool,
     pub max_loops: u32,
-    /// 确认后过这么久（秒）还没解决，事件退回未确认，重新通知负责人；没人确认就继续升级。
+    /// 确认后过这么久（微秒）还没解决，事件退回未确认，重新通知负责人；没人确认就继续升级。
     /// 空着时确认后不再提醒。
     #[serde(default)]
-    pub ack_retrigger_secs: Option<u32>,
+    pub ack_retrigger_time: Option<i64>,
     /// 走这条策略、又没有明确指定紧急度的事件怎么定紧急度；默认按严重度。
     #[serde(default)]
     pub urgency_rule: UrgencyRule,
@@ -45,12 +45,12 @@ pub struct EscalationPolicy {
 }
 
 /// 「确认后仍未解决」的时长要在 5 分钟到 24 小时之间。
-pub fn validate_ack_retrigger(secs: Option<u32>) -> Result<()> {
-    match secs {
-        Some(secs) if !(MIN_ACK_RETRIGGER_SECS..=MAX_ACK_RETRIGGER_SECS).contains(&secs) => {
-            Err(Error::invalid(format!(
-                "ack_retrigger_secs must be between {MIN_ACK_RETRIGGER_SECS} and {MAX_ACK_RETRIGGER_SECS}"
-            )))
+pub fn validate_ack_retrigger(micros: Option<i64>) -> Result<()> {
+    match micros {
+        Some(micros) if !(MIN_ACK_RETRIGGER_TIME..=MAX_ACK_RETRIGGER_TIME).contains(&micros) => {
+            Err(Error::invalid(
+                "ackRetriggerTime must be between 5 minutes and 24 hours",
+            ))
         }
         _ => Ok(()),
     }
@@ -100,7 +100,10 @@ pub struct EscalationStepInput {
 }
 
 impl EscalationStepInput {
-    pub fn into_step(self, default_ack_timeout_secs: u32) -> EscalationStep {
+    pub fn into_step(self, default_ack_timeout: std::time::Duration) -> EscalationStep {
+        let default_ack_timeout_secs =
+            u32::try_from(default_ack_timeout.as_secs()).unwrap_or(u32::MAX);
+
         EscalationStep {
             targets: self.targets,
             ack_timeout_secs: self.ack_timeout_secs.unwrap_or(default_ack_timeout_secs),
@@ -144,7 +147,7 @@ mod tests {
             steps: Vec::new(),
             repeat: false,
             max_loops: 1,
-            ack_retrigger_secs: None,
+            ack_retrigger_time: None,
             urgency_rule: Default::default(),
             escalate_low_urgency: false,
         }
@@ -176,13 +179,20 @@ mod tests {
         let omitted: EscalationStepInput =
             serde_json::from_str(r#"{"targets":[{"kind":"user","userId":"u1"}]}"#)
                 .expect("ack_timeout_secs is optional");
-        assert_eq!(omitted.into_step(420).ack_timeout_secs, 420);
+        assert_eq!(
+            omitted
+                .into_step(std::time::Duration::from_secs(420))
+                .ack_timeout_secs,
+            420
+        );
 
         let explicit: EscalationStepInput =
             serde_json::from_str(r#"{"targets":[],"ackTimeoutSecs":0,"minSeverity":null}"#)
                 .expect("explicit timeout");
         assert_eq!(
-            explicit.into_step(420).ack_timeout_secs,
+            explicit
+                .into_step(std::time::Duration::from_secs(420))
+                .ack_timeout_secs,
             0,
             "an explicit zero is kept"
         );
@@ -191,16 +201,16 @@ mod tests {
     #[test]
     fn the_retrigger_wait_is_bounded() {
         assert!(validate_ack_retrigger(None).is_ok());
-        assert!(validate_ack_retrigger(Some(MIN_ACK_RETRIGGER_SECS)).is_ok());
-        assert!(validate_ack_retrigger(Some(MAX_ACK_RETRIGGER_SECS)).is_ok());
-        assert!(validate_ack_retrigger(Some(60)).is_err());
-        assert!(validate_ack_retrigger(Some(MAX_ACK_RETRIGGER_SECS + 1)).is_err());
+        assert!(validate_ack_retrigger(Some(MIN_ACK_RETRIGGER_TIME)).is_ok());
+        assert!(validate_ack_retrigger(Some(MAX_ACK_RETRIGGER_TIME)).is_ok());
+        assert!(validate_ack_retrigger(Some(60_000_000)).is_err());
+        assert!(validate_ack_retrigger(Some(MAX_ACK_RETRIGGER_TIME + 1)).is_err());
 
         let old: EscalationPolicy = serde_json::from_str(
             r#"{"id":"p","orgId":"o","name":"n","steps":[],"repeat":false,"maxLoops":1}"#,
         )
         .expect("a policy saved before the setting existed");
-        assert_eq!(old.ack_retrigger_secs, None);
+        assert_eq!(old.ack_retrigger_time, None);
     }
 
     /// 3 个 target variant 都 round-trip 一致，避免 escalation_policies.steps JSON 写入 ↔ 读出

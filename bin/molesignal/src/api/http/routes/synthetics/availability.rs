@@ -48,8 +48,8 @@ struct AvailabilityParams {
     to: Option<i64>,
     monitor_id: Option<String>,
     location_id: Option<String>,
-    /// The step the range is cut into, in seconds; chosen from the range when left out.
-    step: Option<u32>,
+    /// The step the range is cut into, in microseconds; chosen from the range when left out.
+    step: Option<i64>,
 }
 
 #[permission("synthetics.results.read")]

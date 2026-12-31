@@ -60,7 +60,8 @@ pub(super) struct RelatedTrace {
     trace_id: String,
     service: Option<String>,
     span_count: u64,
-    duration_ms: Option<f64>,
+    /// Microseconds.
+    duration: Option<i64>,
     started_at: Option<i64>,
     /// `direct`: a request of the session carried the trace id. `time-correlated`: it ran while
     /// the session did, and may be someone else's.
@@ -373,7 +374,7 @@ fn entry(record: TraceSummaryRecord, relation: &'static str) -> RelatedTrace {
         trace_id: record.trace_id,
         service: record.service,
         span_count: record.span_count,
-        duration_ms: Some(record.duration_ns as f64 / 1_000_000.0),
+        duration: Some(record.duration_ns / 1_000),
         started_at: Some(record.start_ns / 1_000),
         relation,
     }
@@ -410,7 +411,7 @@ mod tests {
             trace_id: id.into(),
             service: service.map(str::to_string),
             span_count: 1,
-            duration_ms: None,
+            duration: None,
             started_at: None,
             relation: "direct",
         }

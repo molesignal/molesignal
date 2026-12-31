@@ -36,7 +36,7 @@ pub struct AlertRuleTestResult {
     pub columns: Vec<String>,
     pub rows: Vec<Vec<Value>>,
     pub scanned_rows: u64,
-    pub took_ms: u64,
+    pub duration: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub anomaly: Option<AlertRuleAnomalyTest>,
     /// 这一次没有值，规则也不把没有值当作 0（见 `trigger.no_data`）。
@@ -156,7 +156,7 @@ impl RuleEvaluator {
             columns: query_result.columns,
             rows: query_result.rows.into_iter().take(20).collect(),
             scanned_rows: query_result.scanned_rows,
-            took_ms: query_result.took_ms,
+            duration: query_result.duration,
             anomaly,
             no_data: value.is_none(),
             groups: Vec::new(),
@@ -340,7 +340,7 @@ fn test_grouped(rule: &AlertRule, query_result: QueryResult) -> Result<AlertRule
         columns: query_result.columns,
         rows: query_result.rows.into_iter().take(20).collect(),
         scanned_rows: query_result.scanned_rows,
-        took_ms: query_result.took_ms,
+        duration: query_result.duration,
         anomaly: None,
         no_data: false,
         groups,

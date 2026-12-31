@@ -12,7 +12,7 @@ use axum::{
     routing::get,
 };
 use domain::{
-    apm::{ServiceLevelObjective, SloKind, TransactionIdentity},
+    apm::{SLO_DAY, ServiceLevelObjective, SloKind, TransactionIdentity},
     iam::{IamContext, permission},
 };
 use kernel::{Error, Result, ids::Id, time::TimestampMicros};
@@ -54,7 +54,7 @@ struct SloWrite {
     #[serde(default)]
     latency_threshold: Option<u64>,
     objective: f64,
-    window_days: u16,
+    window: i64,
 }
 
 impl SloWrite {
@@ -76,7 +76,7 @@ impl SloWrite {
             kind: self.kind,
             latency_threshold: self.latency_threshold,
             objective: self.objective,
-            window_days: self.window_days,
+            window: self.window,
             created_by,
             created_at,
             updated_by: ctx.principal_id().clone(),
@@ -235,7 +235,7 @@ async fn audit(state: &AppState, ctx: &IamContext, action: &str, slo: &ServiceLe
             "service": format!("{}/{}/{}", slo.namespace, slo.service, slo.environment),
             "kind": slo.kind,
             "objective": slo.objective,
-            "windowDays": slo.window_days,
+            "windowDays": slo.window / SLO_DAY,
         }),
     )
     .await;

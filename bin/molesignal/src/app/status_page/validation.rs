@@ -6,14 +6,15 @@ use std::collections::HashSet;
 use domain::{
     i18n_language::{LANGUAGE_CODES, UNSUPPORTED_LANGUAGE, is_language_code},
     status_page::{
-        IncidentImpact, PublicIncidentStatus, StatusPageIncidentKind, StatusPagePublicationState,
+        IncidentImpact, MICROS_PER_DAY, MICROS_PER_MINUTE, PublicIncidentStatus,
+        StatusPageIncidentKind, StatusPagePublicationState,
     },
 };
 use kernel::{Error, Result};
 use url::Url;
 
 use super::{
-    MAX_STATUS_PAGE_HISTORY_DAYS, StatusPageComponentInput, StatusPageIncidentInput,
+    MAX_STATUS_PAGE_HISTORY_WINDOW, StatusPageComponentInput, StatusPageIncidentInput,
     StatusPageInput,
 };
 
@@ -21,7 +22,7 @@ const MAX_NAME_LEN: usize = 120;
 const MAX_TITLE_LEN: usize = 200;
 const MAX_MESSAGE_LEN: usize = 4_000;
 /// A reminder goes out at most a week before the planned start.
-const MAX_REMINDER_MINUTES: i32 = 7 * 24 * 60;
+const MAX_REMINDER_LEAD_TIME: i64 = 7 * MICROS_PER_DAY;
 
 pub(super) fn normalize_page_input(mut input: StatusPageInput) -> Result<StatusPageInput> {
     input.name = input.name.trim().to_string();
@@ -53,21 +54,32 @@ pub(super) fn normalize_page_input(mut input: StatusPageInput) -> Result<StatusP
 
     input.languages = normalize_languages(input.languages, &input.language)?;
 
-    if !(1..=MAX_STATUS_PAGE_HISTORY_DAYS).contains(&input.history_days) {
-        return Err(Error::invalid("historyDays must be between 1 and 365"));
-    }
-
-    if !matches!(input.delivery_retention_days, 30 | 60 | 90 | 180 | 365) {
+    if input.history_window % MICROS_PER_DAY != 0
+        || !(MICROS_PER_DAY..=MAX_STATUS_PAGE_HISTORY_WINDOW).contains(&input.history_window)
+    {
         return Err(Error::invalid(
-            "deliveryRetentionDays must be 30, 60, 90, 180, or 365",
+            "historyWindow must be a whole number of days between 1 and 365, in microseconds",
         ));
     }
 
-    if !matches!(input.private_session_days, 1 | 7 | 30) {
-        return Err(Error::invalid("privateSessionDays must be 1, 7, or 30"));
+    if !whole_days_in(input.delivery_retention, &[30, 60, 90, 180, 365]) {
+        return Err(Error::invalid(
+            "deliveryRetention must be 30, 60, 90, 180, or 365 days, in microseconds",
+        ));
+    }
+
+    if !whole_days_in(input.private_session_lifetime, &[1, 7, 30]) {
+        return Err(Error::invalid(
+            "privateSessionLifetime must be 1, 7, or 30 days, in microseconds",
+        ));
     }
 
     Ok(input)
+}
+
+/// Whether `micros` is exactly one of `days`.
+fn whole_days_in(micros: i64, days: &[i64]) -> bool {
+    days.iter().any(|days| days * MICROS_PER_DAY == micros)
 }
 
 fn normalize_languages(languages: Vec<String>, default_language: &str) -> Result<Vec<String>> {
@@ -232,12 +244,11 @@ pub(super) fn validate_incident_input(input: &StatusPageIncidentInput) -> Result
         ));
     }
 
-    if input
-        .reminder_minutes
-        .is_some_and(|minutes| !(0..=MAX_REMINDER_MINUTES).contains(&minutes))
-    {
+    if input.reminder_lead_time.is_some_and(|lead_time| {
+        lead_time % MICROS_PER_MINUTE != 0 || !(0..=MAX_REMINDER_LEAD_TIME).contains(&lead_time)
+    }) {
         return Err(Error::invalid(
-            "reminderMinutes must be between 0 and 10080",
+            "reminderLeadTime must be whole minutes from 0 to 7 days, in microseconds",
         ));
     }
 
@@ -391,9 +402,9 @@ mod tests {
             timezone: "UTC".into(),
             language: language.into(),
             languages: languages.iter().map(|value| (*value).into()).collect(),
-            history_days: 90,
-            delivery_retention_days: 90,
-            private_session_days: 7,
+            history_window: 90 * MICROS_PER_DAY,
+            delivery_retention: 90 * MICROS_PER_DAY,
+            private_session_lifetime: 7 * MICROS_PER_DAY,
             visibility: StatusPageVisibility::Public,
         }
     }
@@ -422,10 +433,13 @@ mod tests {
     #[test]
     fn history_window_must_remain_bounded() {
         let mut input = page_input("en-us", &["en-us"]);
-        input.history_days = 0;
+        input.history_window = 0;
         assert!(normalize_page_input(input.clone()).is_err());
 
-        input.history_days = 366;
+        input.history_window = 366 * MICROS_PER_DAY;
+        assert!(normalize_page_input(input.clone()).is_err());
+
+        input.history_window = 90 * MICROS_PER_DAY + 1;
         assert!(normalize_page_input(input).is_err());
     }
 
@@ -493,7 +507,7 @@ mod tests {
 
     #[test]
     fn a_reminder_goes_out_at_most_a_week_ahead() {
-        let maintenance = |reminder_minutes| StatusPageIncidentInput {
+        let maintenance = |reminder_lead_time| StatusPageIncidentInput {
             source_incident_id: None,
             kind: StatusPageIncidentKind::Maintenance,
             title: "Database upgrade".into(),
@@ -504,16 +518,17 @@ mod tests {
             component_ids: Vec::new(),
             started_at: None,
             auto_start: None,
-            reminder_minutes,
+            reminder_lead_time,
             next_update_at: None,
             notify_subscribers: true,
         };
 
         assert!(validate_incident_input(&maintenance(None)).is_ok());
         assert!(validate_incident_input(&maintenance(Some(0))).is_ok());
-        assert!(validate_incident_input(&maintenance(Some(10_080))).is_ok());
-        assert!(validate_incident_input(&maintenance(Some(10_081))).is_err());
-        assert!(validate_incident_input(&maintenance(Some(-1))).is_err());
+        assert!(validate_incident_input(&maintenance(Some(10_080 * MICROS_PER_MINUTE))).is_ok());
+        assert!(validate_incident_input(&maintenance(Some(10_081 * MICROS_PER_MINUTE))).is_err());
+        assert!(validate_incident_input(&maintenance(Some(-MICROS_PER_MINUTE))).is_err());
+        assert!(validate_incident_input(&maintenance(Some(MICROS_PER_MINUTE + 1))).is_err());
     }
 
     #[test]

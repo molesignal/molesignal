@@ -300,11 +300,13 @@ pub struct MonitorRevision {
     pub number: u32,
     pub spec: MonitorSpec,
     pub schedule: MonitorSchedule,
-    pub timeout_millis: u32,
+    /// How long one run may take, in microseconds.
+    pub timeout: i64,
     pub max_retries: u8,
     pub consecutive_failures: u32,
     pub consecutive_recoveries: u32,
-    pub freshness_seconds: u32,
+    /// How long after it is due a run still counts, in microseconds.
+    pub freshness: i64,
     pub location_policy: MultiLocationPolicy,
     pub location_ids: Vec<Id>,
     pub escalation_policy_id: Option<Id>,

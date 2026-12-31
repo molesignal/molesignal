@@ -373,7 +373,7 @@ mod tests {
             services: vec!["checkout".into(), "payments".into()],
             team_ids: Vec::new(),
             risk,
-            verify_after_secs: 0,
+            verify_after: 0,
             verify_by: VerifyBy::IncidentResolved,
             enabled: true,
             secrets_set: Vec::new(),

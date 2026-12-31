@@ -38,8 +38,9 @@ const MAX_WINDOWS: i64 = 360;
 #[serde(rename_all = "camelCase")]
 pub(super) struct PreviewRequest {
     query: RumAlertQuery,
-    /// The window the rule is evaluated over, which is how long a point of the curve is.
-    period_secs: u32,
+    /// The window the rule is evaluated over, which is how long a point of the curve is: whole
+    /// seconds, in microseconds.
+    period: i64,
     /// Microseconds; the last stretch of time ending now when absent.
     from: Option<i64>,
     to: Option<i64>,
@@ -60,7 +61,7 @@ pub(super) struct Preview {
     unit: &'static str,
     /// How many rows the figure needs in a window before it has a value.
     min_samples: u32,
-    period_secs: u32,
+    period: i64,
     from: i64,
     to: i64,
     points: Vec<Point>,
@@ -104,9 +105,15 @@ pub(super) async fn preview(
     Extension(iam): Extension<IamContext>,
     Json(request): Json<PreviewRequest>,
 ) -> Result<Json<Preview>> {
-    request.query.validate(request.period_secs)?;
+    let period_secs = (request.period % 1_000_000 == 0)
+        .then(|| u32::try_from(request.period / 1_000_000).ok())
+        .flatten()
+        .filter(|secs| *secs > 0)
+        .ok_or_else(|| Error::invalid("`period` is a positive whole number of seconds"))?;
 
-    let bar = i64::from(request.period_secs) * 1_000_000;
+    request.query.validate(period_secs)?;
+
+    let bar = request.period;
     let (from, to) = windows(&request, bar, TimestampMicros::now().0)?;
 
     let series = within_budget(state.alerting.rum.series(
@@ -142,7 +149,7 @@ pub(super) async fn preview(
         metric: request.query.metric,
         unit: request.query.unit(),
         min_samples: request.query.effective_min_samples(),
-        period_secs: request.period_secs,
+        period: request.period,
         from,
         to,
         points,
@@ -170,7 +177,7 @@ mod tests {
                 statistic: None,
                 search: None,
             },
-            period_secs: 900,
+            period: FIFTEEN_MINUTES,
             from,
             to,
         }

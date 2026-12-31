@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-//! 定时巡检接口的请求体与响应体。时间一律是 Unix 微秒，字段名带 `_micros`。
+//! 定时巡检接口的请求体与响应体。时间点和时长一律是微秒，字段名不带单位。
 
 use std::collections::HashMap;
 
@@ -10,7 +10,7 @@ use domain::log_inspection::{
     InspectionToolCall, LogInspection, LogInspectionRun, NotifyWhen, RunFailure, RunStatus,
     RunTrigger,
 };
-use kernel::ids::Id;
+use kernel::{ids::Id, time::duration_micros};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -29,7 +29,8 @@ pub(super) struct SaveReq {
     pub stream: String,
     #[serde(default)]
     pub statement: String,
-    pub window_secs: i64,
+    /// 每次巡检覆盖的时长（微秒）。
+    pub window: i64,
     #[serde(default)]
     pub requirements: String,
     pub schedule: InspectionSchedule,
@@ -56,7 +57,7 @@ impl From<SaveReq> for InspectionInput {
             name: req.name,
             stream: req.stream,
             statement: req.statement,
-            window_secs: req.window_secs,
+            window: req.window,
             requirements: req.requirements,
             schedule: req.schedule,
             timezone: req.timezone,
@@ -97,7 +98,7 @@ pub(super) struct InspectionResp {
     pub name: String,
     pub stream: String,
     pub statement: String,
-    pub window_secs: i64,
+    pub window: i64,
     pub requirements: String,
     pub schedule: InspectionSchedule,
     pub timezone: String,
@@ -146,7 +147,7 @@ impl InspectionResp {
             name: inspection.name,
             stream: inspection.stream,
             statement: inspection.statement,
-            window_secs: inspection.window_secs,
+            window: inspection.window,
             requirements: inspection.requirements,
             schedule: inspection.schedule,
             timezone: inspection.timezone,
@@ -234,19 +235,19 @@ impl RunResp {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct LimitsResp {
-    pub min_interval_secs: u64,
+    pub min_interval: i64,
     pub max_per_org: u32,
-    pub run_timeout_secs: u64,
-    pub report_retention_days: u64,
+    pub run_timeout: i64,
+    pub report_retention: i64,
 }
 
 impl From<InspectionLimits> for LimitsResp {
     fn from(limits: InspectionLimits) -> Self {
         Self {
-            min_interval_secs: limits.min_interval_secs,
+            min_interval: duration_micros(limits.min_interval),
             max_per_org: limits.max_per_org,
-            run_timeout_secs: limits.run_timeout.as_secs(),
-            report_retention_days: limits.report_retention.as_secs() / (24 * 3600),
+            run_timeout: duration_micros(limits.run_timeout),
+            report_retention: duration_micros(limits.report_retention),
         }
     }
 }
@@ -281,7 +282,7 @@ mod tests {
             name: "payments".into(),
             stream: "app_logs".into(),
             statement: "level = 'ERROR'".into(),
-            window_secs: 3600,
+            window: 3_600_000_000,
             requirements: String::new(),
             schedule: InspectionSchedule::Daily {
                 hour: 9,
@@ -316,7 +317,7 @@ mod tests {
         let req: SaveReq = serde_json::from_value(json!({
             "name": "payments",
             "stream": "app_logs",
-            "windowSecs": 3600,
+            "window": 3_600_000_000_i64,
             "schedule": { "type": "weekly", "weekday": 1, "hour": 9, "minute": 0 },
             "timezone": "Asia/Shanghai",
             "providerId": "provider-1",
@@ -381,19 +382,19 @@ mod tests {
     }
 
     #[test]
-    fn limits_are_told_in_seconds_and_days() {
-        let body = serde_json::to_value(LimitsResp::from(InspectionLimits::new(
-            3600, 20, 2, 300, 30,
+    fn limits_are_told_in_microseconds() {
+        let body = serde_json::to_value(LimitsResp::from(InspectionLimits::from_settings(
+            &settings::LogInspectionSettings::default(),
         )))
         .unwrap();
 
         assert_eq!(
             body,
             json!({
-                "minIntervalSecs": 3600,
+                "minInterval": 3_600_000_000_i64,
                 "maxPerOrg": 20,
-                "runTimeoutSecs": 300,
-                "reportRetentionDays": 30
+                "runTimeout": 300_000_000,
+                "reportRetention": 2_592_000_000_000_i64
             })
         );
     }

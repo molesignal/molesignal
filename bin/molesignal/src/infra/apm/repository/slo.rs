@@ -4,7 +4,7 @@
 //! Service level objectives as people set them. What an objective has met
 //! is read from the APM buckets when asked, never stored.
 
-use domain::apm::{ServiceLevelObjective, SloKind, TransactionIdentity};
+use domain::apm::{SLO_DAY, ServiceLevelObjective, SloKind, TransactionIdentity};
 use kernel::{Error, Result, ids::Id, time::TimestampMicros};
 use postgres::sqlx_err;
 use sqlx::{
@@ -89,7 +89,7 @@ pub(super) async fn save(pool: &PgPool, org_id: &Id, slo: &ServiceLevelObjective
     .bind(slo.kind.as_str())
     .bind(slo.latency_threshold.map(interval))
     .bind(slo.objective)
-    .bind(slo.window_days as i16)
+    .bind(i16::try_from(slo.window / SLO_DAY).unwrap_or(i16::MAX))
     .bind(slo.created_by.as_str())
     .bind(slo.created_at)
     .bind(slo.updated_by.as_str())
@@ -133,7 +133,7 @@ fn from_row(row: &PgRow) -> Result<ServiceLevelObjective> {
             .ok_or_else(|| Error::internal(format!("unknown SLO kind {kind}")))?,
         latency_threshold: threshold.and_then(interval_micros),
         objective: row.try_get("objective").map_err(sqlx_err)?,
-        window_days: window_days.max(0) as u16,
+        window: i64::from(window_days.max(0)) * SLO_DAY,
         created_by: Id::from_string(row.try_get::<String, _>("created_by").map_err(sqlx_err)?),
         created_at: row
             .try_get::<TimestampMicros, _>("created_at")

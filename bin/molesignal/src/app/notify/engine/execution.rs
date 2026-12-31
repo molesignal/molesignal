@@ -9,7 +9,11 @@ use domain::notify::{
     policy::{NotifyEvent, NotifyPolicy},
     recipient::NotifyRecipient,
 };
-use kernel::{Error, Result, ids::Id, time::TimestampMicros};
+use kernel::{
+    Error, Result,
+    ids::Id,
+    time::{TimestampMicros, duration_micros},
+};
 
 use super::{
     NotifyEngine,
@@ -339,7 +343,7 @@ impl NotifyEngine {
                 status: DeliveryStatus::Sending,
                 error_code: None,
                 error_message: None,
-                latency_ms: None,
+                latency: None,
                 sent_at: Some(sent_at),
                 delivered_at: None,
                 acknowledged_at: None,
@@ -454,7 +458,7 @@ impl NotifyEngine {
                     status: DeliveryStatus::Success,
                     error_code: None,
                     error_message: None,
-                    latency_ms: Some(to_i32_millis(result.latency_ms)),
+                    latency: Some(result.latency()),
                     delivered_at: Some(finished_at),
                 },
             ),
@@ -464,7 +468,7 @@ impl NotifyEngine {
                     status: DeliveryStatus::Failed,
                     error_code: Some("provider_not_delivered".into()),
                     error_message: Some("notify provider did not confirm delivery".into()),
-                    latency_ms: Some(to_i32_millis(result.latency_ms)),
+                    latency: Some(result.latency()),
                     delivered_at: None,
                 },
             ),
@@ -474,9 +478,7 @@ impl NotifyEngine {
                     status: DeliveryStatus::Failed,
                     error_code: Some("connector_send_failed".into()),
                     error_message: Some(truncate_error(&error.to_string())),
-                    latency_ms: Some(to_i32_millis(
-                        u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-                    )),
+                    latency: Some(duration_micros(started.elapsed())),
                     delivered_at: None,
                 },
             ),
@@ -557,10 +559,6 @@ fn idempotency_key(
     format!("notify:{}", hasher.finalize().to_hex())
 }
 
-fn to_i32_millis(value: u64) -> i32 {
-    i32::try_from(value).unwrap_or(i32::MAX)
-}
-
 /// 回复能处理的告警：还要人接手的通知（触发、升级）里的那一个。
 fn replyable_alerts(event: &NotifyEvent) -> Vec<Id> {
     let wanted = matches!(
@@ -608,9 +606,9 @@ mod tests {
             template_id: None,
             channel_templates: Default::default(),
             fallback_config: NotifyFallbackConfig::default(),
-            ack_timeout_seconds: None,
+            ack_timeout: None,
             escalation_config: None,
-            merge_window_secs: None,
+            merge_window: None,
             time: None,
             enabled: true,
             priority: 100,

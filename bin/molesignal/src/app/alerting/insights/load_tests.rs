@@ -88,14 +88,14 @@ fn night_and_weekend_pages_are_judged_in_the_schedule_timezone() {
     assert_eq!(u1.night_pages, 2);
     assert_eq!(u1.weekend_pages, 2);
     assert_eq!(u1.interrupted_nights, 1);
-    assert_eq!(u1.oncall_secs, 7 * 86_400);
+    assert_eq!(u1.oncall_time, 7 * 86_400 * 1_000_000);
     assert_eq!(u1.timezone, "Asia/Shanghai");
 
     let u2 = loads
         .iter()
         .find(|load| load.user_id.0 == "u2")
         .expect("u2");
-    assert_eq!((u2.pages, u2.oncall_secs), (0, 7 * 86_400));
+    assert_eq!((u2.pages, u2.oncall_time), (0, 7 * 86_400 * 1_000_000));
 
     let u9 = loads
         .iter()
@@ -138,7 +138,7 @@ fn a_quiet_hours_timezone_stands_in_and_one_schedule_can_be_asked_alone() {
         "pages of people outside the schedule are left out"
     );
     assert_eq!(
-        (only[0].user_id.0.as_str(), only[0].oncall_secs),
-        ("u1", 86_400)
+        (only[0].user_id.0.as_str(), only[0].oncall_time),
+        ("u1", 86_400 * 1_000_000)
     );
 }

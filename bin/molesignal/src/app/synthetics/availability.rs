@@ -54,7 +54,7 @@ impl AvailabilityQuery {
     pub fn new(
         from: i64,
         to: i64,
-        step_seconds: Option<u32>,
+        asked_step: Option<i64>,
         monitor_id: Option<Id>,
         location_id: Option<Id>,
         durations: bool,
@@ -82,7 +82,7 @@ impl AvailabilityQuery {
         Ok(Self {
             from,
             to,
-            step: step(to - from, step_seconds),
+            step: step(to - from, asked_step),
             monitor_id,
             location_id,
             durations,
@@ -187,13 +187,13 @@ impl AvailabilityQuery {
     }
 }
 
-/// The step a range is cut into: the one asked for, or the first that gives a readable number
-/// of steps; never so short that there are more than [`MAX_BUCKETS`].
-fn step(span: i64, asked_seconds: Option<u32>) -> i64 {
+/// The step a range is cut into: the one asked for (at least a minute), or the first that gives
+/// a readable number of steps; never so short that there are more than [`MAX_BUCKETS`].
+fn step(span: i64, asked: Option<i64>) -> i64 {
     let fewest = span / MAX_BUCKETS + i64::from(span % MAX_BUCKETS != 0);
 
-    let chosen = match asked_seconds {
-        Some(seconds) => i64::from(seconds.max(60)) * 1_000_000,
+    let chosen = match asked {
+        Some(asked) => asked.max(MINUTE),
         None => STEPS
             .into_iter()
             .find(|step| span / step <= TARGET_BUCKETS)
@@ -214,9 +214,10 @@ pub struct Summary {
     pub undecided: u64,
     /// Available runs of those judged; none when no run was.
     pub availability: Option<f64>,
-    pub p50_ms: Option<f64>,
-    pub p95_ms: Option<f64>,
-    pub max_ms: Option<f64>,
+    /// Response times of the runs, in microseconds.
+    pub p50_time: Option<i64>,
+    pub p95_time: Option<i64>,
+    pub max_time: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -299,6 +300,9 @@ pub fn summaries(result: &QueryResult, keys: &[&str]) -> Vec<(Vec<Value>, Summar
                 |index: Option<usize>| index.and_then(|index| row.get(index)).and_then(number);
             let count = |index| read(index).unwrap_or(0.0).max(0.0) as u64;
 
+            // The stream keeps durations in milliseconds.
+            let micros = |index| read(index).map(|millis| (millis * 1_000.0).round() as i64);
+
             let runs = count(runs);
             let available = count(available);
             let failing = count(failing);
@@ -320,9 +324,9 @@ pub fn summaries(result: &QueryResult, keys: &[&str]) -> Vec<(Vec<Value>, Summar
                 failing,
                 undecided: runs.saturating_sub(decided),
                 availability: (decided > 0).then(|| available as f64 / decided as f64),
-                p50_ms: read(p50),
-                p95_ms: read(p95),
-                max_ms: read(max),
+                p50_time: micros(p50),
+                p95_time: micros(p95),
+                max_time: micros(max),
             };
 
             (keys, summary)

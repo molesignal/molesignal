@@ -180,10 +180,8 @@ impl RemediationService {
         match outcome {
             Ok((action, output)) => {
                 run.output = output.clone();
-                run.status = if action.verify_after_secs > 0 {
-                    run.verify_at = Some(TimestampMicros(
-                        now.0 + i64::from(action.verify_after_secs) * 1_000_000,
-                    ));
+                run.status = if action.verify_after > 0 {
+                    run.verify_at = Some(TimestampMicros(now.0 + action.verify_after));
                     RemediationRunStatus::Verifying
                 } else {
                     RemediationRunStatus::Succeeded

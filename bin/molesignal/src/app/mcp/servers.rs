@@ -23,8 +23,10 @@ use serde::{Deserialize, Serialize};
 
 use super::{McpService, transport::validate_endpoint_shape};
 
-const DEFAULT_TIMEOUT_MS: i64 = 10_000;
-const MAX_TIMEOUT_MS: i64 = 120_000;
+/// Microseconds, as are the bounds below.
+const DEFAULT_TIMEOUT: i64 = 10_000_000;
+const MIN_TIMEOUT: i64 = 1_000_000;
+const MAX_TIMEOUT: i64 = 120_000_000;
 const DEFAULT_MAX_RESPONSE_BYTES: i64 = 1_048_576;
 const MAX_RESPONSE_BYTES: i64 = 16 * 1_048_576;
 const MAX_COMMAND_CHARS: usize = 4_096;
@@ -64,8 +66,9 @@ pub struct ServerDraft {
     pub follow_redirects: bool,
     #[serde(default = "default_true")]
     pub tls_verify: bool,
-    #[serde(default = "default_timeout_ms")]
-    pub timeout_ms: i64,
+    /// 微秒。
+    #[serde(default = "default_timeout")]
+    pub timeout: i64,
     #[serde(default = "default_max_response_bytes")]
     pub max_response_bytes: i64,
     #[serde(default = "default_true")]
@@ -84,8 +87,8 @@ const fn default_true() -> bool {
     true
 }
 
-const fn default_timeout_ms() -> i64 {
-    DEFAULT_TIMEOUT_MS
+const fn default_timeout() -> i64 {
+    DEFAULT_TIMEOUT
 }
 
 const fn default_max_response_bytes() -> i64 {
@@ -222,9 +225,9 @@ fn normalize(
         return Err(Error::invalid("unsupported MCP authentication type"));
     }
 
-    if !(1_000..=MAX_TIMEOUT_MS).contains(&draft.timeout_ms) {
+    if !(MIN_TIMEOUT..=MAX_TIMEOUT).contains(&draft.timeout) {
         return Err(Error::invalid(
-            "MCP timeout_ms must be between 1000 and 120000",
+            "MCP timeout must be between 1 second and 2 minutes",
         ));
     }
 
@@ -339,7 +342,7 @@ fn normalize(
             allowed_domains,
             allowed_cidrs,
             follow_redirects: false,
-            timeout_ms: draft.timeout_ms,
+            timeout: draft.timeout,
             max_response_bytes: draft.max_response_bytes,
             enabled: draft.enabled,
             created_by,
@@ -387,7 +390,7 @@ fn draft_of(server: ImportedServer) -> ServerDraft {
         allowed_cidrs: Vec::new(),
         follow_redirects: false,
         tls_verify: true,
-        timeout_ms: DEFAULT_TIMEOUT_MS,
+        timeout: DEFAULT_TIMEOUT,
         max_response_bytes: DEFAULT_MAX_RESPONSE_BYTES,
         enabled: !server.disabled,
     }

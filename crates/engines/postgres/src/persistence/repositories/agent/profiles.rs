@@ -34,7 +34,11 @@ fn profile_row(row: sqlx::postgres::PgRow) -> Result<AgentProfile> {
             "agent profile network access",
         )?,
         max_context_tokens: row.try_get("max_context_tokens").map_err(sqlx_err)?,
-        max_investigation_secs: row.try_get("max_investigation_secs").map_err(sqlx_err)?,
+        // The column holds seconds.
+        max_investigation_time: i64::from(
+            row.try_get::<i32, _>("max_investigation_secs")
+                .map_err(sqlx_err)?,
+        ) * 1_000_000,
         max_tool_calls: row.try_get("max_tool_calls").map_err(sqlx_err)?,
         temperature: row.try_get("temperature").map_err(sqlx_err)?,
         allow_bypass_permissions: row.try_get("allow_bypass_permissions").map_err(sqlx_err)?,
@@ -112,7 +116,7 @@ pub(super) async fn create(pool: &PgPool, item: AgentProfile) -> Result<AgentPro
     .bind(Json(&item.risk_policy))
     .bind(enum_string(&item.network_access))
     .bind(item.max_context_tokens)
-    .bind(item.max_investigation_secs)
+    .bind(i32::try_from(item.max_investigation_time / 1_000_000).unwrap_or(i32::MAX))
     .bind(item.max_tool_calls)
     .bind(item.temperature)
     .bind(item.is_default)
@@ -168,7 +172,7 @@ pub(super) async fn update(pool: &PgPool, item: AgentProfile) -> Result<AgentPro
     .bind(Json(&item.risk_policy))
     .bind(enum_string(&item.network_access))
     .bind(item.max_context_tokens)
-    .bind(item.max_investigation_secs)
+    .bind(i32::try_from(item.max_investigation_time / 1_000_000).unwrap_or(i32::MAX))
     .bind(item.max_tool_calls)
     .bind(item.temperature)
     .bind(item.is_default)

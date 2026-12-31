@@ -953,7 +953,7 @@ mod tests {
             Arc::new(ParquetWriter::new(fixture.store.clone())),
             fixture.store.clone(),
             CompactorSettings::default(),
-            3600,
+            std::time::Duration::from_secs(3600),
         );
 
         // 改之前这一轮只清理本来就过期的；改之后多清理的就是预览里的两个。

@@ -193,7 +193,7 @@ async fn both_sets_are_read_and_the_rest_is_what_is_not_chosen() {
                     vec![Value::Null, json!(value)],
                 ],
                 scanned_rows: 0,
-                took_ms: 0,
+                duration: 0,
                 federation: None,
             })
         }

@@ -5,7 +5,9 @@ use std::collections::HashSet;
 
 use domain::notify::{
     connector::{NotifyTarget, NotifyTargetType},
-    policy::{NotifyDeliveryMode, NotifyEvent, NotifyPolicy, validate_merge_window},
+    policy::{
+        NotifyDeliveryMode, NotifyEvent, NotifyPolicy, validate_ack_timeout, validate_merge_window,
+    },
     preference::NotifyCategory,
     routing::{OrganizationNotifyDefault, TeamNotifyDefault},
 };
@@ -329,19 +331,11 @@ impl NotifyEngine {
         self.validate_escalation_input(organization_id, &input)
             .await?;
 
-        validate_merge_window(input.category, input.merge_window_secs)?;
+        validate_merge_window(input.category, input.merge_window)?;
+        validate_ack_timeout(input.ack_timeout)?;
 
         if let Some(time) = &input.time {
             time.check(organization_id)?;
-        }
-
-        if input
-            .ack_timeout_seconds
-            .is_some_and(|seconds| seconds <= 0)
-        {
-            return Err(Error::invalid(
-                "notify policy ack_timeout_seconds must be positive",
-            ));
         }
 
         if !(0..=10_000).contains(&input.priority) {
@@ -517,9 +511,9 @@ fn policy_from_input(
         template_id: input.template_id,
         channel_templates: input.channel_templates,
         fallback_config: input.fallback_config,
-        ack_timeout_seconds: input.ack_timeout_seconds,
+        ack_timeout: input.ack_timeout,
         escalation_config: input.escalation_config,
-        merge_window_secs: input.merge_window_secs,
+        merge_window: input.merge_window,
         time: input.time,
         enabled: input.enabled,
         priority: input.priority,

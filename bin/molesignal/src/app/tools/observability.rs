@@ -369,7 +369,7 @@ async fn search_field_values(
     Ok(ToolResult::json(json!({
         "stream": args.stream, "field": args.field,
         "values": rows_as_objects(&result),
-        "scannedRows": result.scanned_rows, "tookMs": result.took_ms,
+        "scannedRows": result.scanned_rows, "tookMs": result.duration / 1_000,
     })))
 }
 

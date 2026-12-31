@@ -45,9 +45,9 @@ struct CreateReq {
     name: String,
     #[serde(flatten)]
     scope: RequestedScope,
-    /// Without it the token never expires.
+    /// The token's lifetime in microseconds. Without it the token never expires.
     #[serde(default)]
-    expires_in_days: Option<i64>,
+    expires_in: Option<i64>,
 }
 
 async fn list(
@@ -84,7 +84,7 @@ async fn create(
             scope,
             token_kind: ApiTokenKind::Personal,
             service_account_id: None,
-            expires_at: expires_at(now, req.expires_in_days),
+            expires_at: expires_at(now, req.expires_in),
         },
         now,
     );

@@ -195,7 +195,9 @@ pub(super) async fn funnel(
             to: Some(span.to),
             filters: scope_filters(&application.id, environment),
             steps,
-            window_secs: args.window_seconds,
+            window: args
+                .window_seconds
+                .map(|seconds| seconds.saturating_mul(1_000_000)),
             breakdown: args.breakdown.clone(),
         },
     )
@@ -233,7 +235,9 @@ fn describe_funnel(
                         "sessions": step.sessions,
                         "ofFirstStepPercent": percent(step.conversion),
                         "ofPreviousStepPercent": percent(step.from_previous),
-                        "medianSecondsFromPreviousStep": step.median_ms.map(seconds),
+                        "medianSecondsFromPreviousStep": step
+                            .median_time
+                            .map(|micros| seconds(micros as f64 / 1_000.0)),
                     })
                 })
                 .collect::<Vec<_>>();
@@ -657,14 +661,14 @@ mod tests {
                         sessions: 4,
                         conversion: Some(1.0),
                         from_previous: None,
-                        median_ms: None,
+                        median_time: None,
                     },
                     FunnelStep {
                         name: "/checkout".into(),
                         sessions: 1,
                         conversion: Some(0.25),
                         from_previous: Some(0.25),
-                        median_ms: Some(210_000.0),
+                        median_time: Some(210_000_000),
                     },
                 ],
             }],

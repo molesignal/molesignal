@@ -24,7 +24,7 @@ async fn saved_views_crud_and_pinned_filter() {
             "name": "error logs last 1h",
             "language": "sql",
             "statement": "SELECT * FROM logs WHERE level = 'error'",
-            "timeRangeSecs": 3600,
+            "timeRange": 3_600_000_000_i64,
             "stream": "logs",
             "tags": ["errors", "triage"],
             "pinned": false,
@@ -70,7 +70,7 @@ async fn saved_views_crud_and_pinned_filter() {
             "name": "error logs (pinned)",
             "language": "sql",
             "statement": "SELECT * FROM logs WHERE level = 'error'",
-            "timeRangeSecs": 7200,
+            "timeRange": 7_200_000_000_i64,
             "stream": "logs",
             "tags": ["errors"],
             "pinned": true,
@@ -82,8 +82,8 @@ async fn saved_views_crud_and_pinned_filter() {
     let upd_v: Value = upd.json().await.unwrap();
     assert_eq!(upd_v.get("pinned").and_then(Value::as_bool), Some(true));
     assert_eq!(
-        upd_v.get("timeRangeSecs").and_then(Value::as_u64),
-        Some(7200)
+        upd_v.get("timeRange").and_then(Value::as_u64),
+        Some(7_200_000_000)
     );
 
     // list all — our view is present
@@ -170,14 +170,14 @@ async fn saved_view_validation_rejects_bad_input() {
 
     // blank name
     let blank = post(serde_json::json!({
-        "name": "   ", "language": "sql", "statement": "SELECT 1", "timeRangeSecs": 900,
+        "name": "   ", "language": "sql", "statement": "SELECT 1", "timeRange": 900_000_000,
     }))
     .await;
     assert_eq!(blank.status().as_u16(), 400, "blank name should be 400");
 
     // over-length name (> 255 chars) → 400, not a Postgres-truncation 500
     let long = post(serde_json::json!({
-        "name": "x".repeat(300), "language": "sql", "statement": "SELECT 1", "timeRangeSecs": 900,
+        "name": "x".repeat(300), "language": "sql", "statement": "SELECT 1", "timeRange": 900_000_000,
     }))
     .await;
     assert_eq!(
@@ -188,12 +188,8 @@ async fn saved_view_validation_rejects_bad_input() {
 
     // zero look-back window → 400 (would otherwise yield an empty window on open)
     let zero = post(serde_json::json!({
-        "name": "z", "language": "sql", "statement": "SELECT 1", "timeRangeSecs": 0,
+        "name": "z", "language": "sql", "statement": "SELECT 1", "timeRange": 0,
     }))
     .await;
-    assert_eq!(
-        zero.status().as_u16(),
-        400,
-        "time_range_secs=0 should be 400"
-    );
+    assert_eq!(zero.status().as_u16(), 400, "timeRange=0 should be 400");
 }

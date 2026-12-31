@@ -33,9 +33,9 @@ use crate::{
 
 pub(super) mod budgets;
 
-const DEFAULT_WINDOW_SECS: i64 = 24 * 60 * 60;
-const MIN_WINDOW_SECS: i64 = 60 * 60;
-const MAX_WINDOW_SECS: i64 = 31 * 24 * 60 * 60;
+const DEFAULT_WINDOW: i64 = 24 * 60 * 60 * 1_000_000;
+const MIN_WINDOW: i64 = 60 * 60 * 1_000_000;
+const MAX_WINDOW: i64 = 31 * 24 * 60 * 60 * 1_000_000;
 const DEFAULT_BUCKET_COUNT: usize = 24;
 const MIN_BUCKET_COUNT: usize = 6;
 const MAX_BUCKET_COUNT: usize = 48;
@@ -48,7 +48,7 @@ const MAX_BREAKDOWN_SOURCES: usize = 20;
 #[serde(rename_all = "camelCase")]
 pub(super) struct UsageParams {
     dimension: Option<UsageDimension>,
-    window_secs: Option<i64>,
+    window: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -106,7 +106,7 @@ pub(super) struct UsageResponse {
     generated_at: i64,
     window_start: i64,
     window_end: i64,
-    window_secs: i64,
+    window: i64,
     dimension: UsageDimension,
     /// False when the rows could not be read.
     available: bool,
@@ -119,14 +119,14 @@ pub(super) struct UsageResponse {
 }
 
 /// The window of a request, on hour boundaries, because that is how usage is kept.
-fn window_of(window_secs: Option<i64>, now: TimestampMicros) -> (i64, i64) {
-    let window_secs = window_secs
-        .unwrap_or(DEFAULT_WINDOW_SECS)
-        .clamp(MIN_WINDOW_SECS, MAX_WINDOW_SECS);
+fn window_of(window: Option<i64>, now: TimestampMicros) -> (i64, i64) {
+    let window = window
+        .unwrap_or(DEFAULT_WINDOW)
+        .clamp(MIN_WINDOW, MAX_WINDOW);
 
-    let start = hour_bucket_start(now.0.saturating_sub(window_secs.saturating_mul(1_000_000)));
+    let start = hour_bucket_start(now.0.saturating_sub(window));
 
-    (window_secs, start)
+    (window, start)
 }
 
 #[permission(any("intake_usage.read", "sys.telemetry.read"))]
@@ -137,7 +137,7 @@ pub(super) async fn list(
 ) -> Result<Json<UsageResponse>> {
     let dimension = params.dimension.unwrap_or(UsageDimension::Credential);
     let now = TimestampMicros::now();
-    let (window_secs, start) = window_of(params.window_secs, now);
+    let (window, start) = window_of(params.window, now);
 
     let (first_bucket, rows) = tokio::join!(
         state.platform.usage.first_bucket(&ctx.org_id),
@@ -253,7 +253,7 @@ pub(super) async fn list(
         generated_at: now.0,
         window_start: start,
         window_end: now.0,
-        window_secs,
+        window,
         dimension,
         available,
         metering_started_at: first_bucket,
@@ -352,7 +352,7 @@ async fn standings_of(
 pub(super) struct DetailParams {
     dimension: UsageDimension,
     source_key: String,
-    window_secs: Option<i64>,
+    window: Option<i64>,
     bucket_count: Option<usize>,
 }
 
@@ -386,7 +386,7 @@ pub(super) struct DetailResponse {
     generated_at: i64,
     window_start: i64,
     window_end: i64,
-    window_secs: i64,
+    window: i64,
     metering_started_at: Option<i64>,
     intake_bytes: u64,
     events: u64,
@@ -405,7 +405,7 @@ pub(super) async fn detail(
     refuse_unseen(&ctx, params.dimension, &params.source_key)?;
 
     let now = TimestampMicros::now();
-    let (window_secs, start) = window_of(params.window_secs, now);
+    let (window, start) = window_of(params.window, now);
 
     let bucket_count = params
         .bucket_count
@@ -472,7 +472,7 @@ pub(super) async fn detail(
         generated_at: now.0,
         window_start: start,
         window_end: now.0,
-        window_secs,
+        window,
         metering_started_at: first_bucket,
         intake_bytes,
         events,
@@ -541,14 +541,14 @@ mod tests {
     #[test]
     fn the_window_starts_on_the_hour() {
         let now = TimestampMicros(100 * HOUR + 123);
-        let (secs, start) = window_of(Some(2 * 3_600), now);
+        let (window, start) = window_of(Some(2 * HOUR), now);
 
-        assert_eq!(secs, 7_200);
+        assert_eq!(window, 7_200_000_000);
         assert_eq!(start, 98 * HOUR);
 
-        assert_eq!(window_of(Some(1), now).0, MIN_WINDOW_SECS);
-        assert_eq!(window_of(Some(i64::MAX), now).0, MAX_WINDOW_SECS);
-        assert_eq!(window_of(None, now).0, DEFAULT_WINDOW_SECS);
+        assert_eq!(window_of(Some(1), now).0, MIN_WINDOW);
+        assert_eq!(window_of(Some(i64::MAX), now).0, MAX_WINDOW);
+        assert_eq!(window_of(None, now).0, DEFAULT_WINDOW);
     }
 
     #[test]

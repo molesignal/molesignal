@@ -18,6 +18,15 @@ use sqlx::{PgPool, Row, types::Json};
 
 use super::super::sqlx_err;
 
+/// The `ack_timeout_seconds` and `merge_window_secs` columns hold seconds; the domain micros.
+fn seconds_to_micros(seconds: i32) -> i64 {
+    i64::from(seconds) * 1_000_000
+}
+
+fn micros_to_seconds(micros: i64) -> i32 {
+    i32::try_from(micros / 1_000_000).unwrap_or(i32::MAX)
+}
+
 pub struct PgNotifyPolicyRepository {
     pool: PgPool,
 }
@@ -70,12 +79,15 @@ fn row_to_policy(row: sqlx::postgres::PgRow) -> Result<NotifyPolicy> {
             .map(Id::from_string),
         channel_templates: channel_templates.0,
         fallback_config: fallback_config.0,
-        ack_timeout_seconds: row.try_get("ack_timeout_seconds").map_err(sqlx_err)?,
+        ack_timeout: row
+            .try_get::<Option<i32>, _>("ack_timeout_seconds")
+            .map_err(sqlx_err)?
+            .map(seconds_to_micros),
         escalation_config: escalation_config.map(|value| value.0),
-        merge_window_secs: row
+        merge_window: row
             .try_get::<Option<i32>, _>("merge_window_secs")
             .map_err(sqlx_err)?
-            .and_then(|secs| u32::try_from(secs).ok()),
+            .map(seconds_to_micros),
         time: time.map(|value| value.0),
         enabled: row.try_get("enabled").map_err(sqlx_err)?,
         priority: row.try_get("priority").map_err(sqlx_err)?,
@@ -115,14 +127,14 @@ impl NotifyPolicyRepository for PgNotifyPolicyRepository {
         .bind(policy.template_id.as_ref().map(|value| value.0.as_str()))
         .bind(Json(&policy.delivery_config))
         .bind(Json(&policy.fallback_config))
-        .bind(policy.ack_timeout_seconds)
+        .bind(policy.ack_timeout.map(micros_to_seconds))
         .bind(policy.escalation_config.as_ref().map(Json))
         .bind(policy.enabled)
         .bind(policy.priority)
         .bind(policy.created_at)
         .bind(policy.updated_at)
         .bind(Json(&policy.channel_templates))
-        .bind(policy.merge_window_secs.map(|secs| secs as i32))
+        .bind(policy.merge_window.map(micros_to_seconds))
         .bind(policy.time.as_ref().map(Json))
         .execute(&self.pool)
         .await
@@ -166,13 +178,13 @@ impl NotifyPolicyRepository for PgNotifyPolicyRepository {
         .bind(policy.template_id.as_ref().map(|value| value.0.as_str()))
         .bind(Json(&policy.delivery_config))
         .bind(Json(&policy.fallback_config))
-        .bind(policy.ack_timeout_seconds)
+        .bind(policy.ack_timeout.map(micros_to_seconds))
         .bind(policy.escalation_config.as_ref().map(Json))
         .bind(policy.enabled)
         .bind(policy.priority)
         .bind(policy.updated_at)
         .bind(Json(&policy.channel_templates))
-        .bind(policy.merge_window_secs.map(|secs| secs as i32))
+        .bind(policy.merge_window.map(micros_to_seconds))
         .bind(policy.time.as_ref().map(Json))
         .execute(&self.pool)
         .await

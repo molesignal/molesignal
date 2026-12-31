@@ -132,7 +132,8 @@ pub(super) fn policy_row(row: PgRow) -> Result<ToolPolicy> {
                 .as_str(),
         )?,
         environment_overrides: overrides.0,
-        timeout_ms: row.try_get("timeout_ms").map_err(sqlx_err)?,
+        // The column holds milliseconds.
+        timeout: row.try_get::<i64, _>("timeout_ms").map_err(sqlx_err)? * 1_000,
         max_calls_per_run: row.try_get("max_calls_per_run").map_err(sqlx_err)?,
         max_response_bytes: row.try_get("max_response_bytes").map_err(sqlx_err)?,
         updated_by: Id(row.try_get("updated_by").map_err(sqlx_err)?),
@@ -204,7 +205,8 @@ pub(super) fn server_row(row: PgRow) -> Result<McpServer> {
         allowed_cidrs: json_string_vec(&row, "allowed_cidrs")?,
         follow_redirects: row.try_get("follow_redirects").map_err(sqlx_err)?,
         tls_verify: row.try_get("tls_verify").map_err(sqlx_err)?,
-        timeout_ms: row.try_get("timeout_ms").map_err(sqlx_err)?,
+        // The column holds milliseconds.
+        timeout: row.try_get::<i64, _>("timeout_ms").map_err(sqlx_err)? * 1_000,
         max_response_bytes: row.try_get("max_response_bytes").map_err(sqlx_err)?,
         enabled: row.try_get("enabled").map_err(sqlx_err)?,
         status: row.try_get("status").map_err(sqlx_err)?,

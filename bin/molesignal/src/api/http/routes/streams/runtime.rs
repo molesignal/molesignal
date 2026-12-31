@@ -21,9 +21,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{api::AppState, infra::query::catalog_source::StreamSnapshotSelection};
 
-const DEFAULT_WINDOW_SECS: i64 = 24 * 60 * 60;
-const MIN_WINDOW_SECS: i64 = 60 * 60;
-const MAX_WINDOW_SECS: i64 = 7 * 24 * 60 * 60;
+const DEFAULT_WINDOW: i64 = 24 * 60 * 60 * 1_000_000;
+const MIN_WINDOW: i64 = 60 * 60 * 1_000_000;
+const MAX_WINDOW: i64 = 7 * 24 * 60 * 60 * 1_000_000;
 const DEFAULT_BUCKET_COUNT: usize = 24;
 const MIN_BUCKET_COUNT: usize = 6;
 const MAX_BUCKET_COUNT: usize = 48;
@@ -33,7 +33,8 @@ const INTERRUPTED_LAG_MICROS: i64 = 2 * 60 * 60 * 1_000_000;
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct RuntimeParams {
-    window_secs: Option<i64>,
+    /// 统计窗口长度（微秒）。
+    window: Option<i64>,
     bucket_count: Option<usize>,
 }
 
@@ -86,7 +87,8 @@ pub(super) struct StreamRuntimeResponse {
     generated_at: i64,
     window_start: i64,
     window_end: i64,
-    window_secs: i64,
+    /// 统计窗口长度（微秒）。
+    window: i64,
     streams: Vec<StreamRuntime>,
 }
 
@@ -96,10 +98,10 @@ pub(super) async fn handle(
     Extension(ctx): Extension<IamContext>,
     Query(params): Query<RuntimeParams>,
 ) -> Result<Json<StreamRuntimeResponse>> {
-    let window_secs = params
-        .window_secs
-        .unwrap_or(DEFAULT_WINDOW_SECS)
-        .clamp(MIN_WINDOW_SECS, MAX_WINDOW_SECS);
+    let window_length = params
+        .window
+        .unwrap_or(DEFAULT_WINDOW)
+        .clamp(MIN_WINDOW, MAX_WINDOW);
 
     let bucket_count = params
         .bucket_count
@@ -109,11 +111,7 @@ pub(super) async fn handle(
     let generated_at = TimestampMicros::now();
 
     let window = TimeRange::new(
-        TimestampMicros(
-            generated_at
-                .0
-                .saturating_sub(window_secs.saturating_mul(1_000_000)),
-        ),
+        TimestampMicros(generated_at.0.saturating_sub(window_length)),
         generated_at,
     );
 
@@ -225,7 +223,7 @@ pub(super) async fn handle(
         generated_at: generated_at.0,
         window_start: window.start.0,
         window_end: window.end.0,
-        window_secs,
+        window: window_length,
         streams,
     }))
 }

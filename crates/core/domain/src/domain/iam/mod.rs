@@ -385,8 +385,8 @@ pub struct SigninLimits {
     pub account_failures: u32,
     /// 账号限速时，隔几秒核对一次密码。
     pub account_interval_secs: u32,
-    /// 来源锁多久，也是计数的时间窗。
-    pub lock_minutes: u32,
+    /// 来源锁多久（微秒，整分钟），也是计数的时间窗。
+    pub lock_time: i64,
 }
 
 impl Default for SigninLimits {
@@ -396,7 +396,7 @@ impl Default for SigninLimits {
             source_failures: 30,
             account_failures: 20,
             account_interval_secs: 60,
-            lock_minutes: 15,
+            lock_time: 15 * SIGNIN_LIMIT_LOCK_TIME_UNIT,
         }
     }
 }
@@ -404,7 +404,9 @@ impl Default for SigninLimits {
 /// 登录限速各项的上限（与 `instance_settings` 的 CHECK 约束一致）。
 pub const MAX_SIGNIN_LIMIT_FAILURES: u32 = 100_000;
 pub const MAX_SIGNIN_LIMIT_INTERVAL_SECS: u32 = 600;
-pub const MAX_SIGNIN_LIMIT_LOCK_MINUTES: u32 = 1440;
+/// `lock_time` is stored in whole minutes, so it must be a multiple of this many microseconds.
+pub const SIGNIN_LIMIT_LOCK_TIME_UNIT: i64 = 60_000_000;
+pub const MAX_SIGNIN_LIMIT_LOCK_TIME: i64 = 1440 * SIGNIN_LIMIT_LOCK_TIME_UNIT;
 
 /// 告警规则默认评估延迟（分角色集群）：intake 默认 30 秒刷写一次，留一倍余量。
 pub const DEFAULT_ALERT_EVALUATION_DELAY_SECS: u32 = 60;

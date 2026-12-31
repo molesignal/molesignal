@@ -116,7 +116,7 @@ impl SlowQueryAnalyzer {
                     tracing::info!(
                         org = %org.id.0,
                         fingerprint = %sq.fingerprint,
-                        took_ms = sq.took_ms,
+                        duration = sq.duration,
                         scanned_rows = sq.scanned_rows,
                         hits = sq.hit_count,
                         recommendations = ?high,

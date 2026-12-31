@@ -73,12 +73,14 @@ struct PolicyRequest {
     channel_templates: BTreeMap<NotifyChannel, Id>,
     #[serde(default)]
     fallback_config: NotifyFallbackConfig,
+    /// Microseconds, a whole number of seconds.
     #[serde(default)]
-    ack_timeout_seconds: Option<i32>,
+    ack_timeout: Option<i64>,
     #[serde(default)]
     escalation_config: Option<Value>,
+    /// Microseconds, a whole number of seconds.
     #[serde(default)]
-    merge_window_secs: Option<u32>,
+    merge_window: Option<i64>,
     #[serde(default)]
     time: Option<TimeCondition>,
     #[serde(default = "default_true")]
@@ -132,9 +134,9 @@ impl From<PolicyRequest> for NotifyPolicyInput {
             template_id: request.template_id,
             channel_templates: request.channel_templates,
             fallback_config: request.fallback_config,
-            ack_timeout_seconds: request.ack_timeout_seconds,
+            ack_timeout: request.ack_timeout,
             escalation_config: request.escalation_config,
-            merge_window_secs: request.merge_window_secs,
+            merge_window: request.merge_window,
             time: request.time,
             enabled: request.enabled,
             priority: request.priority,

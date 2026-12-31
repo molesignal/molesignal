@@ -15,19 +15,24 @@ use super::{SyntheticService, model::validate_name};
 pub struct CreateAgentTokenInput {
     pub name: String,
     pub location_id: Id,
-    #[serde(default = "default_expiry_days")]
-    pub expires_in_days: u32,
+    /// Microseconds; 0 for a token that never expires.
+    #[serde(default = "default_expires_in")]
+    pub expires_in: i64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RotateAgentTokenInput {
-    #[serde(default = "default_expiry_days")]
-    pub expires_in_days: u32,
+    /// Microseconds; 0 for a token that never expires.
+    #[serde(default = "default_expires_in")]
+    pub expires_in: i64,
 }
 
-const fn default_expiry_days() -> u32 {
-    90
+const DAY: i64 = 24 * 60 * 60 * 1_000_000;
+
+/// Ninety days.
+const fn default_expires_in() -> i64 {
+    90 * DAY
 }
 
 impl SyntheticService {
@@ -39,7 +44,7 @@ impl SyntheticService {
     ) -> Result<ProbeAgentTokenInstructions> {
         self.ensure_probe_registration_configured()?;
         validate_name(&input.name, 128, "Agent Token name")?;
-        validate_expiry_days(input.expires_in_days)?;
+        validate_expires_in(input.expires_in)?;
         let now = TimestampMicros::now();
         let plaintext = generate_token();
 
@@ -53,7 +58,7 @@ impl SyntheticService {
                     name: input.name.trim().to_string(),
                     token_prefix: shown_prefix(&plaintext).to_string(),
                     status: ProbeAgentTokenStatus::Active,
-                    expires_at: expires_at(now, input.expires_in_days),
+                    expires_at: expires_at(now, input.expires_in),
                     last_used_at: None,
                     created_by: actor_id.clone(),
                     created_at: now,
@@ -79,7 +84,7 @@ impl SyntheticService {
         input: RotateAgentTokenInput,
     ) -> Result<ProbeAgentTokenInstructions> {
         self.ensure_probe_registration_configured()?;
-        validate_expiry_days(input.expires_in_days)?;
+        validate_expires_in(input.expires_in)?;
         let now = TimestampMicros::now();
         let plaintext = generate_token();
 
@@ -90,7 +95,7 @@ impl SyntheticService {
                 token_id,
                 Sha256::digest(plaintext.as_bytes()).to_vec(),
                 shown_prefix(&plaintext),
-                expires_at(now, input.expires_in_days),
+                expires_at(now, input.expires_in),
                 now,
             )
             .await?;
@@ -143,8 +148,8 @@ impl SyntheticService {
     }
 }
 
-fn validate_expiry_days(days: u32) -> Result<()> {
-    if days > 3_650 {
+fn validate_expires_in(expires_in: i64) -> Result<()> {
+    if expires_in != 0 && !(DAY..=3_650 * DAY).contains(&expires_in) {
         return Err(Error::invalid(
             "Agent Token expiry must be between 1 and 3650 days, or 0 for no expiry",
         ));
@@ -153,28 +158,25 @@ fn validate_expiry_days(days: u32) -> Result<()> {
     Ok(())
 }
 
-fn expires_at(now: TimestampMicros, days: u32) -> Option<TimestampMicros> {
-    (days > 0).then(|| {
-        TimestampMicros(
-            now.0
-                .saturating_add(i64::from(days) * 24 * 60 * 60 * 1_000_000),
-        )
-    })
+fn expires_at(now: TimestampMicros, expires_in: i64) -> Option<TimestampMicros> {
+    (expires_in > 0).then(|| TimestampMicros(now.0.saturating_add(expires_in)))
 }
 
 #[cfg(test)]
 mod tests {
     use kernel::time::TimestampMicros;
 
-    use super::{expires_at, validate_expiry_days};
+    use super::{DAY, expires_at, validate_expires_in};
 
     #[test]
     fn expiry_supports_bounded_and_non_expiring_tokens() {
         let now = TimestampMicros(10);
 
         assert_eq!(expires_at(now, 0), None);
-        assert_eq!(expires_at(now, 1), Some(TimestampMicros(86_400_000_010)));
-        assert!(validate_expiry_days(3_650).is_ok());
-        assert!(validate_expiry_days(3_651).is_err());
+        assert_eq!(expires_at(now, DAY), Some(TimestampMicros(86_400_000_010)));
+        assert!(validate_expires_in(0).is_ok());
+        assert!(validate_expires_in(3_650 * DAY).is_ok());
+        assert!(validate_expires_in(3_651 * DAY).is_err());
+        assert!(validate_expires_in(-DAY).is_err());
     }
 }

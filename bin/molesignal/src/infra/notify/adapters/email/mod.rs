@@ -145,7 +145,7 @@ impl EmailSmtpConfig {
             password: self.password.clone(),
             from: self.from.clone(),
             tls: self.tls.clone(),
-            timeout_secs: self.timeout_secs,
+            timeout: std::time::Duration::from_secs(u64::from(self.timeout_secs)),
         }
     }
 

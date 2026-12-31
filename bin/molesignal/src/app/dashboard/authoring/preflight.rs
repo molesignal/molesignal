@@ -93,7 +93,7 @@ impl DashboardQueryPreflight for RuntimeDashboardQueryPreflight {
                             tested_to: time_range.end.0,
                             returned_rows: result.rows.len(),
                             scanned_rows: result.scanned_rows,
-                            took_ms: result.took_ms,
+                            took_ms: result.duration / 1_000,
                         });
                     }
                     Err(issue) => report.issues.push(issue),
@@ -490,7 +490,7 @@ mod tests {
             columns: vec!["value".into()],
             rows: vec![vec![json!(1)]; limits.preflight_max_rows + 1],
             scanned_rows: 0,
-            took_ms: 0,
+            duration: 0,
             federation: None,
         };
         assert_eq!(
@@ -504,7 +504,7 @@ mod tests {
             columns: vec!["value".into()],
             rows: vec![vec![json!("x".repeat(limits.preflight_max_bytes))]],
             scanned_rows: 0,
-            took_ms: 0,
+            duration: 0,
             federation: None,
         };
         assert_eq!(

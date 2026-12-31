@@ -147,20 +147,16 @@ mod tests {
     }
 
     fn row(trace_id: &str, start_ns: i64, duration_ns: i64, span_count: i64) -> TraceListRow {
-        TraceListRow {
-            item: TraceListItem {
-                trace_id: trace_id.to_string(),
-                service: "api".to_string(),
-                operation: "GET /".to_string(),
-                start_ns,
-                duration_ms: duration_ns as f64 / 1_000_000.0,
-                span_count,
-                error_count: span_count % 3,
-                ..Default::default()
-            },
-            duration_ns,
-            root_span_id: String::new(),
-        }
+        let item = TraceListItem {
+            trace_id: trace_id.to_string(),
+            service: "api".to_string(),
+            operation: "GET /".to_string(),
+            span_count,
+            error_count: span_count % 3,
+            ..Default::default()
+        };
+
+        TraceListRow::new(item, start_ns, duration_ns, String::new())
     }
 
     fn ids(rows: &[TraceListRow]) -> Vec<&str> {
@@ -242,11 +238,8 @@ mod tests {
 
                 assert_eq!(ids(&kept), ids(&expected), "{sort:?} limit {limit}");
                 assert_eq!(
-                    kept.iter().map(|row| row.item.start_ns).collect::<Vec<_>>(),
-                    expected
-                        .iter()
-                        .map(|row| row.item.start_ns)
-                        .collect::<Vec<_>>(),
+                    kept.iter().map(|row| row.start_ns).collect::<Vec<_>>(),
+                    expected.iter().map(|row| row.start_ns).collect::<Vec<_>>(),
                     "{sort:?} limit {limit}: the row a trace is kept with",
                 );
             }
@@ -292,7 +285,7 @@ mod tests {
         let kept = top.into_sorted();
 
         assert_eq!(ids(&kept), vec!["same"]);
-        assert_eq!(kept[0].item.start_ns, 20);
+        assert_eq!(kept[0].start_ns, 20);
     }
 
     #[test]
@@ -333,6 +326,6 @@ mod tests {
 
         top.settle();
         assert_eq!(top.rows().len(), 50);
-        assert_eq!(top.into_sorted()[0].item.start_ns, 0);
+        assert_eq!(top.into_sorted()[0].start_ns, 0);
     }
 }

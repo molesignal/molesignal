@@ -59,7 +59,7 @@ fn metadata(result: &QueryResult) -> Value {
     let mut metadata = Map::new();
 
     metadata.insert("scannedRows".to_string(), result.scanned_rows.into());
-    metadata.insert("tookMs".to_string(), result.took_ms.into());
+    metadata.insert("duration".to_string(), result.duration.into());
 
     if let Some(federation) = &result.federation {
         metadata.insert(

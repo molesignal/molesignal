@@ -38,10 +38,15 @@ fn row_to_policy(row: sqlx::postgres::PgRow) -> Result<EscalationPolicy> {
         steps: steps.0,
         repeat: row.try_get("repeat").map_err(sqlx_err)?,
         max_loops: max_loops as u32,
-        ack_retrigger_secs: ack_retrigger_secs.and_then(|secs| u32::try_from(secs).ok()),
+        ack_retrigger_time: ack_retrigger_secs.map(|secs| i64::from(secs) * 1_000_000),
         urgency_rule: urgency_rule.0,
         escalate_low_urgency: row.try_get("escalate_low_urgency").map_err(sqlx_err)?,
     })
+}
+
+/// 列里存秒，接口里是微秒。
+fn retrigger_secs(micros: i64) -> i32 {
+    i32::try_from(micros / 1_000_000).unwrap_or(i32::MAX)
 }
 
 #[async_trait]
@@ -59,7 +64,7 @@ impl EscalationPolicyRepository for PgEscalationPolicyRepository {
         .bind(Json(&p.steps))
         .bind(p.repeat)
         .bind(p.max_loops as i32)
-        .bind(p.ack_retrigger_secs.map(|secs| secs as i32))
+        .bind(p.ack_retrigger_time.map(retrigger_secs))
         .bind(Json(&p.urgency_rule))
         .bind(p.escalate_low_urgency)
         .execute(&self.pool)
@@ -81,7 +86,7 @@ impl EscalationPolicyRepository for PgEscalationPolicyRepository {
         .bind(Json(&p.steps))
         .bind(p.repeat)
         .bind(p.max_loops as i32)
-        .bind(p.ack_retrigger_secs.map(|secs| secs as i32))
+        .bind(p.ack_retrigger_time.map(retrigger_secs))
         .bind(Json(&p.urgency_rule))
         .bind(p.escalate_low_urgency)
         .bind(&p.org_id.0)

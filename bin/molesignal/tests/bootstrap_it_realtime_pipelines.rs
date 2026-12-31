@@ -12,7 +12,7 @@ async fn realtime_configuration_is_unique_and_cannot_be_backfilled() {
     let s = common::TestServer::start().await;
     let (hk, hv) = s.auth_header();
     let url = format!("{}/api/v1/scheduled_pipelines", s.base_url);
-    let payload = json!({"name":"app routing","sourceStream":"default","targetStream":"default","cron":"","lookbackSecs":300,"enabled":true,
+    let payload = json!({"name":"app routing","sourceStream":"default","targetStream":"default","cron":"","lookback":300_000_000,"enabled":true,
         "functionSteps":{"mode":"realtime","signalType":"logs","sources":["default"],"sinks":["default"],"retainSource":true,
             "steps":[{"transformName":"route","kind":"builtin","operation":"route","routing":{"kind":"field","field":"appname","fallback":"default"}}]}});
     let response = s

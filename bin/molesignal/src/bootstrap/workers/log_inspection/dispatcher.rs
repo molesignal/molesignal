@@ -26,7 +26,7 @@ use tool_runtime::{
 use crate::app::{log_inspection::ToolCallLog, tools::ToolRuntime};
 
 /// 只读工具默认的单次超时，与 Mole Agent 聊天一致。
-const DEFAULT_TOOL_TIMEOUT_MS: i64 = 30_000;
+const DEFAULT_TOOL_TIMEOUT: i64 = 30_000_000;
 
 /// 单个工具结果的上限。一次巡检最多八轮工具调用，每个结果都会再发给模型一遍：这个数限定
 /// 的是一次巡检能塞给模型多少日志。
@@ -90,12 +90,12 @@ impl OrgToolPolicy {
     }
 
     fn timeout(&self, kind: BuiltinToolKind) -> Duration {
-        let millis = self
+        let micros = self
             .policies
             .get(kind.name())
-            .map_or(DEFAULT_TOOL_TIMEOUT_MS, |policy| policy.timeout_ms);
+            .map_or(DEFAULT_TOOL_TIMEOUT, |policy| policy.timeout);
 
-        Duration::from_millis(u64::try_from(millis.max(1)).unwrap_or(u64::MAX))
+        Duration::from_micros(u64::try_from(micros.max(1)).unwrap_or(u64::MAX))
     }
 
     fn max_response_bytes(&self, kind: BuiltinToolKind) -> i64 {
@@ -253,7 +253,7 @@ mod tests {
             enabled,
             execution_mode: mode,
             environment_overrides: json!({}),
-            timeout_ms: 5_000,
+            timeout: 5_000_000,
             max_calls_per_run: 8,
             max_response_bytes: 1_048_576,
             updated_by: Id::from_string("admin"),

@@ -605,7 +605,7 @@ mod tests {
             enabled,
             execution_mode: mode,
             environment_overrides: serde_json::json!({}),
-            timeout_ms: 30_000,
+            timeout: 30_000_000,
             max_calls_per_run: 1,
             max_response_bytes: 64_000,
             updated_by: Id("user-1".into()),

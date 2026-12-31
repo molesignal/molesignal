@@ -55,7 +55,7 @@ fn row_to_view(row: sqlx::postgres::PgRow) -> Result<SavedView> {
         name: row.try_get("name").map_err(sqlx_err)?,
         language: str_to_lang(&language),
         statement: row.try_get("statement").map_err(sqlx_err)?,
-        time_range_secs: time_range_secs as u32,
+        time_range: i64::from(time_range_secs) * 1_000_000,
         stream: row.try_get("stream").map_err(sqlx_err)?,
         tags: tags.0,
         pinned: row.try_get("pinned").map_err(sqlx_err)?,
@@ -83,7 +83,7 @@ impl SavedViewRepository for PgSavedViewRepository {
         .bind(&v.name)
         .bind(lang_to_str(v.language))
         .bind(&v.statement)
-        .bind(v.time_range_secs as i32)
+        .bind((v.time_range / 1_000_000) as i32)
         .bind(&v.stream)
         .bind(Json(&v.tags))
         .bind(v.pinned)
@@ -109,7 +109,7 @@ impl SavedViewRepository for PgSavedViewRepository {
         .bind(&v.name)
         .bind(lang_to_str(v.language))
         .bind(&v.statement)
-        .bind(v.time_range_secs as i32)
+        .bind((v.time_range / 1_000_000) as i32)
         .bind(&v.stream)
         .bind(Json(&v.tags))
         .bind(v.pinned)

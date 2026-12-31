@@ -15,8 +15,11 @@ use serde::Deserialize;
 
 use crate::api::AppState;
 
-/// The longest a token is issued for.
-const MAX_LIFETIME_DAYS: i64 = 365 * 5;
+/// A day in microseconds: the shortest a token is issued for.
+pub(crate) const MICROS_PER_DAY: i64 = 86_400 * 1_000_000;
+
+/// The longest a token is issued for, in microseconds: five years.
+const MAX_LIFETIME: i64 = 365 * 5 * MICROS_PER_DAY;
 
 /// The scope a caller asks for: a permission policy to follow, a list of permissions, or neither
 /// for whatever the token's principal may do.
@@ -119,14 +122,14 @@ pub(crate) fn require_held(issuer: &IamContext, permissions: &[String]) -> Resul
     }
 }
 
-/// When a token issued now for `days` expires: never without a lifetime, at most five years on.
-pub(crate) fn expires_at(now: TimestampMicros, days: Option<i64>) -> Option<TimestampMicros> {
-    days.map(|days| {
-        let micros = days
-            .clamp(1, MAX_LIFETIME_DAYS)
-            .saturating_mul(86_400 * 1_000_000);
-
-        TimestampMicros(now.0.saturating_add(micros))
+/// When a token issued now for `expires_in` microseconds expires: never without a lifetime, at
+/// least a day and at most five years on.
+pub(crate) fn expires_at(now: TimestampMicros, expires_in: Option<i64>) -> Option<TimestampMicros> {
+    expires_in.map(|micros| {
+        TimestampMicros(
+            now.0
+                .saturating_add(micros.clamp(MICROS_PER_DAY, MAX_LIFETIME)),
+        )
     })
 }
 
@@ -236,13 +239,17 @@ mod tests {
     #[test]
     fn a_lifetime_is_at_least_a_day_and_at_most_five_years() {
         let now = TimestampMicros(0);
-        let day = 86_400 * 1_000_000;
+        let day = MICROS_PER_DAY;
 
         assert_eq!(expires_at(now, None), None);
         assert_eq!(expires_at(now, Some(0)), Some(TimestampMicros(day)));
         assert_eq!(
-            expires_at(now, Some(100_000)),
-            Some(TimestampMicros(day * MAX_LIFETIME_DAYS))
+            expires_at(now, Some(7 * day)),
+            Some(TimestampMicros(7 * day))
+        );
+        assert_eq!(
+            expires_at(now, Some(100_000 * day)),
+            Some(TimestampMicros(MAX_LIFETIME))
         );
     }
 

@@ -25,8 +25,8 @@ pub(super) fn routes() -> Router<AppState> {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct OncallLoadQuery {
-    /// 往回看多久（秒），默认 30 天，限在 1 天到 90 天。
-    window_secs: Option<u64>,
+    /// 往回看多久（微秒），默认 30 天，限在 1 天到 90 天。
+    window: Option<i64>,
     /// 只算这个排班。
     schedule_id: Option<String>,
 }
@@ -34,7 +34,7 @@ struct OncallLoadQuery {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct OncallLoadResponse {
-    window_secs: u64,
+    window: i64,
     night_start_hour: u32,
     night_end_hour: u32,
     people: Vec<PersonLoad>,
@@ -46,13 +46,11 @@ async fn get_oncall_load(
     Extension(ctx): Extension<IamContext>,
     Query(q): Query<OncallLoadQuery>,
 ) -> Result<Json<OncallLoadResponse>> {
-    let window_secs = q
-        .window_secs
-        .unwrap_or(30 * 24 * 3600)
-        .clamp(24 * 3600, 90 * 24 * 3600);
+    const DAY: i64 = 24 * 3600 * 1_000_000;
 
+    let window = q.window.unwrap_or(30 * DAY).clamp(DAY, 90 * DAY);
     let now = TimestampMicros::now();
-    let since = TimestampMicros(now.0 - (window_secs as i64) * 1_000_000);
+    let since = TimestampMicros(now.0 - window);
     let schedule = q
         .schedule_id
         .filter(|id| !id.is_empty())
@@ -65,7 +63,7 @@ async fn get_oncall_load(
         .await?;
 
     Ok(Json(OncallLoadResponse {
-        window_secs,
+        window,
         night_start_hour: NIGHT_START_HOUR,
         night_end_hour: NIGHT_END_HOUR,
         people,

@@ -9,11 +9,11 @@ use serde::{Deserialize, Serialize};
 
 use super::{priority::Priority, urgency::Urgency};
 
-/// 一次最多暂缓多久：7 天。
-pub const MAX_SNOOZE_SECS: u32 = 7 * 24 * 60 * 60;
+/// 一次最多暂缓多久：7 天，微秒。
+pub const MAX_SNOOZE: i64 = 7 * 24 * 60 * 60 * 1_000_000;
 
-/// 一次最多暂缓多短：1 分钟。
-pub const MIN_SNOOZE_SECS: u32 = 60;
+/// 一次最多暂缓多短：1 分钟，微秒。
+pub const MIN_SNOOZE: i64 = 60 * 1_000_000;
 
 /// 一次最多合并几个事件。
 pub const MAX_MERGE_SOURCES: usize = 50;
@@ -66,7 +66,7 @@ pub struct Inhibition {
     pub source_incident_id: Id,
     pub source_summary: String,
     pub since: TimestampMicros,
-    /// 源事件没了，还压到这一刻（规则的 `linger_secs`）。
+    /// 源事件没了，还压到这一刻（规则的 `linger`）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ending_at: Option<TimestampMicros>,
 }

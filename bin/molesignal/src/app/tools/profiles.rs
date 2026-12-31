@@ -92,7 +92,7 @@ async fn list(runtime: &ToolRuntime, auth: &IamContext, arguments: Value) -> Res
 
     Ok(ToolResult::json(json!({
         "profiles": profiles, "streamAvailable": true,
-        "scannedRows": result.scanned_rows, "tookMs": result.took_ms,
+        "scannedRows": result.scanned_rows, "tookMs": result.duration / 1_000,
     })))
 }
 

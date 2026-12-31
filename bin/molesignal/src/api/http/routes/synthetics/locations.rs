@@ -38,8 +38,9 @@ pub(super) fn routes() -> Router<AppState> {
 #[derive(Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RegisterTokenRequest {
+    /// Microseconds, from 5 to 60 minutes.
     #[serde(default = "default_register_ttl")]
-    ttl_minutes: u32,
+    ttl: i64,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -47,8 +48,9 @@ struct LocationLifecycleRequest {
     lifecycle: LocationLifecycle,
 }
 
-const fn default_register_ttl() -> u32 {
-    15
+/// Fifteen minutes.
+const fn default_register_ttl() -> i64 {
+    15 * 60 * 1_000_000
 }
 
 #[permission("synthetics.locations.read")]
@@ -98,7 +100,7 @@ async fn create_register_token(
             &context.org_id,
             &context.user_id,
             &Id(location_id),
-            request.ttl_minutes,
+            request.ttl,
         )
         .await?;
 

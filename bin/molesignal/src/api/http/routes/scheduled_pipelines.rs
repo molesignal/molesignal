@@ -84,7 +84,7 @@ pub struct CreateReq {
     pub function_steps: Value,
     pub cron: String,
     #[serde(default = "default_lookback")]
-    pub lookback_secs: i32,
+    pub lookback: i64,
     #[serde(default = "default_true")]
     pub enabled: bool,
 }
@@ -97,7 +97,7 @@ pub struct UpdateReq {
     pub target_stream: String,
     pub function_steps: Value,
     pub cron: String,
-    pub lookback_secs: i32,
+    pub lookback: i64,
     pub enabled: bool,
 }
 
@@ -116,8 +116,8 @@ fn update_permissions(existing: &ScheduledPipeline, request: &UpdateReq) -> Vec<
     permissions
 }
 
-fn default_lookback() -> i32 {
-    300
+fn default_lookback() -> i64 {
+    300_000_000
 }
 
 fn default_true() -> bool {
@@ -133,7 +133,7 @@ pub struct Resp {
     pub target_stream: String,
     pub function_steps: Value,
     pub cron: String,
-    pub lookback_secs: i32,
+    pub lookback: i64,
     pub enabled: bool,
     pub last_run_at: Option<i64>,
     /// Per source, the time before which its events have been handled.
@@ -183,7 +183,7 @@ fn to_resp(p: ScheduledPipeline) -> Resp {
         target_stream: p.target_stream,
         function_steps: p.function_steps,
         cron: p.cron,
-        lookback_secs: p.lookback_secs,
+        lookback: i64::from(p.lookback_secs) * 1_000_000,
         enabled: p.enabled,
         last_run_at: p.last_run_at.map(|t| t.0),
         read_until: state
@@ -287,7 +287,7 @@ async fn create(
         &target_stream,
         &req.function_steps,
         &req.cron,
-        req.lookback_secs,
+        validation::lookback_secs(req.lookback),
     )?;
     validation::check_references(&state, &req.function_steps, &ctx.org_id).await?;
     let audit_reader_id = validation::audit_reader(&ctx, &source_stream, &req.function_steps)?;
@@ -302,7 +302,7 @@ async fn create(
         target_stream,
         function_steps: req.function_steps,
         cron: req.cron,
-        lookback_secs: req.lookback_secs,
+        lookback_secs: validation::lookback_secs(req.lookback),
         last_run_at: None,
         run_state: serde_json::json!({}),
         audit_reader_id,
@@ -335,7 +335,7 @@ async fn update(
         &target_stream,
         &req.function_steps,
         &req.cron,
-        req.lookback_secs,
+        validation::lookback_secs(req.lookback),
     )?;
     validation::check_references(&state, &req.function_steps, &existing.org_id).await?;
     let audit_reader_id = validation::audit_reader_after(&ctx, &existing, &req)?;
@@ -348,7 +348,7 @@ async fn update(
         target_stream,
         function_steps: req.function_steps,
         cron: req.cron,
-        lookback_secs: req.lookback_secs,
+        lookback_secs: validation::lookback_secs(req.lookback),
         last_run_at: existing.last_run_at,
         run_state: existing.run_state,
         audit_reader_id,

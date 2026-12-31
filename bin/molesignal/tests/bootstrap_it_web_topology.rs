@@ -20,8 +20,9 @@ async fn topology_empty_window_returns_empty_graph() {
     let s = common::TestServer::start().await;
     let (hk, hv) = s.auth_header();
 
-    let from = "2020-01-01T00:00:00Z";
-    let to = "2020-01-01T00:01:00Z";
+    // 2020-01-01T00:00:00Z .. 2020-01-01T00:01:00Z, in epoch microseconds.
+    let from = 1_577_836_800_000_000_i64;
+    let to = from + 60_000_000;
     let resp = s
         .client
         .get(format!(
@@ -51,7 +52,7 @@ async fn topology_invalid_window_rejected() {
     let resp = s
         .client
         .get(format!(
-            "{}/api/v1/web/topology?from=2024-06-01T00:00:00Z&to=2024-05-01T00:00:00Z",
+            "{}/api/v1/web/topology?from=1717200000000000&to=1714521600000000",
             s.base_url
         ))
         .header(hk, &hv)
@@ -93,12 +94,8 @@ async fn topology_aggregates_seeded_edges() {
         .await
         .unwrap();
 
-    // 注意：to_rfc3339() 在 UTC 下输出 `+00:00`，URL query 里 `+` 会被解码成空格 →
-    // 后端 parse_from_rfc3339 失败 400。用 `Z` 后缀的 ISO8601 规避这个 URL 坑。
-    let fmt = |dt: chrono::DateTime<chrono::Utc>| dt.format("%Y-%m-%dT%H:%M:%SZ").to_string();
-    let now = chrono::Utc::now();
-    let from = fmt(now - chrono::Duration::minutes(10));
-    let to = fmt(now);
+    let to = TimestampMicros::now().0;
+    let from = to - 10 * 60 * 1_000_000;
     let resp = s
         .client
         .get(format!(
@@ -118,6 +115,4 @@ async fn topology_aggregates_seeded_edges() {
             .any(|e| e["source"] == "web" && e["target"] == "api"),
         "expected web→api edge in {body}"
     );
-    // 用 TimestampMicros 仅做 unused 警告防御
-    let _ = TimestampMicros::now();
 }

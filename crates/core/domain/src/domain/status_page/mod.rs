@@ -53,3 +53,9 @@ pub use subscription::{
     StatusPageSubscriberStatus, StatusPageSubscriptionRepository, SubscriberComponentScope,
     SubscriberComponents, SubscriptionRequestAction,
 };
+
+/// A minute in microseconds. Status page durations travel in microseconds and are stored in
+/// whole minutes or days.
+pub const MICROS_PER_MINUTE: i64 = 60 * 1_000_000;
+/// A day in microseconds.
+pub const MICROS_PER_DAY: i64 = 24 * 60 * MICROS_PER_MINUTE;

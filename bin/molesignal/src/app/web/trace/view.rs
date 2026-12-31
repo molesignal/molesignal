@@ -28,9 +28,11 @@ pub struct Span {
     pub parent_span_id: Option<String>,
     pub service: String,
     pub operation: String,
-    pub start_ns: i64,
-    pub end_ns: i64,
-    pub duration_ns: u64,
+    /// When the Span began and ended, in epoch microseconds.
+    pub start_time: i64,
+    pub end_time: i64,
+    /// How long the Span took, in microseconds.
+    pub duration: u64,
     pub kind: i32,
     pub status: String,
     pub status_message: Option<String>,
@@ -57,7 +59,8 @@ pub struct Span {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpanEvent {
-    pub ts_ns: i64,
+    /// When the event happened, in epoch microseconds.
+    pub time: i64,
     pub name: String,
     pub attributes: Value,
     pub dropped_attributes_count: u32,
@@ -219,9 +222,10 @@ pub fn rows_to_spans(out: &QueryResult) -> (Vec<Span>, bool) {
             },
             service: pick_str(svc),
             operation: pick_str(op),
-            start_ns: pick_i64(start),
-            end_ns: pick_i64(end),
-            duration_ns: pick_u64(duration).max(pick_u64(end).saturating_sub(pick_u64(start))),
+            // The stream keeps nanoseconds; the answer gives microseconds.
+            start_time: pick_i64(start).div_euclid(1_000),
+            end_time: pick_i64(end).div_euclid(1_000),
+            duration: pick_u64(duration).max(pick_u64(end).saturating_sub(pick_u64(start))) / 1_000,
             kind: pick_i64(kind) as i32,
             status: pick(status).as_str().unwrap_or("UNSET").to_string(),
             status_message: pick(status_message).as_str().map(str::to_owned),
@@ -328,11 +332,12 @@ fn parse_events(v: Value) -> Vec<SpanEvent> {
             let obj = e.as_object()?;
 
             Some(SpanEvent {
-                ts_ns: obj
+                time: obj
                     .get("time_unix_nano")
                     .or_else(|| obj.get("ts_ns"))
                     .map(value_i64)
-                    .unwrap_or_default(),
+                    .unwrap_or_default()
+                    .div_euclid(1_000),
                 name: obj
                     .get("name")
                     .and_then(Value::as_str)
@@ -414,7 +419,7 @@ mod tests {
             columns: cols,
             rows,
             scanned_rows: n as u64,
-            took_ms: 1,
+            duration: 1,
             federation: None,
         }
     }
@@ -472,7 +477,7 @@ mod tests {
             (
                 "events",
                 json!([{
-                    "time_unix_nano": 1234,
+                    "time_unix_nano": 1_234_000,
                     "name": "exception",
                     "attributes": {"exception.type": "fixture"},
                     "dropped_attributes_count": 3
@@ -510,7 +515,7 @@ mod tests {
         assert!(!truncated);
         let span = &spans[0];
         assert_eq!(span.scope.name, "fixture.scope");
-        assert_eq!(span.events[0].ts_ns, 1234);
+        assert_eq!(span.events[0].time, 1234);
         assert_eq!(span.events[0].dropped_attributes_count, 3);
         assert_eq!(span.links[0].trace_state, "vendor=value");
         assert_eq!(span.dropped_links_count, 7);

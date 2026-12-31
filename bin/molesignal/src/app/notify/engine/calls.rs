@@ -6,7 +6,7 @@
 //!
 //! - 打电话的连接器自己就要合并（[`ConnectorAdapter::merge_window_secs`]，服务商限频）：各条通知的
 //!   标题依次念出，正文不念，免得太长。短信也这样合并。
-//! - 告警类通知策略可以设合并窗口（`NotifyPolicy::merge_window_secs`），取它与连接器的较大者。即时
+//! - 告警类通知策略可以设合并窗口（`NotifyPolicy::merge_window`），取它与连接器的较大者。即时
 //!   通讯与邮件合成的一条：标题是第一条的标题加「(+N)」，正文逐条列出，能链到事件的写成链接。
 //! - Webhook 不合并：机器要一个事件一个请求。
 //!
@@ -20,7 +20,11 @@ use domain::notify::{
     delivery::{DeliveryCompletion, DeliveryStatus, NotifyDelivery},
     policy::{NotifyEvent, NotifyPolicy},
 };
-use kernel::{Error, Result, ids::Id, time::TimestampMicros};
+use kernel::{
+    Error, Result,
+    ids::Id,
+    time::{TimestampMicros, duration_micros},
+};
 
 use super::NotifyEngine;
 use crate::app::notify::config::truncate_error;
@@ -31,9 +35,12 @@ pub(super) fn merge_window(
     policy: &NotifyPolicy,
     event: &NotifyEvent,
 ) -> Option<u32> {
-    let chosen = policy.merge_window_secs.filter(|_| {
-        event.event_type.starts_with("alert.") && adapter.channel() != NotifyChannel::Webhook
-    });
+    let chosen = policy
+        .merge_window
+        .filter(|_| {
+            event.event_type.starts_with("alert.") && adapter.channel() != NotifyChannel::Webhook
+        })
+        .and_then(|window| u32::try_from(window / 1_000_000).ok());
 
     adapter.merge_window_secs().max(chosen)
 }
@@ -218,7 +225,7 @@ impl NotifyEngine {
             status: DeliveryStatus::Queued,
             error_code: None,
             error_message: None,
-            latency_ms: None,
+            latency: None,
             delivered_at: None,
         };
 
@@ -295,28 +302,28 @@ impl NotifyEngine {
         let target = first.target.clone();
         let started = Instant::now();
         let result = self.send_merged(line, &target, &calls).await;
-        let latency_ms = i32::try_from(started.elapsed().as_millis()).unwrap_or(i32::MAX);
+        let latency = duration_micros(started.elapsed());
 
         let completion = match result {
             Ok(true) => DeliveryCompletion {
                 status: DeliveryStatus::Success,
                 error_code: None,
                 error_message: None,
-                latency_ms: Some(latency_ms),
+                latency: Some(latency),
                 delivered_at: Some(TimestampMicros::now()),
             },
             Ok(false) => DeliveryCompletion {
                 status: DeliveryStatus::Failed,
                 error_code: Some("provider_not_delivered".into()),
                 error_message: Some("notify provider did not confirm delivery".into()),
-                latency_ms: Some(latency_ms),
+                latency: Some(latency),
                 delivered_at: None,
             },
             Err(error) => DeliveryCompletion {
                 status: DeliveryStatus::Failed,
                 error_code: Some("connector_send_failed".into()),
                 error_message: Some(truncate_error(&error.to_string())),
-                latency_ms: Some(latency_ms),
+                latency: Some(latency),
                 delivered_at: None,
             },
         };

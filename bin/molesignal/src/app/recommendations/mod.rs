@@ -6,19 +6,19 @@
 //! 给定一次查询的画像（语句 + 执行统计），产出可操作的优化建议。纯函数、可单测、
 //! 不触外部依赖（domain-only），符合 domain ← app ← infra 方向。HTTP
 //! `POST /query/recommendations` 以无状态方式调用；统计通常取自上一次查询响应的
-//! `scanned_rows` / `took_ms`。未来也可由周期任务批量分析慢查询（需先落慢查询采集）。
+//! `scanned_rows` / `duration`。未来也可由周期任务批量分析慢查询（需先落慢查询采集）。
 
 use domain::query::{QueryLanguage, SlowQuery};
 use serde::{Deserialize, Serialize};
 
-/// 慢查询毫秒阈值。
-const SLOW_MS: u64 = 3_000;
+/// 慢查询阈值（微秒）。
+const SLOW_MICROS: u64 = 3_000_000;
 
 /// "大扫描"行数阈值。
 const LARGE_SCAN: u64 = 100_000;
 
-/// "宽时间窗口"秒阈值（7 天）。
-const WIDE_RANGE_SECS: i64 = 7 * 86_400;
+/// "宽时间窗口"阈值（微秒，7 天）。
+const WIDE_RANGE_MICROS: i64 = 7 * 86_400 * 1_000_000;
 
 /// 低选择度（扫描/返回）比阈值。
 const LOW_SELECTIVITY_RATIO: u64 = 1_000;
@@ -56,11 +56,12 @@ pub struct QueryProfile {
     pub scanned_rows: u64,
     #[serde(default)]
     pub returned_rows: u64,
+    /// 执行耗时（微秒）。
     #[serde(default)]
-    pub took_ms: u64,
-    /// 查询时间窗口（秒）；None = 未指定/未知（保守视作潜在宽窗口）。
+    pub duration: u64,
+    /// 查询时间窗口（微秒）；None = 未指定/未知（保守视作潜在宽窗口）。
     #[serde(default)]
-    pub time_range_secs: Option<i64>,
+    pub time_range: Option<i64>,
 }
 
 fn rec(
@@ -84,22 +85,23 @@ pub fn analyze(p: &QueryProfile) -> Vec<QueryRecommendation> {
     let stmt = p.statement.to_lowercase();
     let is_sql = matches!(p.language, QueryLanguage::Sql);
 
-    if p.took_ms >= SLOW_MS {
+    if p.duration >= SLOW_MICROS {
         out.push(rec(
             "slow_query",
             Warning,
             "Slow query",
             format!(
                 "Query took {} ms scanning {} rows. Narrow the time range or add more selective filters.",
-                p.took_ms, p.scanned_rows
+                p.duration / 1_000,
+                p.scanned_rows
             ),
         ));
     }
 
     // None（未知窗口）保守视作宽窗口：缺时间界定本身就值得提示。
     let wide_window = p
-        .time_range_secs
-        .map(|s| s > WIDE_RANGE_SECS)
+        .time_range
+        .map(|range| range > WIDE_RANGE_MICROS)
         .unwrap_or(true);
 
     if p.scanned_rows >= LARGE_SCAN && wide_window {
@@ -307,8 +309,8 @@ impl From<&SlowQuery> for QueryProfile {
             statement: sq.statement.clone(),
             scanned_rows: sq.scanned_rows.max(0) as u64,
             returned_rows: sq.returned_rows.max(0) as u64,
-            took_ms: sq.took_ms.max(0) as u64,
-            time_range_secs: sq.time_range_secs,
+            duration: sq.duration.max(0) as u64,
+            time_range: sq.time_range,
         }
     }
 }
@@ -323,8 +325,8 @@ mod tests {
             statement: stmt.into(),
             scanned_rows: 0,
             returned_rows: 0,
-            took_ms: 0,
-            time_range_secs: Some(3600),
+            duration: 0,
+            time_range: Some(3_600_000_000),
         }
     }
 
@@ -337,14 +339,14 @@ mod tests {
         let mut p = profile("SELECT level FROM logs WHERE level = 'error' LIMIT 100");
         p.scanned_rows = 500;
         p.returned_rows = 100;
-        p.took_ms = 40;
+        p.duration = 40_000;
         assert!(analyze(&p).is_empty());
     }
 
     #[test]
     fn slow_query_flagged() {
         let mut p = profile("SELECT level FROM logs WHERE x LIMIT 10");
-        p.took_ms = 5_000;
+        p.duration = 5_000_000;
         assert!(codes(&analyze(&p)).contains(&"slow_query"));
     }
 
@@ -353,7 +355,7 @@ mod tests {
         let mut p = profile("SELECT a FROM logs WHERE a > 0 LIMIT 5");
         p.scanned_rows = 5_000_000;
         p.returned_rows = 10;
-        p.time_range_secs = Some(30 * 86_400);
+        p.time_range = Some(30 * 86_400 * 1_000_000);
         let recs = analyze(&p);
         let c = codes(&recs);
         assert!(c.contains(&"wide_time_range"));
@@ -376,7 +378,7 @@ mod tests {
     fn unknown_window_treated_as_wide() {
         let mut p = profile("SELECT a FROM logs WHERE a LIMIT 1");
         p.scanned_rows = 200_000;
-        p.time_range_secs = None;
+        p.time_range = None;
         assert!(codes(&analyze(&p)).contains(&"wide_time_range"));
     }
 
@@ -400,8 +402,8 @@ mod tests {
             statement: stmt.into(),
             scanned_rows: 0,
             returned_rows: 0,
-            took_ms: 0,
-            time_range_secs: Some(3600),
+            duration: 0,
+            time_range: Some(3_600_000_000),
         }
     }
 

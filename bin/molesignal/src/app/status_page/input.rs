@@ -20,9 +20,12 @@ pub struct StatusPageInput {
     pub timezone: String,
     pub language: String,
     pub languages: Vec<String>,
-    pub history_days: i32,
-    pub delivery_retention_days: i32,
-    pub private_session_days: i32,
+    /// Microseconds, whole days.
+    pub history_window: i64,
+    /// Microseconds, whole days.
+    pub delivery_retention: i64,
+    /// Microseconds, whole days.
+    pub private_session_lifetime: i64,
     pub visibility: StatusPageVisibility,
 }
 
@@ -62,9 +65,9 @@ pub struct StatusPageIncidentInput {
     /// Planned maintenance moves to in progress by itself at its planned
     /// start. `None` takes the default for new maintenance.
     pub auto_start: Option<bool>,
-    /// How long before the planned start subscribers are reminded, zero for no
-    /// reminder. `None` takes the default for new maintenance.
-    pub reminder_minutes: Option<i32>,
+    /// How long before the planned start subscribers are reminded, in microseconds (whole
+    /// minutes), zero for no reminder. `None` takes the default for new maintenance.
+    pub reminder_lead_time: Option<i64>,
     /// By when the first published update promises the next one.
     pub next_update_at: Option<TimestampMicros>,
     /// Whether the first published update tells subscribers.
@@ -80,7 +83,9 @@ impl StatusPageIncidentInput {
         }
 
         self.auto_start = self.auto_start.or(Some(existing.auto_start));
-        self.reminder_minutes = self.reminder_minutes.or(Some(existing.reminder_minutes));
+        self.reminder_lead_time = self
+            .reminder_lead_time
+            .or(Some(existing.reminder_lead_time));
     }
 }
 

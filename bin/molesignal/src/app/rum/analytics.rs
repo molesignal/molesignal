@@ -98,8 +98,8 @@ pub struct FunnelRequest {
     #[serde(default)]
     pub filters: Vec<Filter>,
     pub steps: Vec<Step>,
-    /// The longest from the first step to a later one, in seconds.
-    pub window_secs: Option<i64>,
+    /// The longest from the first step to a later one, in microseconds.
+    pub window: Option<i64>,
     /// A text field of the first step's rows to count the sessions by.
     pub breakdown: Option<String>,
 }
@@ -112,21 +112,12 @@ pub async fn funnel(reader: &Reader<'_>, request: &FunnelRequest) -> Result<Answ
         .map(str::trim)
         .filter(|name| !name.is_empty());
 
-    let window_micros = request
-        .window_secs
-        .map(|seconds| {
-            seconds
-                .checked_mul(1_000_000)
-                .ok_or_else(|| Error::invalid("the window of a funnel is too long"))
-        })
-        .transpose()?;
-
     let sql = analytics::funnel_sql(&FunnelSpec {
         from: span.from,
         to: span.to,
         shared: &request.filters,
         steps: &request.steps,
-        window_micros,
+        window_micros: request.window,
         breakdown,
     })?;
 

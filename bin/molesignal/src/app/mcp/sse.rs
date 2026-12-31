@@ -351,7 +351,7 @@ mod tests {
             allowed_cidrs: Vec::new(),
             follow_redirects: false,
             tls_verify: true,
-            timeout_ms: 5_000,
+            timeout: 5_000_000,
             max_response_bytes: 1_048_576,
             enabled: true,
             status: "healthy".into(),

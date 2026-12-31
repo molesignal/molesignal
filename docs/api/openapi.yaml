@@ -204,7 +204,7 @@ components:
           description: After this time the job and its result object are removed
     LogInspectionInput:
       type: object
-      required: [name, stream, windowSecs, schedule, timezone, providerId, language]
+      required: [name, stream, window, schedule, timezone, providerId, language]
       properties:
         name: { type: string, maxLength: 120, description: Unique within the organization }
         stream: { type: string, description: A logs stream of the organization; a run reads no other stream }
@@ -212,12 +212,12 @@ components:
           type: string
           maxLength: 8000
           description: The condition the inspected logs match, as the Logs page writes a query; empty inspects the whole stream
-        windowSecs:
+        window:
           type: integer
           format: int64
-          minimum: 300
-          maximum: 604800
-          description: How much time before the moment of a run the run looks over
+          minimum: 300000000
+          maximum: 604800000000
+          description: How much time before the moment of a run the run looks over, in microseconds (5 minutes to 7 days)
         requirements: { type: string, maxLength: 2000, description: What the model is asked to attend to }
         schedule: { $ref: '#/components/schemas/LogInspectionSchedule' }
         timezone: { type: string, description: 'IANA time zone the time of day of a `daily` or `weekly` schedule is read in, e.g. `Asia/Shanghai`' }
@@ -236,7 +236,7 @@ components:
         language: { type: string, enum: [en-us, zh-cn], description: The language of the reports and of the notifications }
         enabled: { type: boolean, default: true, description: Whether it runs on its schedule; a disabled inspection can still be run by hand }
     LogInspectionSchedule:
-      description: How often an inspection runs. No schedule may run more often than the instance allows (`minIntervalSecs` of the limits).
+      description: How often an inspection runs. No schedule may run more often than the instance allows (`minInterval` of the limits).
       oneOf:
         - type: object
           required: [type, everyMinutes]
@@ -522,11 +522,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [ttlSeconds]
+              required: [ttl]
               properties:
                 organizationId: { type: string, nullable: true }
                 routePattern: { type: string, nullable: true }
-                ttlSeconds: { type: integer, minimum: 1, maximum: 3600 }
+                ttl: { type: integer, format: int64, minimum: 1000000, maximum: 3600000000, description: Microseconds, 1 second to 1 hour }
                 maxUses: { type: integer, minimum: 1, maximum: 10000, default: 100 }
       responses:
         '201': { description: Metadata plus the plaintext token exactly once }
@@ -1673,7 +1673,7 @@ paths:
       parameters:
         - in: header
           name: Accept
-          description: '`application/x-ndjson` 走 streaming（bypass query_result cache）；`application/vnd.apache.arrow.stream` answers with an Arrow IPC stream: one column per result column, typed by its values (`Null`, `Boolean`, `Int64`, `Float64`, `Utf8`; objects, arrays and mixed columns are `Utf8` JSON text with field metadata `molesignal.json = "true"`), and schema metadata `molesignal.query` holding `{ scannedRows, tookMs, federation? }` as JSON. A SQL query of this cluster is sent a record batch at a time as it runs: its columns are typed from their Arrow types by the rules of the JSON answer, its schema metadata holds `{ scannedRows }`, and an empty record batch just before the end carries `{ scannedRows, tookMs }` under the same key in its message custom metadata. A query that fails after its first batch cuts the stream short'
+          description: '`application/x-ndjson` 走 streaming（bypass query_result cache）；`application/vnd.apache.arrow.stream` answers with an Arrow IPC stream: one column per result column, typed by its values (`Null`, `Boolean`, `Int64`, `Float64`, `Utf8`; objects, arrays and mixed columns are `Utf8` JSON text with field metadata `molesignal.json = "true"`), and schema metadata `molesignal.query` holding `{ scannedRows, duration, federation? }` as JSON (`duration` in microseconds). A SQL query of this cluster is sent a record batch at a time as it runs: its columns are typed from their Arrow types by the rules of the JSON answer, its schema metadata holds `{ scannedRows }`, and an empty record batch just before the end carries `{ scannedRows, duration }` under the same key in its message custom metadata. A query that fails after its first batch cuts the stream short'
           schema: { type: string }
       requestBody:
         required: true
@@ -1699,7 +1699,7 @@ paths:
                 limit: { type: integer }
       responses:
         '200':
-          description: query result (rows + columns + scannedRows + tookMs) as JSON, or the same as an Arrow IPC stream when `Accept` asks for it
+          description: query result (rows + columns + scannedRows + duration, in microseconds) as JSON, or the same as an Arrow IPC stream when `Accept` asks for it
           content:
             application/json: {}
             application/vnd.apache.arrow.stream: {}
@@ -1713,9 +1713,9 @@ paths:
           application/json:
             schema:
               type: object
-              required: [eventTimestampUs, stream, streamType]
+              required: [eventTime, stream, streamType]
               properties:
-                eventTimestampUs: { type: integer }
+                eventTime: { type: integer, format: int64, description: Epoch microseconds of the event }
                 eventFingerprint: { type: string }
                 stream: { type: string }
                 streamType: { type: string }
@@ -1728,8 +1728,8 @@ paths:
     post:
       summary: Submit an asynchronous search job (streams.query or sys.telemetry.read)
       description: >-
-        Takes the body of `/api/v1/query` and, optionally, `ttlSecs`: how long the job and its
-        result are kept, 60 seconds to 30 days, 7 days when left out. The job is queued; a querier
+        Takes the body of `/api/v1/query` and, optionally, `ttl`: how long the job and its
+        result are kept, in microseconds, 60 seconds to 30 days, 7 days when left out. The job is queued; a querier
         node runs it and writes the rows as NDJSON to object storage. `POST /api/v1/query` with
         `Prefer: respond-async` and a pipeline backfill queue the same kind of job.
       responses:
@@ -2471,13 +2471,13 @@ paths:
   /api/v1/rum/analytics/funnel:
     get:
       summary: The sessions that got through a series of steps in order (`streams.query`)
-      description: 'A step is { type: views or actions, name?, filters }: a page or screen that was opened, or something a person did, narrowed by filters as in `search`. A session counts for the first step by its first row that meets it, and for each step after by its first row that meets it later than the row of the step before, in the same session. Answers { groups: [{ value, steps: [{ name, sessions, conversion, fromPrevious, medianMs }] }], from, to }; a group is the funnel of the sessions with one value of `breakdown` (the 10 with the most sessions), `value` being null for all of them together. A count that takes too long or finds the system busy answers no figures with `unavailable`. `POST` takes the same names in a JSON body.'
+      description: 'A step is { type: views or actions, name?, filters }: a page or screen that was opened, or something a person did, narrowed by filters as in `search`. A session counts for the first step by its first row that meets it, and for each step after by its first row that meets it later than the row of the step before, in the same session. Answers { groups: [{ value, steps: [{ name, sessions, conversion, fromPrevious, medianTime }] (`medianTime` in microseconds) }], from, to }; a group is the funnel of the sessions with one value of `breakdown` (the 10 with the most sessions), `value` being null for all of them together. A count that takes too long or finds the system busy answers no figures with `unavailable`. `POST` takes the same names in a JSON body.'
       parameters:
         - { in: query, name: steps, required: true, schema: { type: string }, description: 'JSON list of 2 to 8 steps' }
         - { in: query, name: filters, schema: { type: string }, description: 'JSON list of what every step has to meet, usually the application and the environment' }
         - { in: query, name: from, schema: { type: integer, format: int64 }, description: 'Microseconds; the last 7 days when left out' }
         - { in: query, name: to, schema: { type: integer, format: int64 } }
-        - { in: query, name: windowSecs, schema: { type: integer, minimum: 1 }, description: 'The longest from the first step to a later one' }
+        - { in: query, name: window, schema: { type: integer, format: int64, minimum: 1 }, description: 'The longest from the first step to a later one, in microseconds' }
         - { in: query, name: breakdown, schema: { type: string }, description: 'A text field of the rows of the first step' }
       responses:
         '200': { description: "groups (value, steps), from, to and unavailable when there are no numbers" }
@@ -2525,10 +2525,10 @@ paths:
   /api/v1/rum/alerts/preview:
     post:
       summary: What an alert rule on a RUM figure would have seen over the last stretch of time (`streams.query`)
-      description: 'Reads the figure of `query` window by window, by the code that evaluates the rule. The body is { query: { applicationId, metric, environment?, page?, version?, minSamples? }, periodSecs, from?, to? }: `metric` is session_count, view_count, error_count, error_rate, crash_free_sessions, frustration_rate, failed_request_rate, lcp_p75, inp_p75, cls_p75, ttfb_p75, new_issues or regressed_issues; `page` is refused for the figures of sessions and issues, `version` for the figures of issues, and `minSamples` for a count; `periodSecs` is the window, from 60 to 21600, and a point is one window. The range is in microseconds, read in whole windows ending at `to` (now when left out); `from` defaults to six hours before `to`, held between 12 and 72 windows and within a day, and a range holds at most 360 windows. A window that holds fewer rows than `minSamples` has no value. A read that takes too long or finds the system busy answers no points with `unavailable`.'
+      description: 'Reads the figure of `query` window by window, by the code that evaluates the rule. The body is { query: { applicationId, metric, environment?, page?, version?, minSamples? }, period, from?, to? }: `metric` is session_count, view_count, error_count, error_rate, crash_free_sessions, frustration_rate, failed_request_rate, lcp_p75, inp_p75, cls_p75, ttfb_p75, new_issues or regressed_issues; `page` is refused for the figures of sessions and issues, `version` for the figures of issues, and `minSamples` for a count; `period` is the window in microseconds, whole seconds from 60 seconds to 6 hours, and a point is one window. The range is in microseconds, read in whole windows ending at `to` (now when left out); `from` defaults to six hours before `to`, held between 12 and 72 windows and within a day, and a range holds at most 360 windows. A window that holds fewer rows than `minSamples` has no value. A read that takes too long or finds the system busy answers no points with `unavailable`.'
       responses:
-        '200': { description: "metric, unit (count, percent, milliseconds or score), minSamples, periodSecs, from, to, points (at, value, samples), current (the last point), and unavailable (time_budget or busy)" }
-        '400': { description: 'A rule that does not fit its figure, a window outside 60 to 21600 seconds, or a range of more than 360 windows' }
+        '200': { description: "metric, unit (count, percent, milliseconds or score), minSamples, period, from, to, points (at, value, samples), current (the last point), and unavailable (time_budget or busy)" }
+        '400': { description: 'A rule that does not fit its figure, a window outside 60 seconds to 6 hours, or a range of more than 360 windows' }
         '404': { description: 'The application does not exist' }
 
   /api/v1/rum/issues:
@@ -2598,7 +2598,7 @@ paths:
       description: 'The traces whose ID a request of the session carried (`direct`); when there are none, the traces that ran while the session did (`time-correlated`).'
       parameters:
         - { in: path, name: id, required: true, schema: { type: string } }
-      responses: { '200': { description: "primaryService and traces, each with traceId, service, spanCount, durationMs, startedAt and relation" } }
+      responses: { '200': { description: "primaryService and traces, each with traceId, service, spanCount, duration (microseconds), startedAt and relation" } }
 
   /api/v1/rum/traces/{traceId}/session:
     get:
@@ -2718,7 +2718,7 @@ paths:
   /api/v1/logs/inspections/limits:
     get:
       summary: What the instance allows of scheduled log inspections
-      responses: { '200': { description: "minIntervalSecs, maxPerOrg, runTimeoutSecs, and reportRetentionDays" } }
+      responses: { '200': { description: "minInterval, maxPerOrg, runTimeout, and reportRetention (durations in microseconds)" } }
   /api/v1/logs/inspections/{id}:
     get:
       summary: Read a scheduled log inspection
@@ -3097,8 +3097,9 @@ paths:
     get:
       summary: Aggregate service_graph_edges into nodes / edges within (from, to)
       parameters:
-        - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
-        - { name: to,   in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: from, in: query, required: true, schema: { type: integer, format: int64, description: "epoch micros" } }
+        - { name: to,   in: query, required: true, schema: { type: integer, format: int64, description: "epoch micros" } }
+      responses: { '200': { description: "nodes and edges, each with p95Time in microseconds" } }
   /api/v1/web/trace/{traceId}:
     get:
       summary: Full span tree for a traceId (≤ 100k spans, 32 MiB hard cap → truncated=true)
@@ -3143,8 +3144,8 @@ paths:
         - { name: expression,  in: query, required: false, schema: { type: string } }
         - { name: scope,       in: query, required: false, schema: { type: string, enum: [entry, all], default: entry } }
         - { name: errors,      in: query, required: false, schema: { type: boolean } }
-        - { name: minDuration, in: query, required: false, schema: { type: integer, format: int64, description: "nanoseconds, inclusive" } }
-        - { name: maxDuration, in: query, required: false, schema: { type: integer, format: int64, description: "nanoseconds, exclusive" } }
+        - { name: minDuration, in: query, required: false, schema: { type: integer, format: int64, description: "microseconds, inclusive" } }
+        - { name: maxDuration, in: query, required: false, schema: { type: integer, format: int64, description: "microseconds, exclusive" } }
 
   /api/v1/query/stream:
     get:

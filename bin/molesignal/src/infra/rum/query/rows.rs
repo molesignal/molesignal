@@ -107,7 +107,7 @@ mod tests {
             columns: columns.iter().map(|name| (*name).to_string()).collect(),
             rows,
             scanned_rows: 0,
-            took_ms: 0,
+            duration: 0,
             federation: None,
         }
     }

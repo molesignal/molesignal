@@ -30,11 +30,13 @@ fn a_range_is_cut_into_steps_a_chart_can_show() {
     assert_eq!(week.step, 3 * HOUR);
 
     // A step asked for stands, unless it would cut the range too fine.
-    let fine = AvailabilityQuery::new(0, 6 * HOUR, Some(60), None, None, true).expect("fine");
+    let fine =
+        AvailabilityQuery::new(0, 6 * HOUR, Some(60 * 1_000_000), None, None, true).expect("fine");
     assert_eq!(fine.step, 60 * 1_000_000);
 
     let too_fine =
-        AvailabilityQuery::new(0, 30 * 24 * HOUR, Some(60), None, None, true).expect("too fine");
+        AvailabilityQuery::new(0, 30 * 24 * HOUR, Some(60 * 1_000_000), None, None, true)
+            .expect("too fine");
     assert!(30 * 24 * HOUR / too_fine.step <= 500);
 }
 
@@ -102,7 +104,7 @@ fn a_row_reads_as_how_its_runs_went() {
             ],
         ],
         scanned_rows: 13,
-        took_ms: 1,
+        duration: 1,
         federation: None,
     };
 
@@ -117,9 +119,9 @@ fn a_row_reads_as_how_its_runs_went() {
             failing: 1,
             undecided: 1,
             availability: Some(8.0 / 9.0),
-            p50_ms: Some(120.5),
-            p95_ms: Some(300.0),
-            max_ms: Some(410.0),
+            p50_time: Some(120_500),
+            p95_time: Some(300_000),
+            max_time: Some(410_000),
         }
     );
 
@@ -221,7 +223,7 @@ mod engine {
             columns,
             rows,
             scanned_rows: 0,
-            took_ms: 0,
+            duration: 0,
             federation: None,
         }
     }
@@ -239,11 +241,11 @@ mod engine {
             (5, 3, 1, 1)
         );
         assert_eq!(total.availability, Some(0.75));
-        assert_eq!(total.max_ms, Some(300.0));
+        assert_eq!(total.max_time, Some(300_000));
         assert!(
             total
-                .p50_ms
-                .is_some_and(|p50| (50.0..=300.0).contains(&p50))
+                .p50_time
+                .is_some_and(|p50| (50_000..=300_000).contains(&p50))
         );
 
         let mut checks = summaries(&run(&context, day.checks_sql()).await, &["check_id"]);
@@ -287,6 +289,6 @@ mod engine {
         let total = summaries(&run(&context, day.total_sql()).await, &[]);
 
         assert_eq!(total[0].1.runs, 5);
-        assert_eq!(total[0].1.p95_ms, None);
+        assert_eq!(total[0].1.p95_time, None);
     }
 }

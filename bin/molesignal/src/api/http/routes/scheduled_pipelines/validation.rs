@@ -112,6 +112,11 @@ fn check_enrich_query(query: &EnrichQuery) -> Result<()> {
     Ok(())
 }
 
+/// A request's look-back window, given in microseconds, as the whole seconds the pipeline row keeps.
+pub(super) fn lookback_secs(lookback: i64) -> i32 {
+    (lookback / 1_000_000).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+}
+
 /// A pipeline as it is saved: every step compiles, and a scheduled pipeline's streams, retries
 /// and dead letters are what a run can read ([`ScheduledConfig::parse`]). An alert pipeline reads
 /// no stream: its conditions and steps are what [`AlertConfig::parse`] reads.
@@ -227,7 +232,7 @@ pub(super) fn configuration_changed(existing: &ScheduledPipeline, request: &Upda
         || existing.target_stream != request.target_stream.trim()
         || existing.function_steps != request.function_steps
         || existing.cron != request.cron
-        || existing.lookback_secs != request.lookback_secs
+        || existing.lookback_secs != lookback_secs(request.lookback)
 }
 
 fn reads_audit(source: &str, config: &Value) -> bool {
@@ -470,7 +475,7 @@ mod tests {
             target_stream: pipeline.target_stream.clone(),
             function_steps: pipeline.function_steps.clone(),
             cron: pipeline.cron.clone(),
-            lookback_secs: pipeline.lookback_secs,
+            lookback: i64::from(pipeline.lookback_secs) * 1_000_000,
             enabled: pipeline.enabled,
         }
     }

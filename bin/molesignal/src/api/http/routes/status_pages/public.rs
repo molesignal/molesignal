@@ -36,7 +36,8 @@ struct PublicStatusPage {
     timezone: String,
     language: String,
     languages: Vec<String>,
-    history_days: i32,
+    /// How far back the page shows past events, in microseconds.
+    history_window: i64,
     visibility: StatusPageVisibility,
     /// Whether a visitor can add the page to Slack with the Slack app the
     /// page names, besides pasting an incoming webhook.
@@ -127,7 +128,7 @@ impl From<StatusPageSnapshot> for PublicStatusPageSnapshot {
             timezone: snapshot.page.timezone,
             language: snapshot.page.language,
             languages: snapshot.page.languages,
-            history_days: snapshot.page.history_days,
+            history_window: snapshot.page.history_window,
             visibility: snapshot.page.visibility,
             slack_app: false,
         };
@@ -238,7 +239,7 @@ fn project_incidents(incidents: Vec<StatusPageIncident>) -> Vec<PublicStatusPage
 #[cfg(test)]
 mod tests {
     use domain::status_page::{
-        ComponentLifecycle, ComponentVisibility, StatusPage, StatusPageLifecycle,
+        ComponentLifecycle, ComponentVisibility, MICROS_PER_DAY, StatusPage, StatusPageLifecycle,
         StatusPagePublicationState, StatusPageVisibility,
     };
 
@@ -259,9 +260,9 @@ mod tests {
                 timezone: "UTC".into(),
                 language: "en-us".into(),
                 languages: vec!["en-us".into(), "zh-cn".into()],
-                history_days: 30,
-                delivery_retention_days: 90,
-                private_session_days: 7,
+                history_window: 30 * MICROS_PER_DAY,
+                delivery_retention: 90 * MICROS_PER_DAY,
+                private_session_lifetime: 7 * MICROS_PER_DAY,
                 visibility: StatusPageVisibility::Public,
                 lifecycle: StatusPageLifecycle::Active,
                 archived_at: None,
@@ -328,7 +329,7 @@ mod tests {
                 started_at: TimestampMicros(1),
                 ended_at: None,
                 auto_start: false,
-                reminder_minutes: 0,
+                reminder_lead_time: 0,
                 published_at: Some(TimestampMicros(1)),
                 created_at: TimestampMicros(1),
                 updated_at: TimestampMicros(2),
@@ -355,7 +356,7 @@ mod tests {
             Some("acme")
         );
         assert_eq!(page["languages"], serde_json::json!(["en-us", "zh-cn"]));
-        assert_eq!(page["historyDays"], 30);
+        assert_eq!(page["historyWindow"], 30 * MICROS_PER_DAY);
         assert_eq!(page["visibility"], "public");
         for sensitive in ["id", "org_id", "custom_domain", "created_at", "updated_at"] {
             assert!(

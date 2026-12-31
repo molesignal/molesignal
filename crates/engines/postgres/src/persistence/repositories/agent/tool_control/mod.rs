@@ -108,7 +108,8 @@ impl ToolControlRepository for PgToolControlRepository {
         .bind(policy.enabled)
         .bind(execution_mode_string(policy.execution_mode))
         .bind(Json(&policy.environment_overrides))
-        .bind(policy.timeout_ms)
+        // The column holds milliseconds.
+        .bind(policy.timeout / 1_000)
         .bind(policy.max_calls_per_run)
         .bind(policy.max_response_bytes)
         .bind(&policy.updated_by.0)

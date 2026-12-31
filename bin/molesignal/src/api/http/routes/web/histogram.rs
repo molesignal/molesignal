@@ -83,16 +83,17 @@ pub(super) struct HistogramBucket {
     total: u64,
     errors: u64,
     /// How long the bar's results took at the median and the 95th and 99th
-    /// percentile, in nanoseconds, where the results have a duration.
+    /// percentile, in microseconds, where the results have a duration.
     #[serde(skip_serializing_if = "Option::is_none")]
-    p50_ns: Option<i64>,
+    p50_time: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    p95_ns: Option<i64>,
+    p95_time: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    p99_ns: Option<i64>,
+    p99_time: Option<i64>,
 }
 
-/// How long the results of one bar took. `index` counts bars from the first.
+/// How long the results of one bar took, in nanoseconds as Spans keep their
+/// durations. `index` counts bars from the first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct BarLatency {
     pub(super) index: i64,
@@ -221,9 +222,9 @@ impl BucketPlan {
                     start_time: self.start_of(bar.index)?,
                     total: bar.total,
                     errors: if split { bar.errors.min(bar.total) } else { 0 },
-                    p50_ns: took.map(|took| took.p50_ns),
-                    p95_ns: took.map(|took| took.p95_ns),
-                    p99_ns: took.map(|took| took.p99_ns),
+                    p50_time: took.map(|took| took.p50_ns / 1_000),
+                    p95_time: took.map(|took| took.p95_ns / 1_000),
+                    p99_time: took.map(|took| took.p99_ns / 1_000),
                 })
             })
             .collect();

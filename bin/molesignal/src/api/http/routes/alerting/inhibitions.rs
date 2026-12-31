@@ -22,9 +22,7 @@ use axum::{
 use domain::{
     alerting::{
         incident::Incident,
-        inhibit::{
-            DEFAULT_LINGER_SECS, DEFAULT_WAIT_SECS, InhibitRule, InhibitSource, InhibitTarget,
-        },
+        inhibit::{DEFAULT_LINGER, DEFAULT_WAIT, InhibitRule, InhibitSource, InhibitTarget},
         timeline::ActionVia,
     },
     federation::{CudAction, ResourceKind},
@@ -60,12 +58,12 @@ fn yes() -> bool {
     true
 }
 
-fn wait_secs() -> u32 {
-    DEFAULT_WAIT_SECS
+fn default_wait() -> i64 {
+    DEFAULT_WAIT
 }
 
-fn linger_secs() -> u32 {
-    DEFAULT_LINGER_SECS
+fn default_linger() -> i64 {
+    DEFAULT_LINGER
 }
 
 #[derive(Debug, Deserialize)]
@@ -83,10 +81,10 @@ struct RuleReq {
     equal: Vec<String>,
     #[serde(default = "yes")]
     more_severe_only: bool,
-    #[serde(default = "wait_secs")]
-    wait_secs: u32,
-    #[serde(default = "linger_secs")]
-    linger_secs: u32,
+    #[serde(default = "default_wait")]
+    wait: i64,
+    #[serde(default = "default_linger")]
+    linger: i64,
     #[serde(default)]
     comment: String,
 }
@@ -108,8 +106,8 @@ impl RuleReq {
             target: self.target,
             equal: self.equal,
             more_severe_only: self.more_severe_only,
-            wait_secs: self.wait_secs,
-            linger_secs: self.linger_secs,
+            wait: self.wait,
+            linger: self.linger,
             comment: self.comment.trim().to_string(),
             created_by,
             created_at,
@@ -356,8 +354,8 @@ mod tests {
 
         assert!(req.enabled);
         assert!(req.more_severe_only);
-        assert_eq!(req.wait_secs, DEFAULT_WAIT_SECS);
-        assert_eq!(req.linger_secs, DEFAULT_LINGER_SECS);
+        assert_eq!(req.wait, DEFAULT_WAIT);
+        assert_eq!(req.linger, DEFAULT_LINGER);
 
         assert!(serde_json::from_value::<RuleReq>(json!({ "name": "x", "matchers": [] })).is_err());
     }
@@ -388,8 +386,8 @@ mod tests {
             target: InhibitTarget::default(),
             equal: vec!["service".into()],
             more_severe_only: true,
-            wait_secs: 0,
-            linger_secs: 0,
+            wait: 0,
+            linger: 0,
             comment: String::new(),
             created_by: None,
             created_at: TimestampMicros(1),

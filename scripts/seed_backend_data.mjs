@@ -209,7 +209,7 @@ class ApiClient {
   async issueToken() {
     const { token } = await this.post('/me/api-tokens', {
       name: `seed-backend-data-${STAMP}`,
-      expiresInDays: 1,
+      expiresIn: 86_400_000_000, // one day, in microseconds
     });
     this.token = token;
     this.sessionCookie = null;
@@ -1017,7 +1017,7 @@ async function seedControlPlane(api, { directDb = true } = {}) {
     targetStream: 'app_logs_enriched',
     functionSteps: [{ transformName: `seed-normalize-level-${STAMP}` }],
     cron: 'every:5m',
-    lookbackSecs: 900,
+    lookback: 900_000_000,
     enabled: true,
   });
   pipelines.push(enrichPipeline);
@@ -1034,7 +1034,7 @@ async function seedControlPlane(api, { directDb = true } = {}) {
         script: '.window = "5m"\n.rollup = "rate"',
       },
       cron: 'every:1m',
-      lookbackSecs: 300,
+      lookback: 300_000_000,
       enabled: true,
     }),
   );
@@ -1051,7 +1051,7 @@ async function seedControlPlane(api, { directDb = true } = {}) {
         script: '.attributes.seeded = true\n.attributes.owner = "platform"',
       },
       cron: 'every:10m',
-      lookbackSecs: 1800,
+      lookback: 1_800_000_000,
       enabled: true,
     }),
   );
@@ -1071,7 +1071,7 @@ async function seedControlPlane(api, { directDb = true } = {}) {
   await api.post('/auth/tokens', {
     name: `seed readonly token ${STAMP}`,
     serviceAccountId: provisioned.serviceAccount.id,
-    expiresInDays: 30,
+    expiresIn: 30 * 86_400_000_000, // thirty days, in microseconds
   });
   await api.post('/users', {
     email: `seed-user-${STAMP}@example.com`,

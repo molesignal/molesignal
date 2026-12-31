@@ -166,7 +166,7 @@ impl QueryEngine for Queries {
                 columns: vec!["host".into(), "errors".into()],
                 rows: rows.clone(),
                 scanned_rows: 0,
-                took_ms: 0,
+                duration: 0,
                 federation: None,
             }),
             Err(reason) => Err(Error::unavailable(reason.clone())),

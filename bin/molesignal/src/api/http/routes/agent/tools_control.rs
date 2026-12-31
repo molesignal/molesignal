@@ -30,7 +30,11 @@ use super::{
 };
 use crate::api::{AppState, http::routes::activity_audit};
 
-const DEFAULT_TIMEOUT_MS: i64 = 30_000;
+/// Microseconds.
+const DEFAULT_TIMEOUT: i64 = 30_000_000;
+/// The range a tool's timeout is kept in, in microseconds.
+const MIN_TIMEOUT: i64 = 1_000_000;
+const MAX_TIMEOUT: i64 = 120_000_000;
 const DEFAULT_MAX_CALLS: i32 = 32;
 const DEFAULT_MAX_RESPONSE_BYTES: i64 = 1_048_576;
 
@@ -163,7 +167,7 @@ async fn managed_tools(state: &AppState, ctx: &IamContext) -> Result<Vec<Value>>
             "outputSchema": tool.output_schema,
             "capabilities": tool.annotations.capabilities(),
             "limits": {
-                "timeoutMs": policy.map(|value| value.timeout_ms).unwrap_or(DEFAULT_TIMEOUT_MS),
+                "timeout": policy.map(|value| value.timeout).unwrap_or(DEFAULT_TIMEOUT),
                 "maxCallsPerRun": policy.map(|value| value.max_calls_per_run).unwrap_or(DEFAULT_MAX_CALLS),
                 "maxResponseBytes": policy.map(|value| value.max_response_bytes).unwrap_or(DEFAULT_MAX_RESPONSE_BYTES)
             },
@@ -261,7 +265,7 @@ fn mcp_tool_value(
         "outputSchema": tool.output_schema,
         "capabilities": tool.capabilities,
         "limits": {
-            "timeoutMs": policy.map(|value| value.timeout_ms).unwrap_or_else(|| server.map(|value| value.timeout_ms).unwrap_or(DEFAULT_TIMEOUT_MS)),
+            "timeout": policy.map(|value| value.timeout).unwrap_or_else(|| server.map(|value| value.timeout).unwrap_or(DEFAULT_TIMEOUT)),
             "maxCallsPerRun": policy.map(|value| value.max_calls_per_run).unwrap_or(DEFAULT_MAX_CALLS),
             "maxResponseBytes": policy.map(|value| value.max_response_bytes).unwrap_or_else(|| server.map(|value| value.max_response_bytes).unwrap_or(DEFAULT_MAX_RESPONSE_BYTES))
         },
@@ -321,14 +325,14 @@ fn call_stats(calls: &[ToolCallRecord], tool_name: &str) -> Value {
         Some((successes as f64 / total as f64) * 100.0)
     };
 
-    matching.sort_by_key(|call| call.duration_ms);
+    matching.sort_by_key(|call| call.duration);
 
-    let p95_ms = (!matching.is_empty()).then(|| {
+    let p95_time = (!matching.is_empty()).then(|| {
         let index = ((matching.len() as f64 * 0.95).ceil() as usize)
             .saturating_sub(1)
             .min(matching.len() - 1);
 
-        matching[index].duration_ms
+        matching[index].duration
     });
 
     let last_called_at = matching.iter().map(|call| call.created_at.0).max();
@@ -343,7 +347,7 @@ fn call_stats(calls: &[ToolCallRecord], tool_name: &str) -> Value {
     json!({
         "calls24h": total,
         "successRate": success_rate,
-        "p95Ms": p95_ms,
+        "p95Time": p95_time,
         "lastCalledAt": last_called_at,
         "lastError": last_error
     })
@@ -379,7 +383,8 @@ struct ToolPolicyRequest {
     risk: Option<RiskLevel>,
     #[serde(default)]
     environment_overrides: Option<Value>,
-    timeout_ms: Option<i64>,
+    /// Microseconds.
+    timeout: Option<i64>,
     max_calls_per_run: Option<i32>,
     max_response_bytes: Option<i64>,
 }
@@ -473,14 +478,14 @@ async fn apply_tool_policy(
                 && execution_mode != ToolExecutionMode::Disabled,
             execution_mode,
             environment_overrides,
-            timeout_ms: checked_i64(
+            timeout: checked_i64(
                 request
-                    .timeout_ms
-                    .or_else(|| existing.as_ref().map(|policy| policy.timeout_ms))
-                    .unwrap_or(DEFAULT_TIMEOUT_MS),
-                1_000,
-                120_000,
-                "timeout_ms",
+                    .timeout
+                    .or_else(|| existing.as_ref().map(|policy| policy.timeout))
+                    .unwrap_or(DEFAULT_TIMEOUT),
+                MIN_TIMEOUT,
+                MAX_TIMEOUT,
+                "timeout (microseconds)",
             )?,
             max_calls_per_run: checked_i32(
                 request
@@ -518,7 +523,7 @@ async fn apply_tool_policy(
             "executionMode": saved.execution_mode,
             "environmentOverrides": saved.environment_overrides,
             "limits": {
-                "timeoutMs": saved.timeout_ms,
+                "timeout": saved.timeout,
                 "maxCallsPerRun": saved.max_calls_per_run,
                 "maxResponseBytes": saved.max_response_bytes
             }
@@ -590,14 +595,14 @@ async fn apply_tool_policy(
         enabled,
         execution_mode,
         environment_overrides,
-        timeout_ms: checked_i64(
+        timeout: checked_i64(
             request
-                .timeout_ms
-                .or_else(|| existing_policy.as_ref().map(|policy| policy.timeout_ms))
-                .unwrap_or(server.timeout_ms),
-            1_000,
-            120_000,
-            "timeout_ms",
+                .timeout
+                .or_else(|| existing_policy.as_ref().map(|policy| policy.timeout))
+                .unwrap_or(server.timeout),
+            MIN_TIMEOUT,
+            MAX_TIMEOUT,
+            "timeout (microseconds)",
         )?,
         max_calls_per_run: checked_i32(
             request
@@ -662,7 +667,7 @@ async fn apply_tool_policy(
         "executionMode": saved.execution_mode,
         "environmentOverrides": saved_policy.environment_overrides,
         "limits": {
-            "timeoutMs": saved_policy.timeout_ms,
+            "timeout": saved_policy.timeout,
             "maxCallsPerRun": saved_policy.max_calls_per_run,
             "maxResponseBytes": saved_policy.max_response_bytes
         }
@@ -710,7 +715,7 @@ async fn enable_tool(
             execution_mode: None,
             risk: None,
             environment_overrides: None,
-            timeout_ms: None,
+            timeout: None,
             max_calls_per_run: None,
             max_response_bytes: None,
         },
@@ -756,7 +761,7 @@ async fn disable_tool(
             execution_mode: None,
             risk: None,
             environment_overrides: None,
-            timeout_ms: None,
+            timeout: None,
             max_calls_per_run: None,
             max_response_bytes: None,
         },
@@ -949,7 +954,7 @@ async fn test_tool(
         )
         .await?;
 
-    let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+    let duration = i64::try_from(started.elapsed().as_micros()).unwrap_or(i64::MAX);
 
     activity_audit::record(
         &state,
@@ -959,7 +964,8 @@ async fn test_tool(
         &id,
         json!({
             "success": !result.is_error,
-            "durationMs": duration_ms,
+            // Audit details keep the milliseconds they were first written with.
+            "durationMs": duration / 1_000,
             "dryRun": request.dry_run
         }),
     )
@@ -971,7 +977,7 @@ async fn test_tool(
         "dryRun": request.dry_run,
         "executed": true,
         "sideEffects": false,
-        "durationMs": duration_ms,
+        "duration": duration,
         "request": redact_sensitive_value(&request.arguments),
         "response": result
     })))

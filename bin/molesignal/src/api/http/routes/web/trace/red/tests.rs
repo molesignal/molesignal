@@ -182,7 +182,7 @@ async fn execute(session: SessionContext, statement: String) -> Result<QueryResu
         columns,
         rows,
         scanned_rows: 0,
-        took_ms: 0,
+        duration: 0,
         federation: None,
     })
 }
@@ -239,7 +239,7 @@ fn result(columns: &[&str], rows: Vec<Vec<Value>>) -> QueryResult {
         columns: columns.iter().map(|column| column.to_string()).collect(),
         rows,
         scanned_rows: 0,
-        took_ms: 0,
+        duration: 0,
         federation: None,
     }
 }
@@ -283,11 +283,11 @@ async fn the_figures_are_laid_out_in_the_bars_of_the_plan() {
     );
 
     // One request in a bar is its own percentile.
-    assert_eq!(buckets[1].figures.p99_ns, Some(1e9));
+    assert_eq!(buckets[1].figures.p99_time, Some(1e6));
 
-    let p50 = overview.total.p50_ns.expect("median");
-    let p99 = overview.total.p99_ns.expect("99th percentile");
-    assert!((2e6..=1e9).contains(&p50), "median {p50}");
+    let p50 = overview.total.p50_time.expect("median");
+    let p99 = overview.total.p99_time.expect("99th percentile");
+    assert!((2e3..=1e6).contains(&p50), "median {p50}");
     assert!(p50 <= p99);
 }
 
@@ -297,18 +297,18 @@ async fn durations_fall_in_the_bar_they_begin_with_an_edge_on_its_start() {
         .await
         .latency
         .into_iter()
-        .map(|bar| (bar.from_ns, bar.to_ns, bar.requests, bar.errors))
+        .map(|bar| (bar.from_time, bar.to_time, bar.requests, bar.errors))
         .collect::<Vec<_>>();
 
     assert_eq!(
         latency,
         vec![
             // Two milliseconds exactly.
-            (2_000_000, Some(2_500_000), 1, Some(1)),
-            (12_500_000, Some(16_000_000), 1, Some(1)),
-            (100_000_000, Some(125_000_000), 1, Some(0)),
+            (2_000.0, Some(2_500.0), 1, Some(1)),
+            (12_500.0, Some(16_000.0), 1, Some(1)),
+            (100_000.0, Some(125_000.0), 1, Some(0)),
             // A second exactly.
-            (1_000_000_000, Some(1_250_000_000), 1, Some(0)),
+            (1_000_000.0, Some(1_250_000.0), 1, Some(0)),
         ]
     );
 }
@@ -490,7 +490,7 @@ async fn a_breakdown_lists_the_commonest_values_first_each_bar_by_bar() {
         ]
     );
 
-    assert_eq!(breakdown.groups[2].series[0].p95_ns, Some(2e6));
+    assert_eq!(breakdown.groups[2].series[0].p95_time, Some(2e3));
 }
 
 #[tokio::test]
@@ -777,7 +777,7 @@ async fn figures_that_come_back_masked_are_not_told() {
 
     assert_eq!(overview.total.requests, 3);
     assert_eq!(overview.total.errors, None);
-    assert_eq!(overview.total.p50_ns, None);
+    assert_eq!(overview.total.p50_time, None);
     assert_eq!(overview.latency[0].errors, None);
 
     // The bars as text: time is masked.
@@ -856,9 +856,9 @@ fn red_figures_keep_the_names_clients_read() {
     let figures = || Figures {
         requests: 4,
         errors: Some(1),
-        p50_ns: Some(10.0),
-        p95_ns: Some(20.0),
-        p99_ns: Some(30.0),
+        p50_time: Some(10.0),
+        p95_time: Some(20.0),
+        p99_time: Some(30.0),
     };
     let response = super::TraceRedResponse {
         bucket_time: 60_000_000,
@@ -879,10 +879,10 @@ fn red_figures_keep_the_names_clients_read() {
             "bucketTime": 60_000_000,
             "originTime": 0,
             "scope": "entry",
-            "total": {"requests": 4, "errors": 1, "p50Ns": 10.0, "p95Ns": 20.0, "p99Ns": 30.0},
+            "total": {"requests": 4, "errors": 1, "p50Time": 10.0, "p95Time": 20.0, "p99Time": 30.0},
             "buckets": [{
                 "startTime": 0,
-                "requests": 4, "errors": 1, "p50Ns": 10.0, "p95Ns": 20.0, "p99Ns": 30.0
+                "requests": 4, "errors": 1, "p50Time": 10.0, "p95Time": 20.0, "p99Time": 30.0
             }],
             "latency": []
         })

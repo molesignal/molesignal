@@ -6,7 +6,7 @@
 
 use agent::automations::{
     AutomationOutputs, AutomationTrigger, FindingFilter, IncidentFilter, MAX_CHANNELS,
-    MAX_PROMPT_CHARS, MAX_TIMEOUT_SECS, MIN_TIMEOUT_SECS,
+    MAX_PROMPT_CHARS, MAX_TIMEOUT, MIN_TIMEOUT,
 };
 use domain::{alerting::discovery::FindingKind, notify::connector::NotifyTargetType};
 use kernel::{Error, Result};
@@ -68,16 +68,15 @@ pub fn prompt(raw: &str) -> Result<String> {
     Ok(prompt.to_string())
 }
 
-pub fn timeout(secs: Option<u32>) -> Result<u32> {
-    let secs = secs.unwrap_or(agent::automations::DEFAULT_TIMEOUT_SECS);
+/// The longest a run may take, in microseconds.
+pub fn timeout(timeout: Option<i64>) -> Result<i64> {
+    let timeout = timeout.unwrap_or(agent::automations::DEFAULT_TIMEOUT);
 
-    if !(MIN_TIMEOUT_SECS..=MAX_TIMEOUT_SECS).contains(&secs) {
-        return Err(invalid(format!(
-            "timeout_secs must be between {MIN_TIMEOUT_SECS} and {MAX_TIMEOUT_SECS}"
-        )));
+    if !(MIN_TIMEOUT..=MAX_TIMEOUT).contains(&timeout) {
+        return Err(invalid("timeout must be between 1 and 60 minutes"));
     }
 
-    Ok(secs)
+    Ok(timeout)
 }
 
 fn values(field: &str, values: &[String]) -> Result<Vec<String>> {
@@ -271,9 +270,9 @@ mod tests {
         assert!(name(&"x".repeat(MAX_NAME_CHARS + 1)).is_err());
         assert!(name("a\u{7}b").is_err());
         assert!(prompt("").is_err());
-        assert_eq!(timeout(None).unwrap(), 600);
-        assert!(timeout(Some(30)).is_err());
-        assert!(timeout(Some(3_601)).is_err());
+        assert_eq!(timeout(None).unwrap(), 600_000_000);
+        assert!(timeout(Some(30_000_000)).is_err());
+        assert!(timeout(Some(3_601_000_000)).is_err());
     }
 
     #[test]

@@ -38,7 +38,8 @@ pub struct ToolPolicy {
     pub execution_mode: ToolExecutionMode,
     /// Environment-level overrides, such as `{"production":"single_approval"}`.
     pub environment_overrides: Value,
-    pub timeout_ms: i64,
+    /// Microseconds.
+    pub timeout: i64,
     pub max_calls_per_run: i32,
     pub max_response_bytes: i64,
     pub updated_by: Id,
@@ -124,7 +125,8 @@ pub struct McpServer {
     pub allowed_cidrs: Vec<String>,
     pub follow_redirects: bool,
     pub tls_verify: bool,
-    pub timeout_ms: i64,
+    /// Microseconds.
+    pub timeout: i64,
     pub max_response_bytes: i64,
     pub enabled: bool,
     pub status: String,
@@ -157,7 +159,8 @@ pub struct McpServerInput {
     pub allowed_cidrs: Vec<String>,
     pub follow_redirects: bool,
     pub tls_verify: bool,
-    pub timeout_ms: i64,
+    /// Microseconds.
+    pub timeout: i64,
     pub max_response_bytes: i64,
     pub enabled: bool,
     pub created_by: Id,

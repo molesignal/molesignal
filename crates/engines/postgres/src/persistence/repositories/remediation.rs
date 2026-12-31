@@ -159,7 +159,7 @@ impl PgRemediationRepository {
             } else {
                 RemediationRisk::L2
             },
-            verify_after_secs: u32::try_from(verify_after).unwrap_or_default(),
+            verify_after: i64::from(verify_after.max(0)) * 1_000_000,
             verify_by: if verify_by == "rule_healthy" {
                 VerifyBy::RuleHealthy
             } else {
@@ -261,7 +261,7 @@ impl RemediationRepository for PgRemediationRepository {
             RemediationRisk::L2 => "l2",
             RemediationRisk::L3 => "l3",
         })
-        .bind(i32::try_from(action.verify_after_secs).unwrap_or(i32::MAX))
+        .bind(i32::try_from(action.verify_after / 1_000_000).unwrap_or(i32::MAX))
         .bind(match action.verify_by {
             VerifyBy::IncidentResolved => "incident_resolved",
             VerifyBy::RuleHealthy => "rule_healthy",

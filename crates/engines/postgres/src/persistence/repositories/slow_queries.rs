@@ -46,10 +46,11 @@ fn row_to(r: sqlx::postgres::PgRow) -> SlowQuery {
         statement: r.try_get("statement").unwrap_or_default(),
         scanned_rows: r.try_get::<i64, _>("scanned_rows").unwrap_or_default(),
         returned_rows: r.try_get::<i64, _>("returned_rows").unwrap_or_default(),
-        took_ms: r.try_get::<i64, _>("took_ms").unwrap_or_default(),
-        time_range_secs: r
+        duration: r.try_get::<i64, _>("took_ms").unwrap_or_default() * 1_000,
+        time_range: r
             .try_get::<Option<i64>, _>("time_range_secs")
-            .unwrap_or_default(),
+            .unwrap_or_default()
+            .map(|secs| secs * 1_000_000),
         hit_count: r.try_get::<i64, _>("hit_count").unwrap_or_default(),
         first_seen: r
             .try_get::<TimestampMicros, _>("first_seen")
@@ -87,8 +88,9 @@ impl SlowQueryRepository for PgSlowQueryRepository {
         .bind(&q.statement)
         .bind(q.scanned_rows)
         .bind(q.returned_rows)
-        .bind(q.took_ms)
-        .bind(q.time_range_secs)
+        // 列按毫秒 / 秒存。
+        .bind(q.duration / 1_000)
+        .bind(q.time_range.map(|range| range / 1_000_000))
         .bind(q.last_seen)
         .execute(&self.pool)
         .await

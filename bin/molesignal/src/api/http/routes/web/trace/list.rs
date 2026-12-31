@@ -99,8 +99,10 @@ pub struct TraceListItem {
     pub trace_id: String,
     pub service: String,
     pub operation: String,
-    pub start_ns: i64,
-    pub duration_ms: f64,
+    /// When the trace began, in epoch microseconds.
+    pub start_time: i64,
+    /// How long the trace took, in microseconds.
+    pub duration: i64,
     pub span_count: i64,
     pub error_count: i64,
     /// The status of the trace's root Span: `OK`, `ERROR` or `UNSET`.
@@ -116,9 +118,27 @@ pub struct TraceListItem {
 #[derive(Clone, Debug)]
 pub(super) struct TraceListRow {
     item: TraceListItem,
+    /// The start and duration as the summary keeps them, in nanoseconds: the
+    /// list is sorted and paged by these, finer than the answer shows them.
+    start_ns: i64,
     duration_ns: i64,
     /// The Span the trace's summary was written from: its root.
     root_span_id: String,
+}
+
+impl TraceListRow {
+    /// A row of the list, from the start and duration the summary keeps in nanoseconds.
+    fn new(mut item: TraceListItem, start_ns: i64, duration_ns: i64, root_span_id: String) -> Self {
+        item.start_time = start_ns.div_euclid(1_000);
+        item.duration = duration_ns / 1_000;
+
+        Self {
+            item,
+            start_ns,
+            duration_ns,
+            root_span_id,
+        }
+    }
 }
 
 fn default_trace_page_size() -> usize {
@@ -356,8 +376,8 @@ mod tests {
             trace_id: "t1".into(),
             service: "api".into(),
             operation: "GET /".into(),
-            start_ns: 1,
-            duration_ms: 2.5,
+            start_time: 1,
+            duration: 2_500,
             span_count: 3,
             error_count: 0,
             status: "OK".into(),
@@ -371,8 +391,8 @@ mod tests {
                 "traceId": "t1",
                 "service": "api",
                 "operation": "GET /",
-                "startNs": 1,
-                "durationMs": 2.5,
+                "startTime": 1,
+                "duration": 2_500,
                 "spanCount": 3,
                 "errorCount": 0,
                 "status": "OK",

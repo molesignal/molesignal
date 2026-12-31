@@ -60,11 +60,11 @@ async fn embedded_probe_distinguishes_test_and_operational_runs() {
                 }
             },
             "schedule": { "kind": "interval", "everySeconds": 60 },
-            "timeoutMillis": 5_000,
+            "timeout": 5_000_000,
             "maxRetries": 0,
             "consecutiveFailures": 1,
             "consecutiveRecoveries": 2,
-            "freshnessSeconds": 60,
+            "freshness": 60_000_000,
             "locationPolicy": { "kind": "any" },
             "locationIds": ["builtin-local"],
             "teamId": null,

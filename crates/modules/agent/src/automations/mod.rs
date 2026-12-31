@@ -39,10 +39,10 @@ pub const MAX_PROMPT_CHARS: usize = 8_000;
 pub const MAX_CHANNELS: usize = 5;
 /// The maximum length in characters of `text` in the request body for an API trigger.
 pub const MAX_INPUT_CHARS: usize = 8_000;
-/// The default maximum run duration, configurable from 1 to 60 minutes.
-pub const DEFAULT_TIMEOUT_SECS: u32 = 600;
-pub const MIN_TIMEOUT_SECS: u32 = 60;
-pub const MAX_TIMEOUT_SECS: u32 = 3_600;
+/// The default maximum run duration in microseconds, configurable from 1 to 60 minutes.
+pub const DEFAULT_TIMEOUT: i64 = 600_000_000;
+pub const MIN_TIMEOUT: i64 = 60_000_000;
+pub const MAX_TIMEOUT: i64 = 3_600_000_000;
 /// The minimum interval between manual runs.
 pub const MANUAL_RUN_INTERVAL_MICROS: i64 = 60_000_000;
 /// The number of run records retained per rule; older records are deleted.
@@ -184,7 +184,8 @@ pub struct Automation {
     pub run_as_user_id: Id,
     /// The interface language at save time, used for both answers and notifications.
     pub language: String,
-    pub timeout_secs: u32,
+    /// The maximum run duration, in microseconds.
+    pub timeout: i64,
     /// The built-in template used to create the rule.
     pub template: Option<String>,
     /// The API trigger token's prefix; empty when there is no token.

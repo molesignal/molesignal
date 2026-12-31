@@ -359,7 +359,7 @@ impl NotifyDeliveryRepository for MemoryStore {
         delivery.status = completion.status;
         delivery.error_code = completion.error_code;
         delivery.error_message = completion.error_message;
-        delivery.latency_ms = completion.latency_ms;
+        delivery.latency = completion.latency;
         delivery.delivered_at = completion.delivered_at;
         Ok(delivery.clone())
     }
@@ -488,12 +488,9 @@ impl NotifyDeliveryRepository for MemoryStore {
                     && delivery.acknowledged_at.is_none()
                     && delivery.escalated_at.is_none()
                     && delivery.delivered_at.is_some_and(|delivered_at| {
-                        policy.ack_timeout_seconds.is_some_and(|seconds| {
-                            delivered_at
-                                .0
-                                .saturating_add(i64::from(seconds) * 1_000_000)
-                                <= now.0
-                        })
+                        policy
+                            .ack_timeout
+                            .is_some_and(|timeout| delivered_at.0.saturating_add(timeout) <= now.0)
                     })
                     && policy.escalation_config.is_some()
             })
@@ -1576,9 +1573,9 @@ async fn falls_back_from_user_to_team_and_organization_and_deduplicates_success(
             template_id: None,
             channel_templates: Default::default(),
             fallback_config: NotifyFallbackConfig::default(),
-            ack_timeout_seconds: None,
+            ack_timeout: None,
             escalation_config: None,
-            merge_window_secs: None,
+            merge_window: None,
             time: None,
             enabled: true,
             priority: 100,
@@ -1710,7 +1707,7 @@ async fn falls_back_from_user_to_team_and_organization_and_deduplicates_success(
 
     policy.delivery_mode = NotifyDeliveryMode::PreferUser;
     policy.delivery_config = NotifyDeliveryConfig::default();
-    policy.ack_timeout_seconds = Some(1);
+    policy.ack_timeout = Some(1_000_000);
     policy.escalation_config = Some(serde_json::json!({
         "recipientResolver": "static_test",
         "resolverConfig": {
@@ -1888,9 +1885,9 @@ async fn alert_order(
             template_id: None,
             channel_templates: Default::default(),
             fallback_config: NotifyFallbackConfig::default(),
-            ack_timeout_seconds: None,
+            ack_timeout: None,
             escalation_config: None,
-            merge_window_secs: None,
+            merge_window: None,
             time: None,
             enabled: true,
             priority: 100,
@@ -2226,7 +2223,7 @@ async fn a_policy_merge_window_lists_alerts_to_one_chat_in_one_message() {
         NotifyPolicyRepository::get(store.as_ref(), &org, &Id::from_string("policy-a"))
             .await
             .unwrap();
-    policy.merge_window_secs = Some(60);
+    policy.merge_window = Some(60_000_000);
     NotifyPolicyRepository::update(store.as_ref(), policy)
         .await
         .unwrap();
@@ -2271,7 +2268,7 @@ async fn webhooks_are_never_merged() {
         NotifyPolicyRepository::get(store.as_ref(), &org, &Id::from_string("policy-a"))
             .await
             .unwrap();
-    policy.merge_window_secs = Some(60);
+    policy.merge_window = Some(60_000_000);
     NotifyPolicyRepository::update(store.as_ref(), policy)
         .await
         .unwrap();
@@ -2383,9 +2380,9 @@ async fn a_built_in_policy_keeps_its_name_and_is_turned_off_rather_than_deleted(
         template_id: policy.template_id.clone(),
         channel_templates: policy.channel_templates.clone(),
         fallback_config: policy.fallback_config.clone(),
-        ack_timeout_seconds: policy.ack_timeout_seconds,
+        ack_timeout: policy.ack_timeout,
         escalation_config: policy.escalation_config.clone(),
-        merge_window_secs: policy.merge_window_secs,
+        merge_window: policy.merge_window,
         time: policy.time.clone(),
         enabled: policy.enabled,
         priority: policy.priority,
@@ -2751,7 +2748,7 @@ async fn a_silence_holds_the_acknowledgement_escalation_of_a_policy() {
         NotifyPolicyRepository::get(store.as_ref(), &org, &Id::from_string("policy-a"))
             .await
             .unwrap();
-    policy.ack_timeout_seconds = Some(60);
+    policy.ack_timeout = Some(60_000_000);
     policy.escalation_config = Some(serde_json::json!({
         "recipientResolver": "static_test",
         "resolverConfig": {"userId": "user-a"},
@@ -2868,9 +2865,9 @@ async fn a_budget_past_its_limit_is_told_once_until_its_limit_changes() {
             template_id: None,
             channel_templates: Default::default(),
             fallback_config: NotifyFallbackConfig::default(),
-            ack_timeout_seconds: None,
+            ack_timeout: None,
             escalation_config: None,
-            merge_window_secs: None,
+            merge_window: None,
             time: None,
             enabled: true,
             priority: 100,

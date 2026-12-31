@@ -56,15 +56,17 @@ pub struct CreateMonitorInput {
     pub description: String,
     pub spec: MonitorSpec,
     pub schedule: MonitorSchedule,
-    pub timeout_millis: u32,
+    /// Microseconds.
+    pub timeout: i64,
     #[serde(default)]
     pub max_retries: u8,
     #[serde(default = "default_failure_threshold")]
     pub consecutive_failures: u32,
     #[serde(default = "default_recovery_threshold")]
     pub consecutive_recoveries: u32,
+    /// Microseconds.
     #[serde(default = "default_freshness")]
-    pub freshness_seconds: u32,
+    pub freshness: i64,
     #[serde(default = "default_location_policy")]
     pub location_policy: MultiLocationPolicy,
     #[serde(default)]
@@ -97,8 +99,9 @@ const fn default_recovery_threshold() -> u32 {
     2
 }
 
-const fn default_freshness() -> u32 {
-    300
+/// Five minutes.
+const fn default_freshness() -> i64 {
+    300_000_000
 }
 
 fn default_location_policy() -> MultiLocationPolicy {
@@ -123,11 +126,11 @@ pub(super) fn build_revision(
         number,
         spec: input.spec,
         schedule: input.schedule,
-        timeout_millis: input.timeout_millis,
+        timeout: input.timeout,
         max_retries: input.max_retries,
         consecutive_failures: input.consecutive_failures,
         consecutive_recoveries: input.consecutive_recoveries,
-        freshness_seconds: input.freshness_seconds,
+        freshness: input.freshness,
         location_policy: input.location_policy,
         location_ids: input.location_ids,
         escalation_policy_id: input.escalation_policy_id,

@@ -130,7 +130,7 @@ impl McpService {
         }
 
         // 调用方可能按工具策略收紧了时限与应答上限。
-        runtime.server.timeout_ms = server.timeout_ms;
+        runtime.server.timeout = server.timeout;
         runtime.server.max_response_bytes = server.max_response_bytes;
 
         let policy = self.policy_for(&runtime.server).await?;
@@ -360,7 +360,7 @@ mod tests {
             allowed_cidrs: Vec::new(),
             follow_redirects: false,
             tls_verify: true,
-            timeout_ms: 10_000,
+            timeout: 10_000_000,
             max_response_bytes: 1_048_576,
             enabled: true,
             status: "healthy".into(),

@@ -50,13 +50,13 @@ impl Default for TransportOptions {
 }
 
 impl TransportOptions {
-    /// Constructs from `timeout_ms` in the model service configuration; uses the default if not
-    /// positive.
-    pub fn from_timeout_ms(timeout_ms: i64) -> Self {
-        let idle_timeout = u64::try_from(timeout_ms)
+    /// Constructs from the `timeout` of the model service configuration, in microseconds; uses
+    /// the default if not positive.
+    pub fn from_timeout(timeout: i64) -> Self {
+        let idle_timeout = u64::try_from(timeout)
             .ok()
-            .filter(|millis| *millis > 0)
-            .map(Duration::from_millis)
+            .filter(|micros| *micros > 0)
+            .map(Duration::from_micros)
             .unwrap_or(DEFAULT_IDLE_TIMEOUT);
 
         Self {
@@ -192,19 +192,19 @@ mod tests {
 
     #[test]
     fn timeout_comes_from_the_provider_setting_or_the_default() {
-        let configured = TransportOptions::from_timeout_ms(45_000);
+        let configured = TransportOptions::from_timeout(45_000_000);
         assert_eq!(configured.idle_timeout, Duration::from_secs(45));
         assert_eq!(configured.connect_timeout(), CONNECT_TIMEOUT_CAP);
 
-        let short = TransportOptions::from_timeout_ms(3_000);
+        let short = TransportOptions::from_timeout(3_000_000);
         assert_eq!(short.connect_timeout(), Duration::from_secs(3));
 
         assert_eq!(
-            TransportOptions::from_timeout_ms(0).idle_timeout,
+            TransportOptions::from_timeout(0).idle_timeout,
             DEFAULT_IDLE_TIMEOUT
         );
         assert_eq!(
-            TransportOptions::from_timeout_ms(-5).idle_timeout,
+            TransportOptions::from_timeout(-5).idle_timeout,
             DEFAULT_IDLE_TIMEOUT
         );
     }

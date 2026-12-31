@@ -52,7 +52,7 @@ mod tests {
             columns: vec!["n".into()],
             rows: vec![vec![Value::from(1)]],
             scanned_rows: 10,
-            took_ms: 2,
+            duration: 2,
             federation: None,
         }
     }

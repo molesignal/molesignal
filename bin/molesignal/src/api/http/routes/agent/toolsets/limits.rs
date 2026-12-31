@@ -33,10 +33,10 @@ pub fn chat_limits(profile: Option<&AgentProfile>) -> LoopLimits {
             .filter(|calls| *calls > 0)
             .unwrap_or(CHAT_MAX_TOOL_CALLS),
         max_duration: Some(
-            u64::try_from(profile.max_investigation_secs)
+            u64::try_from(profile.max_investigation_time)
                 .ok()
-                .filter(|secs| *secs > 0)
-                .map(Duration::from_secs)
+                .filter(|micros| *micros > 0)
+                .map(Duration::from_micros)
                 .unwrap_or(CHAT_MAX_DURATION),
         ),
         temperature: Some(profile.temperature.unwrap_or(DEFAULT_TEMPERATURE)),

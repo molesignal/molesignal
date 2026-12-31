@@ -389,7 +389,7 @@ fn policy(policy_id: &str, org_id: &str) -> EscalationPolicy {
         steps: Vec::new(),
         repeat: false,
         max_loops: 1,
-        ack_retrigger_secs: None,
+        ack_retrigger_time: None,
         urgency_rule: Default::default(),
         escalate_low_urgency: false,
     }
@@ -438,7 +438,7 @@ fn world() -> World {
         Arc::new(Incidents::default()),
         Arc::new(NoEvalState),
         Arc::new(NoQueries),
-        5,
+        std::time::Duration::from_secs(5),
     )
     .with_router(routing.router());
 

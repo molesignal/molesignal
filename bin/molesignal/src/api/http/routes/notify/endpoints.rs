@@ -81,7 +81,8 @@ struct EndpointTestRequest {
 struct EndpointTestResponse {
     sent: bool,
     tested_at: i64,
-    elapsed_ms: u64,
+    /// How long the test send took, in microseconds.
+    elapsed_time: i64,
     error: Option<String>,
 }
 
@@ -281,7 +282,7 @@ async fn test(
     Ok(Json(EndpointTestResponse {
         sent: outcome.sent,
         tested_at: outcome.tested_at.0,
-        elapsed_ms: outcome.elapsed_ms,
+        elapsed_time: outcome.elapsed_time,
         error: outcome.error,
     }))
 }

@@ -76,7 +76,7 @@ pub(super) async fn run(
         columns,
         rows,
         scanned_rows: planned.scanned_rows,
-        took_ms: planned.started.elapsed().as_millis() as u64,
+        duration: planned.started.elapsed().as_micros() as u64,
         federation: None,
     })
 }

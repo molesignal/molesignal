@@ -137,7 +137,8 @@ struct ConnectorTypeResponse {
 struct ConnectorTestResponse {
     sent: bool,
     tested_at: i64,
-    elapsed_ms: u64,
+    /// How long the test send took, in microseconds.
+    elapsed_time: i64,
     provider_message_id: Option<String>,
     error: Option<String>,
 }
@@ -378,7 +379,7 @@ async fn test(
     Ok(Json(ConnectorTestResponse {
         sent: outcome.sent,
         tested_at: outcome.tested_at.0,
-        elapsed_ms: outcome.elapsed_ms,
+        elapsed_time: outcome.elapsed_time,
         provider_message_id: outcome.provider_message_id,
         error: outcome.error,
     }))

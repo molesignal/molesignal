@@ -613,7 +613,7 @@ fn policy() -> EscalationPolicy {
         steps: Vec::new(),
         repeat: false,
         max_loops: 1,
-        ack_retrigger_secs: None,
+        ack_retrigger_time: None,
         urgency_rule: Default::default(),
         escalate_low_urgency: false,
     }
@@ -638,7 +638,7 @@ fn world() -> World {
         incidents.clone(),
         Arc::new(NoEvalState),
         Arc::new(NoQueries),
-        5,
+        std::time::Duration::from_secs(5),
     ));
 
     let sources = AlertSources::new(AlertSourcesParts {

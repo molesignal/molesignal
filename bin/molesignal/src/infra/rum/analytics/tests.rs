@@ -244,10 +244,10 @@ async fn a_funnel_counts_the_sessions_that_did_each_step_after_the_one_before() 
     assert_eq!(group.steps[3].from_previous, Some(1.0));
 
     // The sessions took 1000, 1000, 4100 and 200 microseconds to get from the first step to the second.
-    let median = group.steps[1].median_ms.expect("a median");
+    let median = group.steps[1].median_time.expect("a median");
 
-    assert!((0.2..=4.1).contains(&median), "{median}");
-    assert!(group.steps[0].median_ms.is_none());
+    assert!((200..=4_100).contains(&median), "{median}");
+    assert!(group.steps[0].median_time.is_none());
     assert_eq!(group.value, None);
 }
 

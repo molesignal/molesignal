@@ -54,7 +54,7 @@ pub(super) async fn answer(
             slow.record(
                 state,
                 &ctx.org_id,
-                out.took_ms,
+                out.duration,
                 out.scanned_rows,
                 out.rows.len() as u64,
             );
@@ -75,7 +75,7 @@ pub(super) async fn answer(
                     slow.record(
                         &state,
                         &org_id,
-                        finished.took_ms,
+                        finished.duration,
                         finished.scanned_rows,
                         finished.returned_rows,
                     );

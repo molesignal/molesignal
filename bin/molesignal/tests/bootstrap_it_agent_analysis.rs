@@ -139,7 +139,7 @@ async fn http_chat_prompt_metadata_and_archive() {
         base_url: Some(openai.uri()),
         default_model: "gpt-4o".into(),
         enabled: true,
-        timeout_ms: 30_000,
+        timeout: 30_000_000,
         max_tokens: Some(1024),
         price_currency: agent::usage::Currency::USD,
         input_price_per_mtok: None,

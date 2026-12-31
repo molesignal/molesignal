@@ -102,12 +102,13 @@ pub struct NotifyPolicy {
     pub channel_templates: BTreeMap<NotifyChannel, Id>,
     #[serde(default)]
     pub fallback_config: NotifyFallbackConfig,
-    pub ack_timeout_seconds: Option<i32>,
+    /// 发出后多久（微秒，整秒）没人确认就升级；与 `escalation_config` 一起设。
+    pub ack_timeout: Option<i64>,
     pub escalation_config: Option<Value>,
-    /// 告警通知发往同一个接收人与渠道（一个人的飞书、一个群、一个号码）时，这么多秒里的合成一条：
-    /// 第一条照常立刻发，其余排着，窗口结束时合成一条。空着时不合并；Webhook 不合并。
+    /// 告警通知发往同一个接收人与渠道（一个人的飞书、一个群、一个号码）时，这么久（微秒，整秒）里的
+    /// 合成一条：第一条照常立刻发，其余排着，窗口结束时合成一条。空着时不合并；Webhook 不合并。
     #[serde(default)]
-    pub merge_window_secs: Option<u32>,
+    pub merge_window: Option<i64>,
     /// 只在这些时段（或不在这些时段）发，例如节假日改走电话；空着不限。按通知事件发生的时刻判断，
     /// 不满足时这条策略不发，其他策略照常匹配。
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -118,15 +119,17 @@ pub struct NotifyPolicy {
     pub updated_at: TimestampMicros,
 }
 
-/// 合并窗口最短多久：10 秒。
-pub const MIN_MERGE_WINDOW_SECS: u32 = 10;
+/// 合并窗口最短多久：10 秒（微秒）。
+pub const MIN_MERGE_WINDOW: i64 = 10_000_000;
 
-/// 合并窗口最长多久：10 分钟。
-pub const MAX_MERGE_WINDOW_SECS: u32 = 600;
+/// 合并窗口最长多久：10 分钟（微秒）。
+pub const MAX_MERGE_WINDOW: i64 = 600_000_000;
 
-/// 合并窗口要在 10 秒到 10 分钟之间，只有告警类（告警、升级）的策略能设。
-pub fn validate_merge_window(category: NotifyCategory, secs: Option<u32>) -> Result<()> {
-    let Some(secs) = secs else {
+const MICROS_PER_SECOND: i64 = 1_000_000;
+
+/// 合并窗口要在 10 秒到 10 分钟之间、是整秒，只有告警类（告警、升级）的策略能设。
+pub fn validate_merge_window(category: NotifyCategory, window: Option<i64>) -> Result<()> {
+    let Some(window) = window else {
         return Ok(());
     };
 
@@ -136,10 +139,29 @@ pub fn validate_merge_window(category: NotifyCategory, secs: Option<u32>) -> Res
         ));
     }
 
-    if !(MIN_MERGE_WINDOW_SECS..=MAX_MERGE_WINDOW_SECS).contains(&secs) {
+    if !(MIN_MERGE_WINDOW..=MAX_MERGE_WINDOW).contains(&window) || window % MICROS_PER_SECOND != 0 {
         return Err(Error::invalid(format!(
-            "merge_window_secs must be between {MIN_MERGE_WINDOW_SECS} and {MAX_MERGE_WINDOW_SECS}"
+            "mergeWindow must be a whole number of seconds between {} and {} seconds, in microseconds",
+            MIN_MERGE_WINDOW / MICROS_PER_SECOND,
+            MAX_MERGE_WINDOW / MICROS_PER_SECOND
         )));
+    }
+
+    Ok(())
+}
+
+/// 确认超时要是正的整秒（微秒）。
+pub fn validate_ack_timeout(timeout: Option<i64>) -> Result<()> {
+    let Some(timeout) = timeout else {
+        return Ok(());
+    };
+
+    let seconds = timeout / MICROS_PER_SECOND;
+
+    if timeout <= 0 || timeout % MICROS_PER_SECOND != 0 || i32::try_from(seconds).is_err() {
+        return Err(Error::invalid(
+            "notify policy ackTimeout must be a positive whole number of seconds, in microseconds",
+        ));
     }
 
     Ok(())

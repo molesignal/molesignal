@@ -347,6 +347,15 @@ pub struct ConnectorDeliveryResult {
     pub metadata: BTreeMap<String, String>,
 }
 
+impl ConnectorDeliveryResult {
+    /// How long the provider took, in microseconds.
+    pub fn latency(&self) -> i64 {
+        i64::try_from(self.latency_ms)
+            .unwrap_or(i64::MAX)
+            .saturating_mul(1_000)
+    }
+}
+
 /// 品牌差异的唯一扩展点。通知路由层只按 `connector_type` 查注册表，不直接
 /// 判断 Email、Slack、Lark 等具体品牌。
 #[async_trait]

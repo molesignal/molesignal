@@ -4,8 +4,8 @@
 //! Audit activity routes（change `add-ai-anomaly-chat`：可搜索 + 游标分页）。
 //!
 //! `GET /api/v1/audit?from=&to=&actor_kind=&actor=&action=&target_kind=&target_id=&limit=&cursor=`
-//! 返 `{ items, next_cursor, retention_days }`，按 `ts DESC, id DESC` 排序；权限 `AuditRead`
-//! （Admin/Owner）。`retention_days` 是部署级的审计保留天数，0 = 永久保留。
+//! 返 `{ items, nextCursor, retention }`，按 `ts DESC, id DESC` 排序；权限 `AuditRead`
+//! （Admin/Owner）。`retention` 是部署级的审计保留时长（微秒），0 = 永久保留。
 //! `from` / `to` 支持绝对 micros 或相对串 `now` / `now-<N>{s,m,h,d}`。
 
 use agent::usage::Cost;
@@ -31,6 +31,7 @@ pub fn routes() -> Router<AppState> {
 
 const DEFAULT_LIMIT: i64 = 50;
 const MAX_LIMIT: i64 = 200;
+const MICROS_PER_DAY: i64 = 86_400 * 1_000_000;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -96,8 +97,8 @@ fn to_resp(event: AuditEvent) -> Resp {
 struct AuditPage {
     items: Vec<Resp>,
     next_cursor: Option<String>,
-    /// 审计记录保留天数（组织审计与平台审计共用）；0 = 永久保留。
-    retention_days: u32,
+    /// 审计记录保留时长，微秒（组织审计与平台审计共用）；0 = 永久保留。
+    retention: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -258,7 +259,7 @@ async fn query_audit_for_org(
     Ok(Json(AuditPage {
         items: rows.into_iter().map(to_resp).collect(),
         next_cursor,
-        retention_days: settings.audit_retention_days,
+        retention: i64::from(settings.audit_retention_days) * MICROS_PER_DAY,
     }))
 }
 

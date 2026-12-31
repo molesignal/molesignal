@@ -17,7 +17,7 @@ use axum::{
 };
 use domain::iam::{
     IamContext, MAX_SIGNIN_LIMIT_FAILURES, MAX_SIGNIN_LIMIT_INTERVAL_SECS,
-    MAX_SIGNIN_LIMIT_LOCK_MINUTES, SigninLimits, permission,
+    MAX_SIGNIN_LIMIT_LOCK_TIME, SIGNIN_LIMIT_LOCK_TIME_UNIT, SigninLimits, permission,
 };
 use kernel::{Error, Result, time::TimestampMicros};
 use serde::Serialize;
@@ -83,9 +83,12 @@ fn validated(limits: &SigninLimits) -> Result<()> {
         )));
     }
 
-    if !(1..=MAX_SIGNIN_LIMIT_LOCK_MINUTES).contains(&limits.lock_minutes) {
+    if !(SIGNIN_LIMIT_LOCK_TIME_UNIT..=MAX_SIGNIN_LIMIT_LOCK_TIME).contains(&limits.lock_time)
+        || limits.lock_time % SIGNIN_LIMIT_LOCK_TIME_UNIT != 0
+    {
         return Err(Error::invalid(format!(
-            "lock_minutes must be between 1 and {MAX_SIGNIN_LIMIT_LOCK_MINUTES}"
+            "lockTime must be whole minutes between {SIGNIN_LIMIT_LOCK_TIME_UNIT} and \
+             {MAX_SIGNIN_LIMIT_LOCK_TIME} microseconds (1 minute to 1 day)"
         )));
     }
 
@@ -170,9 +173,13 @@ mod tests {
             assert!(validated(&limits).is_err());
         }
 
-        for lock_minutes in [0, MAX_SIGNIN_LIMIT_LOCK_MINUTES + 1] {
+        for lock_time in [
+            0,
+            SIGNIN_LIMIT_LOCK_TIME_UNIT + 1,
+            MAX_SIGNIN_LIMIT_LOCK_TIME + SIGNIN_LIMIT_LOCK_TIME_UNIT,
+        ] {
             let limits = SigninLimits {
-                lock_minutes,
+                lock_time,
                 ..SigninLimits::default()
             };
 
@@ -198,7 +205,7 @@ mod tests {
                 "sourceFailures": 30,
                 "accountFailures": 20,
                 "accountIntervalSecs": 60,
-                "lockMinutes": 15,
+                "lockTime": 900_000_000,
                 "source": {
                     "address": "203.0.113.7",
                     "counted": true,

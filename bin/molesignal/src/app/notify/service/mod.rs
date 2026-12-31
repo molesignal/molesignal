@@ -79,7 +79,8 @@ pub struct UpdateUserNotifyEndpoint {
 pub struct ConnectorTestOutcome {
     pub sent: bool,
     pub tested_at: TimestampMicros,
-    pub elapsed_ms: u64,
+    /// How long the test send took, in microseconds.
+    pub elapsed_time: i64,
     pub provider_message_id: Option<String>,
     pub error: Option<String>,
 }

@@ -223,15 +223,15 @@ impl RealToolDispatcher {
             super::builtin_execution::execute(&self.state, &invocation, kind, call.arguments);
 
         let result = if kind.spec().annotations.read_only {
-            let timeout_ms = self
+            let timeout = self
                 .resolution
                 .tool_policy(kind.name())
-                .map(|policy| policy.timeout_ms)
-                .unwrap_or(30_000);
+                .map(|policy| policy.timeout)
+                .unwrap_or(30_000_000);
 
-            let timeout_ms = u64::try_from(timeout_ms.max(1)).unwrap_or(u64::MAX);
+            let timeout = u64::try_from(timeout.max(1)).unwrap_or(u64::MAX);
 
-            tokio::time::timeout(Duration::from_millis(timeout_ms), execution)
+            tokio::time::timeout(Duration::from_micros(timeout), execution)
                 .await
                 .map_err(|_| Error::unavailable(format!("tool `{}` timed out", kind.name())))??
         } else {
@@ -291,7 +291,7 @@ impl RealToolDispatcher {
             .ok_or_else(|| Error::internal("MCP tool references a missing server"))?;
 
         if let Some(policy) = self.resolution.tool_policy(&call.name) {
-            server.timeout_ms = server.timeout_ms.min(policy.timeout_ms);
+            server.timeout = server.timeout.min(policy.timeout);
             server.max_response_bytes = server.max_response_bytes.min(policy.max_response_bytes);
         }
 
@@ -352,7 +352,7 @@ impl RealToolDispatcher {
         started: Instant,
         outcome: &Result<ToolResult>,
     ) -> Result<()> {
-        let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+        let duration = i64::try_from(started.elapsed().as_micros()).unwrap_or(i64::MAX);
 
         let (status, error) = match outcome {
             Ok(result) if result.is_error => ("error", result.first_text()),
@@ -396,7 +396,7 @@ impl RealToolDispatcher {
                 output_summary,
                 status: status.into(),
                 error,
-                duration_ms,
+                duration,
                 called_by: Id(ctx.principal_id().to_string()),
                 call_source: if ctx.investigation_id().is_some() {
                     "investigation"

@@ -296,7 +296,7 @@ async fn the_stream_ends_with_what_the_query_scanned_and_took() {
     let stats = stats(&messages);
 
     assert_eq!(stats["scannedRows"], json!(1200));
-    assert_eq!(stats["tookMs"], json!(finished.took_ms));
+    assert_eq!(stats["duration"], json!(finished.duration));
 
     let stream = messages.concat();
     let reader = StreamReader::try_new(stream.as_slice(), None).unwrap();
@@ -423,7 +423,7 @@ async fn the_shared_batch_sample_reads_as_the_encoder_writes() {
             "columns": columns,
             "rows": rows,
             "scannedRows": 1200,
-            "tookMs": finished.unwrap().took_ms,
+            "duration": finished.unwrap().duration,
         });
 
         std::fs::write(BATCH_SAMPLE, messages.concat()).unwrap();
@@ -437,7 +437,7 @@ async fn the_shared_batch_sample_reads_as_the_encoder_writes() {
     let committed = std::fs::read(BATCH_SAMPLE)
         .expect("contracts/query-arrow/batches.arrows; see that folder's README");
 
-    // `tookMs` differs from run to run; everything a reader decodes does not.
+    // `duration` differs from run to run; everything a reader decodes does not.
     assert_eq!(
         read_back(&[Bytes::from(committed)]),
         read_back(&messages),

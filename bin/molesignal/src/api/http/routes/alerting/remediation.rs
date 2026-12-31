@@ -81,7 +81,7 @@ struct ActionReq {
     #[serde(default)]
     risk: RemediationRisk,
     #[serde(default)]
-    verify_after_secs: u32,
+    verify_after: i64,
     #[serde(default)]
     verify_by: VerifyBy,
     #[serde(default = "enabled_by_default")]
@@ -109,7 +109,7 @@ impl ActionReq {
                 .collect(),
             team_ids: self.team_ids,
             risk: self.risk,
-            verify_after_secs: self.verify_after_secs,
+            verify_after: self.verify_after,
             verify_by: self.verify_by,
             enabled: self.enabled,
             secrets_set: Vec::new(),

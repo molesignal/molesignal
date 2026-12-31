@@ -458,7 +458,7 @@ impl FederatedDistributedEngine {
                 columns: Vec::new(),
                 rows: Vec::new(),
                 scanned_rows: 0,
-                took_ms: started.elapsed().as_millis() as u64,
+                duration: started.elapsed().as_micros() as u64,
                 federation,
             });
         }
@@ -539,7 +539,7 @@ impl FederatedDistributedEngine {
             columns,
             rows,
             scanned_rows,
-            took_ms: started.elapsed().as_millis() as u64,
+            duration: started.elapsed().as_micros() as u64,
             federation,
         })
     }

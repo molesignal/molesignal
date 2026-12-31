@@ -27,7 +27,8 @@ pub struct TopologyNode {
     pub id: String,
     pub name: String,
     pub error_rate: f64,
-    pub p95_ms: f64,
+    /// Microseconds.
+    pub p95_time: i64,
     pub rps: f64,
     pub span_count: i64,
 }
@@ -39,7 +40,8 @@ pub struct TopologyEdge {
     pub target: String,
     pub rps: f64,
     pub err_rate: f64,
-    pub p95_ms: f64,
+    /// Microseconds.
+    pub p95_time: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -95,7 +97,7 @@ pub fn aggregate(samples: &[RawEdgeSample<'_>], window_micros: i64) -> TopologyR
             id: name.clone(),
             name,
             error_rate: safe_ratio(acc.error_count, acc.request_count),
-            p95_ms: (acc.p95_us_max as f64) / 1_000.0,
+            p95_time: acc.p95_us_max,
             rps: (acc.request_count as f64) / window_secs.max(f64::EPSILON),
             span_count: acc.request_count as i64,
         })
@@ -110,7 +112,7 @@ pub fn aggregate(samples: &[RawEdgeSample<'_>], window_micros: i64) -> TopologyR
             target: dst,
             rps: (acc.request_count as f64) / window_secs.max(f64::EPSILON),
             err_rate: safe_ratio(acc.error_count, acc.request_count),
-            p95_ms: (acc.p95_us_max as f64) / 1_000.0,
+            p95_time: acc.p95_us_max,
         })
         .collect();
 
@@ -156,7 +158,7 @@ mod tests {
         assert_eq!(r.edges.len(), 1);
         let e = &r.edges[0];
         assert!((e.err_rate - 12.0 / 150.0).abs() < 1e-9);
-        assert!((e.p95_ms - 8.0).abs() < 1e-9);
+        assert_eq!(e.p95_time, 8_000);
         assert!((e.rps - 2.5).abs() < 1e-9);
     }
 

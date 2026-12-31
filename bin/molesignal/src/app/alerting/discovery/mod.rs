@@ -236,7 +236,7 @@ impl Read {
 
 /// 自动发现规则看到的「查询结果」：命中的每条进行中的发现一行，按发现、种类、对象拆分，值是
 /// 严重度的档位。
-pub fn findings_result(findings: &[Finding], query: &DiscoveryQuery, took_ms: u64) -> QueryResult {
+pub fn findings_result(findings: &[Finding], query: &DiscoveryQuery, duration: u64) -> QueryResult {
     let rows: Vec<Vec<serde_json::Value>> = findings
         .iter()
         .filter(|finding| finding.is_open() && query.matches(finding))
@@ -262,7 +262,7 @@ pub fn findings_result(findings: &[Finding], query: &DiscoveryQuery, took_ms: u6
         columns,
         scanned_rows: rows.len() as u64,
         rows,
-        took_ms,
+        duration,
         federation: None,
     }
 }

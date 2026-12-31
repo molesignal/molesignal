@@ -34,8 +34,8 @@ pub struct AlertingService {
     pub escalations: Arc<dyn EscalationPolicyRepository>,
     notify_engine: Option<Arc<NotifyEngine>>,
     lifecycle_sink: Option<Arc<dyn AlertIncidentLifecycleSink>>,
-    /// 升级步骤省略 `ack_timeout_secs` 时的取值（`[alert].default_ack_timeout_secs`）。
-    default_ack_timeout_secs: u32,
+    /// 升级步骤省略确认超时时的取值（`[alert].default_ack_timeout`）。
+    default_ack_timeout: std::time::Duration,
     /// 规则变更后通知实时告警匹配器重新加载。
     realtime_alerts: Option<Arc<RealtimeAlerts>>,
     /// 事件的时间线：确认、解决记在这里。
@@ -56,7 +56,7 @@ impl AlertingService {
             escalations,
             notify_engine: None,
             lifecycle_sink: None,
-            default_ack_timeout_secs: settings::AlertSettings::default().default_ack_timeout_secs,
+            default_ack_timeout: settings::AlertSettings::default().default_ack_timeout,
             realtime_alerts: None,
             timeline: None,
         }
@@ -78,8 +78,8 @@ impl AlertingService {
         }
     }
 
-    pub fn with_default_ack_timeout_secs(mut self, secs: u32) -> Self {
-        self.default_ack_timeout_secs = secs;
+    pub fn with_default_ack_timeout(mut self, timeout: std::time::Duration) -> Self {
+        self.default_ack_timeout = timeout;
         self
     }
 
@@ -87,7 +87,7 @@ impl AlertingService {
     pub fn escalation_steps(&self, inputs: Vec<EscalationStepInput>) -> Vec<EscalationStep> {
         inputs
             .into_iter()
-            .map(|input| input.into_step(self.default_ack_timeout_secs))
+            .map(|input| input.into_step(self.default_ack_timeout))
             .collect()
     }
 

@@ -119,7 +119,7 @@ mod tests {
             columns: vec!["session.id".into(), "session.revision".into()],
             rows: vec![vec![json!("s-1"), json!(7)], vec![json!("s-1"), json!(6)]],
             scanned_rows: 2,
-            took_ms: 1,
+            duration: 1,
             federation: None,
         });
 

@@ -21,9 +21,9 @@ const STATEMENT_CHARS: usize = 8_000;
 const REQUIREMENTS_CHARS: usize = 2_000;
 const MODEL_CHARS: usize = 255;
 const TARGET_CHARS: usize = 512;
-/// 一次巡检至少看五分钟，至多看一周。
-const MIN_WINDOW_SECS: i64 = 5 * 60;
-const MAX_WINDOW_SECS: i64 = 7 * 24 * 3600;
+/// 一次巡检至少看五分钟，至多看一周（微秒）。
+const MIN_WINDOW: i64 = 5 * 60 * 1_000_000;
+const MAX_WINDOW: i64 = 7 * 24 * 3600 * 1_000_000;
 const MAX_ROUTES: usize = 10;
 
 #[derive(Debug, Clone)]
@@ -31,7 +31,7 @@ pub struct InspectionInput {
     pub name: String,
     pub stream: String,
     pub statement: String,
-    pub window_secs: i64,
+    pub window: i64,
     pub requirements: String,
     pub schedule: InspectionSchedule,
     pub timezone: String,
@@ -49,7 +49,7 @@ pub(super) struct ValidInput {
     pub name: String,
     pub stream: String,
     pub statement: String,
-    pub window_secs: i64,
+    pub window: i64,
     pub requirements: String,
     pub schedule: InspectionSchedule,
     pub timezone: Tz,
@@ -82,13 +82,13 @@ pub(super) fn validate(input: InspectionInput, limits: &InspectionLimits) -> Res
         REQUIREMENTS_CHARS,
     )?;
 
-    if !(MIN_WINDOW_SECS..=MAX_WINDOW_SECS).contains(&input.window_secs) {
+    if !(MIN_WINDOW..=MAX_WINDOW).contains(&input.window) {
         return Err(Error::invalid(format!(
-            "window_secs must be between {MIN_WINDOW_SECS} and {MAX_WINDOW_SECS}"
+            "window must be between {MIN_WINDOW} and {MAX_WINDOW} microseconds"
         )));
     }
 
-    schedule::validate(&input.schedule, limits.min_interval_secs)?;
+    schedule::validate(&input.schedule, limits.min_interval.as_secs())?;
     let timezone = schedule::parse_timezone(&input.timezone)?;
     let provider_id = bounded("provider_id", input.provider_id.trim(), 1, 64)?;
 
@@ -107,7 +107,7 @@ pub(super) fn validate(input: InspectionInput, limits: &InspectionLimits) -> Res
         name,
         stream,
         statement,
-        window_secs: input.window_secs,
+        window: input.window,
         requirements,
         schedule: input.schedule,
         timezone,
@@ -170,7 +170,7 @@ pub(super) mod tests {
     use super::*;
 
     pub(in crate::app::log_inspection) fn limits() -> InspectionLimits {
-        InspectionLimits::new(3600, 20, 2, 300, 30)
+        InspectionLimits::from_settings(&settings::LogInspectionSettings::default())
     }
 
     pub(in crate::app::log_inspection) fn input() -> InspectionInput {
@@ -178,7 +178,7 @@ pub(super) mod tests {
             name: "  payments  ".into(),
             stream: "app_logs".into(),
             statement: " level = 'ERROR' ".into(),
-            window_secs: 3600,
+            window: 3_600_000_000,
             requirements: String::new(),
             schedule: InspectionSchedule::Interval { every_minutes: 60 },
             timezone: "Asia/Shanghai".into(),
@@ -220,8 +220,10 @@ pub(super) mod tests {
             ("long name", |input| input.name = "x".repeat(121)),
             ("no stream", |input| input.stream = String::new()),
             ("the audit trail", |input| input.stream = "_audit".into()),
-            ("short window", |input| input.window_secs = 60),
-            ("long window", |input| input.window_secs = 8 * 24 * 3600),
+            ("short window", |input| input.window = 60_000_000),
+            ("long window", |input| {
+                input.window = 8 * 24 * 3600 * 1_000_000
+            }),
             ("unknown time zone", |input| input.timezone = "Local".into()),
             ("no model configuration", |input| {
                 input.provider_id = " ".into()

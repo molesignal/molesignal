@@ -68,7 +68,7 @@ fn a_range_result_is_read_into_series_in_time_order() {
             vec![json!(2), Value::Null, json!("b")],
         ],
         scanned_rows: 4,
-        took_ms: 0,
+        duration: 0,
         federation: None,
     };
 

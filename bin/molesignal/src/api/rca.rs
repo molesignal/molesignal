@@ -305,7 +305,7 @@ impl RcaGenerator {
             Provider::parse(&provider.provider)?,
             provider.base_url.clone(),
             key,
-            TransportOptions::from_timeout_ms(provider.timeout_ms),
+            TransportOptions::from_timeout(provider.timeout),
         )?;
 
         let rendered = render_prompt(&tmpl.body, &render_vars(incident, locale));
@@ -403,7 +403,7 @@ mod tests {
             base_url: None,
             default_model: "gpt-x".into(),
             enabled,
-            timeout_ms: 30000,
+            timeout: 30_000_000,
             max_tokens: None,
             price_currency: agent::usage::Currency::USD,
             input_price_per_mtok: None,

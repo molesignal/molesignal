@@ -30,8 +30,8 @@ mod organization;
 mod personal;
 
 pub(crate) use issue::{
-    RequestedScope, TokenSpec, expires_at, issue_scope, new_token, service_account_scope,
-    validate_name,
+    MICROS_PER_DAY, RequestedScope, TokenSpec, expires_at, issue_scope, new_token,
+    service_account_scope, validate_name,
 };
 
 pub fn routes() -> Router<AppState> {

@@ -125,7 +125,7 @@ impl NotifyEngine {
         organization_id: &Id,
         input: &NotifyPolicyInput,
     ) -> Result<()> {
-        match (&input.ack_timeout_seconds, &input.escalation_config) {
+        match (&input.ack_timeout, &input.escalation_config) {
             (None, None) => return Ok(()),
             (Some(_), None) | (None, Some(_)) => {
                 return Err(Error::invalid(
@@ -259,9 +259,9 @@ fn escalation_policy(policy: &NotifyPolicy, config: EscalationConfig) -> NotifyP
         fallback_config: config
             .fallback_config
             .unwrap_or_else(|| policy.fallback_config.clone()),
-        ack_timeout_seconds: None,
+        ack_timeout: None,
         escalation_config: None,
-        merge_window_secs: None,
+        merge_window: None,
         time: None,
         enabled: true,
         priority: policy.priority,

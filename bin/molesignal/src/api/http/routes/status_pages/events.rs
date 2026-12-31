@@ -74,10 +74,11 @@ struct EventWriteRequest {
     /// Omitted, new maintenance takes the default and an edit changes nothing.
     #[serde(default)]
     auto_start: Option<bool>,
-    /// Planned maintenance only: minutes before the planned start at which
-    /// subscribers are reminded, zero for no reminder. Omitted like `auto_start`.
+    /// Planned maintenance only: how long before the planned start subscribers
+    /// are reminded, in microseconds (whole minutes), zero for no reminder.
+    /// Omitted like `auto_start`.
     #[serde(default)]
-    reminder_minutes: Option<i32>,
+    reminder_lead_time: Option<i64>,
     /// By when the first published update promises the next one.
     #[serde(default)]
     next_update_at: Option<TimestampMicros>,
@@ -104,7 +105,7 @@ impl EventWriteRequest {
             component_ids: self.component_ids,
             started_at: self.started_at,
             auto_start: self.auto_start,
-            reminder_minutes: self.reminder_minutes,
+            reminder_lead_time: self.reminder_lead_time,
             next_update_at: self.next_update_at,
             notify_subscribers: self.notify,
         }

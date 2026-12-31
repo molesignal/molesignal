@@ -40,8 +40,8 @@ pub(super) struct IncidentListQuery {
     /// `active`（默认）只返回 open / acknowledged；`all` 返回窗口内历史，
     /// 并始终合并仍活跃的长周期事件，避免超过窗口的未恢复事件消失。
     scope: Option<String>,
-    /// `scope=all` 的回看窗口。默认 7 天，限制在 1 小时到 365 天。
-    window_secs: Option<u64>,
+    /// `scope=all` 的回看窗口，微秒。默认 7 天，限制在 1 小时到 365 天。
+    window: Option<i64>,
 }
 
 #[permission("incidents.read")]
@@ -51,14 +51,14 @@ pub(super) async fn list_incidents(
     Query(query): Query<IncidentListQuery>,
 ) -> Result<Json<Value>> {
     let mut incidents = if query.scope.as_deref() == Some("all") {
-        let window_secs = query
-            .window_secs
-            .unwrap_or(7 * 24 * 60 * 60)
-            .clamp(60 * 60, 365 * 24 * 60 * 60);
+        const HOUR: i64 = 60 * 60 * 1_000_000;
 
-        let since = TimestampMicros(
-            TimestampMicros::now().0 - i64::try_from(window_secs).unwrap_or(i64::MAX) * 1_000_000,
-        );
+        let window = query
+            .window
+            .unwrap_or(7 * 24 * HOUR)
+            .clamp(HOUR, 365 * 24 * HOUR);
+
+        let since = TimestampMicros(TimestampMicros::now().0 - window);
 
         let mut recent = state
             .alerting

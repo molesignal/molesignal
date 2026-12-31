@@ -135,7 +135,7 @@ mod tests {
             name: "payments".into(),
             stream: "app_logs".into(),
             statement: statement.into(),
-            window_secs: 3600,
+            window: 3_600_000_000,
             requirements: requirements.into(),
             schedule: InspectionSchedule::Interval { every_minutes: 60 },
             timezone: "Asia/Shanghai".into(),

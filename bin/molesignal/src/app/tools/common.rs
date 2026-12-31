@@ -212,7 +212,7 @@ pub(super) fn query_result(result: QueryResult) -> ToolResult {
         "columns": result.columns,
         "rows": result.rows,
         "scannedRows": result.scanned_rows,
-        "tookMs": result.took_ms,
+        "tookMs": result.duration / 1_000,
         "federation": result.federation,
     }))
 }

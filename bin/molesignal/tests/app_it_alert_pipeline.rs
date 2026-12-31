@@ -319,7 +319,7 @@ impl QueryEngine for ScriptedEngine {
             columns: vec!["v".into()],
             rows: vec![vec![serde_json::json!(val)]],
             scanned_rows: 1,
-            took_ms: 0,
+            duration: 0,
             federation: None,
         })
     }
@@ -392,7 +392,7 @@ async fn evaluator_open_then_resolve_lifecycle() {
         incidents.clone() as Arc<dyn IncidentRepository>,
         eval_state.clone() as Arc<dyn AlertRuleEvalStateRepository>,
         engine,
-        10,
+        std::time::Duration::from_secs(10),
     );
 
     let now1 = TimestampMicros::now();
@@ -522,7 +522,7 @@ async fn anomaly_rule_fires_on_outlier() {
         incidents.clone() as Arc<dyn IncidentRepository>,
         eval_state.clone() as Arc<dyn AlertRuleEvalStateRepository>,
         engine,
-        10,
+        std::time::Duration::from_secs(10),
     );
 
     evaluator.tick(TimestampMicros::now()).await.unwrap();
@@ -548,7 +548,7 @@ impl QueryEngine for HistoryFailEngine {
             columns: vec!["v".into()],
             rows: vec![vec![serde_json::json!(self.current)]],
             scanned_rows: 1,
-            took_ms: 0,
+            duration: 0,
             federation: None,
         })
     }
@@ -572,7 +572,7 @@ async fn anomaly_transient_history_failure_does_not_resolve_open_incident() {
         incidents.clone() as Arc<dyn IncidentRepository>,
         eval_state.clone() as Arc<dyn AlertRuleEvalStateRepository>,
         good,
-        10,
+        std::time::Duration::from_secs(10),
     )
     .tick(now1)
     .await
@@ -593,7 +593,7 @@ async fn anomaly_transient_history_failure_does_not_resolve_open_incident() {
         incidents.clone() as Arc<dyn IncidentRepository>,
         eval_state.clone() as Arc<dyn AlertRuleEvalStateRepository>,
         flaky,
-        10,
+        std::time::Duration::from_secs(10),
     )
     .tick(now2)
     .await
@@ -623,7 +623,7 @@ async fn anomaly_rule_quiet_within_baseline() {
         incidents.clone() as Arc<dyn IncidentRepository>,
         eval_state.clone() as Arc<dyn AlertRuleEvalStateRepository>,
         engine,
-        10,
+        std::time::Duration::from_secs(10),
     );
 
     evaluator.tick(TimestampMicros::now()).await.unwrap();
@@ -765,7 +765,7 @@ async fn evaluator_assigns_incident_to_matching_semantic_group() {
         incidents.clone() as Arc<dyn IncidentRepository>,
         eval_state,
         engine,
-        10,
+        std::time::Duration::from_secs(10),
     )
     .with_grouping(
         ig.clone() as Arc<dyn IncidentGroupRepository>,
@@ -804,7 +804,7 @@ async fn evaluator_groups_by_rule_when_no_semantic_group_matches() {
         incidents.clone() as Arc<dyn IncidentRepository>,
         eval_state,
         engine,
-        10,
+        std::time::Duration::from_secs(10),
     )
     .with_grouping(
         ig.clone() as Arc<dyn IncidentGroupRepository>,
@@ -886,7 +886,7 @@ fn policy(id: &str, org: &str, name: &str) -> EscalationPolicy {
         steps: Vec::new(),
         repeat: false,
         max_loops: 1,
-        ack_retrigger_secs: None,
+        ack_retrigger_time: None,
         urgency_rule: Default::default(),
         escalate_low_urgency: false,
     }
@@ -1074,7 +1074,13 @@ fn evaluator_with(
     engine: Arc<dyn QueryEngine>,
 ) -> (RuleEvaluator, Arc<InMemEvalState>) {
     let eval_state = Arc::new(InMemEvalState::default());
-    let evaluator = RuleEvaluator::new(rules, incidents, eval_state.clone(), engine, 10);
+    let evaluator = RuleEvaluator::new(
+        rules,
+        incidents,
+        eval_state.clone(),
+        engine,
+        std::time::Duration::from_secs(10),
+    );
     (evaluator, eval_state)
 }
 
@@ -1250,7 +1256,7 @@ async fn promql_rules_are_evaluated_by_the_promql_engine() {
                 columns: vec!["value".into()],
                 rows: vec![vec![serde_json::json!(self.0)]],
                 scanned_rows: 1,
-                took_ms: 0,
+                duration: 0,
                 federation: None,
             })
         }
@@ -1336,7 +1342,7 @@ impl QueryEngine for ConstantEngine {
             columns: vec!["v".into()],
             rows: vec![vec![serde_json::json!(self.value)]],
             scanned_rows: 1,
-            took_ms: 0,
+            duration: 0,
             federation: None,
         })
     }
@@ -1379,7 +1385,7 @@ async fn alert_nodes_split_the_rules_between_them() {
                 incidents.clone(),
                 eval_state.clone(),
                 engine.clone(),
-                10,
+                std::time::Duration::from_secs(10),
             )
             .with_ownership(ownership(&members, node_id))
         })
@@ -1412,7 +1418,7 @@ async fn a_departed_node_hands_its_rules_to_the_survivor() {
         Arc::new(InMemIncidents::default()),
         eval_state,
         engine.clone(),
-        10,
+        std::time::Duration::from_secs(10),
     )
     .with_ownership(ownership(&alert_members(&["alert-a"]), "alert-a"));
 
@@ -1435,7 +1441,7 @@ fn overlapping_evaluators(
             incidents.clone(),
             eval_state.clone(),
             engine.clone(),
-            10,
+            std::time::Duration::from_secs(10),
         )
         .with_ownership(ownership(&alert_members(&[node_id]), node_id));
         match cycle_guard {
@@ -1544,7 +1550,7 @@ impl QueryEngine for GroupedEngine {
                 .map(|(host, value)| vec![serde_json::json!(host), serde_json::json!(value)])
                 .collect(),
             scanned_rows: 0,
-            took_ms: 0,
+            duration: 0,
             federation: None,
         })
     }
@@ -1575,7 +1581,7 @@ async fn a_rule_split_by_host_opens_and_resolves_one_incident_per_host() {
         incidents.clone() as Arc<dyn IncidentRepository>,
         eval_state.clone() as Arc<dyn AlertRuleEvalStateRepository>,
         engine.clone(),
-        10,
+        std::time::Duration::from_secs(10),
     );
 
     let open_hosts = || {
@@ -1658,7 +1664,7 @@ impl QueryEngine for GapEngine {
                 .into_iter()
                 .collect(),
             scanned_rows: 0,
-            took_ms: 0,
+            duration: 0,
             federation: None,
         })
     }
@@ -1685,7 +1691,7 @@ async fn a_rule_without_data_keeps_its_incident_and_opens_a_no_data_one_until_da
         incidents.clone() as Arc<dyn IncidentRepository>,
         eval_state as Arc<dyn AlertRuleEvalStateRepository>,
         engine,
-        10,
+        std::time::Duration::from_secs(10),
     );
 
     let statuses = || {
@@ -1764,7 +1770,7 @@ async fn a_host_that_stops_reporting_opens_its_own_no_data_incident_until_someon
         incidents.clone() as Arc<dyn IncidentRepository>,
         eval_state.clone() as Arc<dyn AlertRuleEvalStateRepository>,
         engine,
-        10,
+        std::time::Duration::from_secs(10),
     );
 
     let groups_known = || {
@@ -1846,11 +1852,11 @@ fn synthetic_revision(escalation_policy_id: Option<&str>) -> MonitorRevision {
         number: 1,
         spec: MonitorSpec::Heartbeat,
         schedule: MonitorSchedule::Interval { every_seconds: 60 },
-        timeout_millis: 10_000,
+        timeout: 10_000_000,
         max_retries: 0,
         consecutive_failures: 1,
         consecutive_recoveries: 1,
-        freshness_seconds: 120,
+        freshness: 120_000_000,
         location_policy: MultiLocationPolicy::Any,
         location_ids: Vec::new(),
         escalation_policy_id: escalation_policy_id.map(Id::from_string),
@@ -1896,7 +1902,7 @@ async fn a_failing_check_opens_one_incident_that_follows_its_state_until_it_reco
         Arc::new(GapEngine {
             rounds: StdMutex::new(Vec::new()),
         }),
-        10,
+        std::time::Duration::from_secs(10),
     );
     let monitor = synthetic_monitor();
     let revision = synthetic_revision(Some("pol-1"));
@@ -1983,7 +1989,7 @@ async fn a_check_without_an_escalation_policy_still_opens_its_incident() {
         Arc::new(GapEngine {
             rounds: StdMutex::new(Vec::new()),
         }),
-        10,
+        std::time::Duration::from_secs(10),
     );
 
     evaluator
@@ -2014,7 +2020,7 @@ fn synthetic_evaluator() -> (Arc<InMemIncidents>, RuleEvaluator) {
         Arc::new(GapEngine {
             rounds: StdMutex::new(Vec::new()),
         }),
-        10,
+        std::time::Duration::from_secs(10),
     );
 
     (incidents, evaluator)

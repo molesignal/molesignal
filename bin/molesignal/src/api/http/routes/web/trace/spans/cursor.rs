@@ -6,7 +6,7 @@
 use kernel::{Error, Result, cursor::CursorDirection, ids::Id};
 use serde::{Deserialize, Serialize};
 
-use super::{SpanListContext, SpanListItem, SpanListSort};
+use super::{SpanListContext, SpanListRow, SpanListSort};
 use crate::{
     api::http::{
         pagination::cursor::{decode_signed_cursor, encode_signed_cursor},
@@ -76,7 +76,7 @@ pub(super) fn encode(
     org_id: &Id,
     context: &SpanListContext,
     direction: CursorDirection,
-    item: &SpanListItem,
+    row: &SpanListRow,
 ) -> Result<String> {
     let payload = SpanCursorPayload {
         version: CURSOR_VERSION,
@@ -88,23 +88,23 @@ pub(super) fn encode(
         filters: context.filters.clone(),
         condition: context.condition.clone(),
         direction,
-        position: position_for(item, context.sort),
+        position: position_for(row, context.sort),
     };
 
     encode_signed_cursor(iam, org_id, CURSOR_PURPOSE, payload)
 }
 
-fn position_for(item: &SpanListItem, sort: SpanListSort) -> SpanCursorPosition {
+fn position_for(row: &SpanListRow, sort: SpanListSort) -> SpanCursorPosition {
     let primary = match sort {
-        SpanListSort::Latest | SpanListSort::Earliest => item.start_ns,
-        SpanListSort::DurationDesc | SpanListSort::DurationAsc => item.duration_ns,
+        SpanListSort::Latest | SpanListSort::Earliest => row.start_ns,
+        SpanListSort::DurationDesc | SpanListSort::DurationAsc => row.duration_ns,
     };
 
     SpanCursorPosition {
         primary,
-        start_ns: item.start_ns,
-        span_id: item.span_id.clone(),
-        trace_id: item.trace_id.clone(),
+        start_ns: row.start_ns,
+        span_id: row.item.span_id.clone(),
+        trace_id: row.item.trace_id.clone(),
     }
 }
 
@@ -114,17 +114,16 @@ mod tests {
 
     #[test]
     fn a_position_holds_the_sort_key_the_start_and_the_ids() {
-        let item = SpanListItem {
+        let item = super::super::SpanListItem {
             trace_id: "t".into(),
             span_id: "s".into(),
-            start_ns: 88,
-            duration_ns: 99,
             ..Default::default()
         };
+        let row = SpanListRow::new(item, 88, 99);
 
-        let by_duration = position_for(&item, SpanListSort::DurationAsc);
+        let by_duration = position_for(&row, SpanListSort::DurationAsc);
         assert_eq!((by_duration.primary, by_duration.start_ns), (99, 88));
-        assert_eq!(position_for(&item, SpanListSort::Latest).primary, 88);
+        assert_eq!(position_for(&row, SpanListSort::Latest).primary, 88);
         assert_eq!(by_duration.span_id, "s");
         assert_eq!(by_duration.trace_id, "t");
     }

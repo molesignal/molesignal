@@ -29,8 +29,8 @@ pub struct ModelProvider {
     pub base_url: Option<String>,
     pub default_model: String,
     pub enabled: bool,
-    /// 多久没有收到模型服务的任何数据就判定这次调用失败（毫秒）。
-    pub timeout_ms: i64,
+    /// 多久没有收到模型服务的任何数据就判定这次调用失败（微秒；列里存毫秒）。
+    pub timeout: i64,
     pub max_tokens: Option<i64>,
     /// 单价的币种（ISO 4217），成本也用它记。
     pub price_currency: Currency,
@@ -70,7 +70,8 @@ pub struct ModelProviderInput {
     pub base_url: Option<String>,
     pub default_model: String,
     pub enabled: bool,
-    pub timeout_ms: i64,
+    /// 微秒。
+    pub timeout: i64,
     pub max_tokens: Option<i64>,
     pub price_currency: Currency,
     pub input_price_per_mtok: Option<f64>,
@@ -131,7 +132,7 @@ fn row_to(r: sqlx::postgres::PgRow) -> Result<ModelProvider> {
         base_url: r.try_get("base_url").map_err(sqlx_err)?,
         default_model: r.try_get("default_model").map_err(sqlx_err)?,
         enabled: r.try_get("enabled").map_err(sqlx_err)?,
-        timeout_ms: r.try_get("timeout_ms").map_err(sqlx_err)?,
+        timeout: r.try_get::<i64, _>("timeout_ms").map_err(sqlx_err)? * 1_000,
         max_tokens: r.try_get("max_tokens").map_err(sqlx_err)?,
         price_currency: Currency::parse(&currency)?,
         input_price_per_mtok: r.try_get("input_price_per_mtok").map_err(sqlx_err)?,
@@ -232,7 +233,7 @@ impl ModelProviderRepository for PgModelProviderRepository {
         .bind(&input.base_url)
         .bind(&input.default_model)
         .bind(input.enabled)
-        .bind(input.timeout_ms)
+        .bind(input.timeout / 1_000)
         .bind(input.max_tokens)
         .bind(input.price_currency.as_str())
         .bind(input.input_price_per_mtok)
@@ -270,7 +271,7 @@ impl ModelProviderRepository for PgModelProviderRepository {
         .bind(&input.base_url)
         .bind(&input.default_model)
         .bind(input.enabled)
-        .bind(input.timeout_ms)
+        .bind(input.timeout / 1_000)
         .bind(input.max_tokens)
         .bind(input.price_currency.as_str())
         .bind(input.input_price_per_mtok)

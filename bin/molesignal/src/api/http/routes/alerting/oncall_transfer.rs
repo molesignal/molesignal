@@ -175,7 +175,7 @@ struct PolicyWrite {
     #[serde(default = "one")]
     max_loops: u32,
     #[serde(default)]
-    ack_retrigger_secs: Option<u32>,
+    ack_retrigger_time: Option<i64>,
     #[serde(default)]
     urgency_rule: UrgencyRule,
     #[serde(default)]
@@ -240,7 +240,7 @@ async fn import_policies(
                 return Err(Error::invalid("name cannot be empty"));
             }
 
-            validate_ack_retrigger(write.ack_retrigger_secs)?;
+            validate_ack_retrigger(write.ack_retrigger_time)?;
             write.urgency_rule.validate()?;
             write.urgency_rule.check_levels(&levels)?;
 
@@ -255,7 +255,7 @@ async fn import_policies(
                 steps: write.steps,
                 repeat: write.repeat,
                 max_loops: write.max_loops.max(1),
-                ack_retrigger_secs: write.ack_retrigger_secs,
+                ack_retrigger_time: write.ack_retrigger_time,
                 urgency_rule: write.urgency_rule,
                 escalate_low_urgency: write.escalate_low_urgency,
             })

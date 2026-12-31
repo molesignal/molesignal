@@ -394,7 +394,7 @@ fn policy(policy_id: &str, steps: Vec<EscalationStep>) -> EscalationPolicy {
         steps,
         repeat: false,
         max_loops: 1,
-        ack_retrigger_secs: None,
+        ack_retrigger_time: None,
         urgency_rule: Default::default(),
         escalate_low_urgency: false,
     }
@@ -698,7 +698,7 @@ async fn snoozing_an_open_incident_acknowledges_it_first() {
 
     let snoozed = world
         .actions
-        .snooze(&actor("u2"), &id("inc-1"), 3600)
+        .snooze(&actor("u2"), &id("inc-1"), 3_600_000_000)
         .await
         .unwrap();
 
@@ -716,7 +716,7 @@ async fn snoozing_an_open_incident_acknowledges_it_first() {
     assert!(
         world
             .actions
-            .snooze(&actor("u2"), &id("inc-1"), 10)
+            .snooze(&actor("u2"), &id("inc-1"), 10_000_000)
             .await
             .is_err(),
         "a snooze lasts at least a minute"
@@ -798,7 +798,7 @@ async fn merged_incidents_hang_under_the_target_and_resolve_with_it() {
     assert!(
         world
             .actions
-            .snooze(&actor("u1"), &id("inc-2"), 3600)
+            .snooze(&actor("u1"), &id("inc-2"), 3_600_000_000)
             .await
             .is_err()
     );
@@ -869,7 +869,9 @@ async fn notes_are_trimmed_and_bulk_reports_every_incident() {
         .bulk(
             &actor("u1"),
             &[id("inc-1"), id("inc-2")],
-            &BulkAction::Snooze { duration_secs: 600 },
+            &BulkAction::Snooze {
+                duration: 600_000_000,
+            },
         )
         .await;
 
