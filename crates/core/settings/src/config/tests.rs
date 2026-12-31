@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
 
 use super::*;
 
@@ -24,9 +24,9 @@ fn example_config_file_parses_all_sections() {
         s.scheduled_reports.renderer.base_url,
         "http://127.0.0.1:5173"
     );
-    assert_eq!(s.log_inspection.min_interval_secs, 3600);
+    assert_eq!(s.log_inspection.min_interval, Duration::from_secs(3600));
     assert_eq!(s.log_inspection.max_per_org, 20);
-    assert_eq!(s.log_inspection.run_timeout_secs, 300);
+    assert_eq!(s.log_inspection.run_timeout, Duration::from_secs(300));
     assert_eq!(s.agent.daily_token_budget, 0);
     assert_eq!(s.agent.budget_warning_percent, 80);
     assert!(s.agent.skill_paths.is_empty());
@@ -81,9 +81,12 @@ enabled = false
 #[test]
 fn apm_defaults_are_bounded_and_validated() {
     let defaults: Settings = toml::from_str("").expect("defaults parse");
-    assert_eq!(defaults.apm.flush_interval_ms, 5_000);
-    assert_eq!(defaults.apm.hot_retention_hours, 24);
-    assert_eq!(defaults.apm.rollup_retention_days, 30);
+    assert_eq!(defaults.apm.flush_interval, Duration::from_millis(5_000));
+    assert_eq!(defaults.apm.hot_retention, Duration::from_secs(24 * 3600));
+    assert_eq!(
+        defaults.apm.rollup_retention,
+        Duration::from_secs(30 * 86_400)
+    );
     assert_eq!(defaults.apm.histogram.schema_version, 2);
     assert_eq!(defaults.apm.histogram.buckets_per_octave, 8);
     assert_eq!(
@@ -226,13 +229,13 @@ max_active_series_per_process = 0
     );
 
     let mut invalid_ttl = Settings::default();
-    invalid_ttl.intake.prometheus.cardinality.idle_ttl_secs = 366 * 24 * 60 * 60;
+    invalid_ttl.intake.prometheus.cardinality.idle_ttl = Duration::from_secs(366 * 24 * 60 * 60);
     assert!(
         invalid_ttl
             .validate()
             .unwrap_err()
             .to_string()
-            .contains("idle_ttl_secs")
+            .contains("idle_ttl")
     );
 }
 
@@ -275,10 +278,7 @@ org_slug = "_sys"
 
     let mut profile_settings: Settings = toml::from_str("").unwrap();
     profile_settings.telemetry.self_collect.enabled = true;
-    profile_settings
-        .telemetry
-        .self_collect
-        .profile_interval_secs = 0;
+    profile_settings.telemetry.self_collect.profile_interval = Duration::ZERO;
     profile_settings
         .validate()
         .expect("disabled self profiles ignore profile-only tuning");
@@ -288,7 +288,7 @@ org_slug = "_sys"
             .validate()
             .unwrap_err()
             .to_string()
-            .contains("profile_interval_secs")
+            .contains("profile_interval")
     );
 }
 
@@ -383,13 +383,19 @@ fn flight_sql_defaults_when_missing_from_toml() {
     assert!(!s.flight_sql.enabled);
     assert_eq!(s.flight_sql.bind, "0.0.0.0");
     assert_eq!(s.flight_sql.port, 5083);
-    assert_eq!(s.flight_sql.default_lookback_hours, 24);
+    assert_eq!(
+        s.flight_sql.default_lookback,
+        Duration::from_secs(24 * 3600)
+    );
     assert_eq!(s.flight_sql.max_message_size, 32);
     // 显式开启 round-trip
     let s2: Settings = toml::from_str("[flight_sql]\nenabled = true\nport = 6000\n").unwrap();
     assert!(s2.flight_sql.enabled);
     assert_eq!(s2.flight_sql.port, 6000);
-    assert_eq!(s2.flight_sql.default_lookback_hours, 24);
+    assert_eq!(
+        s2.flight_sql.default_lookback,
+        Duration::from_secs(24 * 3600)
+    );
 }
 
 #[test]
@@ -485,22 +491,22 @@ fn defaults_roundtrip_through_toml() {
     assert_eq!(s.meta_database.min_connections, 2);
     assert_eq!(s.meta_database.max_connections, 16);
     assert_eq!(s.object_store.backend, "local");
-    assert_eq!(s.alert.dispatch_interval_secs, 10);
-    assert_eq!(s.alert.eval_timeout_secs, 10);
-    assert_eq!(s.cluster.heartbeat_interval_secs, 5);
+    assert_eq!(s.alert.dispatch_interval, Duration::from_secs(10));
+    assert_eq!(s.alert.eval_timeout, Duration::from_secs(10));
+    assert_eq!(s.cluster.heartbeat_interval, Duration::from_secs(5));
     assert_eq!(s.cluster.advertise_addr, "127.0.0.1:5082");
     assert_eq!(s.compactor.target_size, 1024);
     assert_eq!(s.compactor.max_concurrent_groups, 4);
     assert_eq!(s.router.rate_limit.intake_qps, 1000);
     assert_eq!(s.cache.index_handle.capacity, 10_000);
-    assert_eq!(s.cache.index_handle.ttl_secs, 600);
+    assert_eq!(s.cache.index_handle.ttl, Duration::from_secs(600));
     assert_eq!(s.cache.query_result.capacity, 1_000);
-    assert_eq!(s.cache.query_result.ttl_secs, 60);
+    assert_eq!(s.cache.query_result.ttl, Duration::from_secs(60));
     assert!(matches!(s.notify.smtp.tls, SmtpTls::Starttls));
     // re-emit + re-parse must be lossless on defaults
     let text = toml::to_string(&s).unwrap();
     let s2: Settings = toml::from_str(&text).unwrap();
-    assert_eq!(s2.alert.dispatch_interval_secs, 10);
+    assert_eq!(s2.alert.dispatch_interval, Duration::from_secs(10));
     assert_eq!(s2.compactor.target_size, 1024);
     assert_eq!(s2.cluster.advertise_addr, "127.0.0.1:5082");
     assert_eq!(s2.cache.query_result.capacity, 1_000);
@@ -576,10 +582,10 @@ fn tantivy_caches_default_when_missing_from_toml() {
     // 缺省 TOML 不写 [cache.tantivy_result] / [cache.tantivy_footer] 时全部走默认。
     let s: Settings = toml::from_str("").expect("empty TOML must parse with defaults");
     assert_eq!(s.cache.tantivy_result.capacity, 1_000_000);
-    assert_eq!(s.cache.tantivy_result.ttl_secs, 600);
+    assert_eq!(s.cache.tantivy_result.ttl, Duration::from_secs(600));
     // change `tantivy-puffin-migration`：footer 缩到 ~几 KB 后默认 capacity 上调。
     assert_eq!(s.cache.tantivy_footer.capacity, 100_000);
-    assert_eq!(s.cache.tantivy_footer.ttl_secs, 3600);
+    assert_eq!(s.cache.tantivy_footer.ttl, Duration::from_secs(3600));
 }
 
 #[test]
@@ -587,11 +593,11 @@ fn tantivy_caches_capacity_zero_round_trips() {
     let toml_text = r#"
 [cache.tantivy_result]
 capacity = 0
-ttl_secs = 1
+ttl = "1s"
 
 [cache.tantivy_footer]
 capacity = 0
-ttl_secs = 1
+ttl = "1s"
 "#;
     let s: Settings = toml::from_str(toml_text).expect("zero capacity must parse");
     assert_eq!(s.cache.tantivy_result.capacity, 0);
@@ -603,8 +609,11 @@ fn streaming_agg_cache_defaults_when_missing_from_toml() {
     // 缺省 TOML（[search.stream_agg_cache] 整段都没写）必须落到默认值：默认开启，256 MiB。
     let s: Settings = toml::from_str("").expect("empty TOML must parse with defaults");
     assert_eq!(s.search.stream_agg_cache.max_size, 256);
-    assert_eq!(s.search.stream_agg_cache.ttl_secs, 300);
-    assert_eq!(s.search.stream_agg_cache.safe_lookback_secs, 300);
+    assert_eq!(s.search.stream_agg_cache.ttl, Duration::from_secs(300));
+    assert_eq!(
+        s.search.stream_agg_cache.safe_lookback,
+        Duration::from_secs(300)
+    );
     assert_eq!(s.search.stream_agg_cache.max_series_per_query, 10_000);
 }
 
@@ -613,37 +622,40 @@ fn streaming_agg_cache_explicit_enable_round_trips() {
     let toml_text = r#"
 [search.stream_agg_cache]
 max_size = 64
-ttl_secs = 120
-safe_lookback_secs = 600
+ttl = "2m"
+safe_lookback = "10m"
 max_series_per_query = 0
 "#;
     let s: Settings = toml::from_str(toml_text).expect("streaming_agg_cache must parse");
     // max_size > 0 即启用（无独立 enabled）。
     assert_eq!(s.search.stream_agg_cache.max_size, 64);
-    assert_eq!(s.search.stream_agg_cache.ttl_secs, 120);
-    assert_eq!(s.search.stream_agg_cache.safe_lookback_secs, 600);
+    assert_eq!(s.search.stream_agg_cache.ttl, Duration::from_secs(120));
+    assert_eq!(
+        s.search.stream_agg_cache.safe_lookback,
+        Duration::from_secs(600)
+    );
     assert_eq!(s.search.stream_agg_cache.max_series_per_query, 0);
     // 其余 search 子段仍是默认。
     assert_eq!(s.search.max_result_rows, 100_000);
     let cpus = std::thread::available_parallelism().map_or(1, usize::from);
     assert_eq!(s.search.admission.default_max_concurrent, 2 * cpus);
-    assert_eq!(s.search.admission.max_wait_secs, 60);
+    assert_eq!(s.search.admission.max_wait, Duration::from_secs(60));
 }
 
 #[test]
 fn wal_defaults_hold_a_fifteen_second_lease_and_eight_mib_groups() {
     let s: Settings = toml::from_str("[wal]\n").expect("empty [wal] section must parse");
-    assert_eq!(s.wal.lease(), std::time::Duration::from_secs(15));
+    assert_eq!(s.wal.lease(), Duration::from_secs(15));
     assert_eq!(s.wal.max_group_bytes(), 8 * 1024 * 1024);
     assert_eq!(s.wal.concurrent_objects(), 4);
     assert_eq!(s.wal.put_attempts, 3);
-    assert_eq!(s.wal.takeover_interval(), std::time::Duration::from_secs(5));
+    assert_eq!(s.wal.takeover_interval(), Duration::from_secs(5));
     assert!(!s.wal.encrypt);
 
     let s: Settings =
-        toml::from_str("[wal]\nlease_secs = 1\nmax_takeover_size = 0\nconcurrent_objects = 0\n")
+        toml::from_str("[wal]\nlease = \"1s\"\nmax_takeover_size = 0\nconcurrent_objects = 0\n")
             .unwrap();
-    assert_eq!(s.wal.lease(), std::time::Duration::from_secs(3));
+    assert_eq!(s.wal.lease(), Duration::from_secs(3));
     assert_eq!(s.wal.concurrent_objects(), 1);
     assert_eq!(s.wal.max_takeover_bytes(), 1024 * 1024);
 }
@@ -665,4 +677,30 @@ memory_size = 0
     let s: Settings = toml::from_str(toml_text).expect("zero sizes must parse");
     assert_eq!(s.cache.parquet_metadata.max_size, 0);
     assert_eq!(s.cache.object.memory_size, 0);
+}
+
+#[test]
+fn durations_are_strings_and_a_bad_one_names_its_key() {
+    use figment::{
+        Figment,
+        providers::{Format, Serialized, Toml},
+    };
+
+    let extract = |text: &str| {
+        Figment::from(Serialized::defaults(Settings::default()))
+            .merge(Toml::string(text))
+            .extract::<Settings>()
+            .map_err(|error| error.to_string())
+    };
+
+    let s = extract("[node]\ndrain_timeout = \"1m 30s\"\n").unwrap();
+    assert_eq!(s.node.drain_timeout, Duration::from_secs(90));
+
+    let error = extract("[node]\ndrain_timeout = \"soon\"\n").unwrap_err();
+    assert!(error.contains("drain_timeout"), "{error}");
+    assert!(error.contains("invalid duration"), "{error}");
+
+    let error = extract("[node]\ndrain_timeout = 30\n").unwrap_err();
+    assert!(error.contains("drain_timeout"), "{error}");
+    assert!(error.contains("has no unit"), "{error}");
 }

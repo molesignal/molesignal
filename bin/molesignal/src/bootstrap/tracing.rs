@@ -197,29 +197,21 @@ impl TracingRuntime {
             TracePipelineConfig {
                 candidate_capacity: settings.telemetry.trace.tail_max_traces.max(1),
                 decision_tick: std::time::Duration::from_millis(100),
-                shutdown_timeout: std::time::Duration::from_secs(
-                    settings.telemetry.trace.shutdown_timeout_secs,
-                ),
+                shutdown_timeout: settings.telemetry.trace.shutdown_timeout,
                 self_intake: TraceSinkWorkerConfig {
                     queue_capacity: settings.telemetry.self_collect.queue_capacity,
                     batch_size: settings.telemetry.self_collect.batch_max_events,
-                    batch_delay: std::time::Duration::from_millis(
-                        settings.telemetry.self_collect.batch_max_delay_ms,
-                    ),
+                    batch_delay: settings.telemetry.self_collect.batch_max_delay,
                     // Not applied: the storage sink is not cancel safe, so the worker waits
                     // for each write's answer instead (`SelfIntakeTraceSink::cancel_safe`).
-                    export_timeout: std::time::Duration::from_secs(
-                        settings.telemetry.self_collect.flush_timeout_secs,
-                    ),
+                    export_timeout: settings.telemetry.self_collect.flush_timeout,
                     concurrency: TRACE_STORAGE_WRITES,
                     ..TraceSinkWorkerConfig::default()
                 },
                 external: TraceSinkWorkerConfig {
                     queue_capacity: settings.telemetry.trace.external.queue_capacity,
                     batch_size: settings.telemetry.trace.external.batch_size,
-                    export_timeout: std::time::Duration::from_millis(
-                        settings.telemetry.trace.external.timeout_ms,
-                    ),
+                    export_timeout: settings.telemetry.trace.external.timeout,
                     ..TraceSinkWorkerConfig::default()
                 },
             },
@@ -239,9 +231,7 @@ impl TracingRuntime {
             pipeline.clone(),
             TraceCandidateRouterConfig {
                 queue_capacity: settings.telemetry.trace.tail_max_traces.max(1),
-                shutdown_timeout: std::time::Duration::from_secs(
-                    settings.telemetry.trace.shutdown_timeout_secs,
-                ),
+                shutdown_timeout: settings.telemetry.trace.shutdown_timeout,
                 ..TraceCandidateRouterConfig::default()
             },
             trace_limits,

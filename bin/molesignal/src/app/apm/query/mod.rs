@@ -64,10 +64,8 @@ pub struct ApmQueryConfig {
 impl ApmQueryConfig {
     pub fn from_settings(settings: &ApmSettings) -> Self {
         Self {
-            max_range_micros: i64::from(settings.max_query_range_days)
-                .saturating_mul(86_400_000_000),
-            hot_resolution_micros: i64::from(settings.hot_retention_hours)
-                .saturating_mul(3_600_000_000),
+            max_range_micros: kernel::time::duration_micros(settings.max_query_range),
+            hot_resolution_micros: kernel::time::duration_micros(settings.hot_retention),
             minimum_version_requests: settings.version_comparison.min_requests_per_version,
             histogram: HistogramSchema::logarithmic(
                 settings.histogram.schema_version,

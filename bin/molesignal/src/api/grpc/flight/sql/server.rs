@@ -284,7 +284,7 @@ impl FlightSqlGrpc {
     fn build_query_request(&self, ctx: &IamContext, sql: &str) -> Result<QueryRequest, Status> {
         let prepared = prepare_flight_sql_select(sql).map_err(error_to_status)?;
         let now = TimestampMicros::now();
-        let lookback_micros = i64::from(self.settings.default_lookback_hours) * 3600 * 1_000_000;
+        let lookback_micros = kernel::time::duration_micros(self.settings.default_lookback);
 
         Ok(QueryRequest {
             org_id: ctx.org_id.clone(),

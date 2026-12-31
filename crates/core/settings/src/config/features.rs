@@ -4,6 +4,8 @@
 //! 可选功能与集成：`[functions]`（VRL/JS/LLM 运行时）、`[mmdb]`（GeoIP）、
 //! `[scheduled_reports]`（headless 渲染）、`[log_inspection]`（定时日志巡检的额度）。
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -51,8 +53,8 @@ pub struct RendererSettings {
     #[serde(default = "default_concurrent_renders")]
     pub concurrent_renders: u32,
     /// 单次 render wall-clock 上限；硬上限 60s。
-    #[serde(default = "default_render_timeout_secs")]
-    pub render_timeout_secs: u32,
+    #[serde(default = "default_render_timeout", with = "crate::config::duration")]
+    pub render_timeout: Duration,
     /// Viewport 宽（像素）。
     #[serde(default = "default_viewport_width")]
     pub viewport_width: u32,
@@ -69,8 +71,8 @@ fn default_renderer_base_url() -> String {
     "http://127.0.0.1:5173".into()
 }
 
-fn default_render_timeout_secs() -> u32 {
-    30
+fn default_render_timeout() -> Duration {
+    Duration::from_secs(30)
 }
 
 fn default_viewport_width() -> u32 {
@@ -86,7 +88,7 @@ impl Default for RendererSettings {
         Self {
             base_url: default_renderer_base_url(),
             concurrent_renders: default_concurrent_renders(),
-            render_timeout_secs: default_render_timeout_secs(),
+            render_timeout: default_render_timeout(),
             viewport_width: default_viewport_width(),
             viewport_height: default_viewport_height(),
         }
@@ -113,26 +115,35 @@ impl RendererSettings {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LogInspectionSettings {
-    /// 同一条巡检两次执行之间的最短间隔（秒）；小于 60 时按 60 处理。
-    #[serde(default = "default_inspection_min_interval_secs")]
-    pub min_interval_secs: u64,
+    /// 同一条巡检两次执行之间的最短间隔；小于 1m 时按 1m 处理。
+    #[serde(
+        default = "default_inspection_min_interval",
+        with = "crate::config::duration"
+    )]
+    pub min_interval: Duration,
     /// 每个组织最多保存多少条定时巡检；0 表示不允许创建。
     #[serde(default = "default_inspection_max_per_org")]
     pub max_per_org: u32,
     /// 单节点同时执行的巡检数；0 按 1 处理。
     #[serde(default = "default_inspection_concurrent_runs")]
     pub concurrent_runs: u32,
-    /// 单次巡检的总超时（秒），含全部模型调用与查询；小于 30 按 30 处理，大于 480 时收敛为
-    /// 480，保证超时的执行在运行租约到期前结束。
-    #[serde(default = "default_inspection_run_timeout_secs")]
-    pub run_timeout_secs: u64,
-    /// 巡检报告保留天数；0 按 1 处理。
-    #[serde(default = "default_inspection_report_retention_days")]
-    pub report_retention_days: u32,
+    /// 单次巡检的总超时，含全部模型调用与查询；小于 30s 按 30s 处理，大于 8m 时收敛为
+    /// 8m，保证超时的执行在运行租约到期前结束。
+    #[serde(
+        default = "default_inspection_run_timeout",
+        with = "crate::config::duration"
+    )]
+    pub run_timeout: Duration,
+    /// 巡检报告保留多久；不足 1d 按 1d 处理。
+    #[serde(
+        default = "default_inspection_report_retention",
+        with = "crate::config::duration"
+    )]
+    pub report_retention: Duration,
 }
 
-fn default_inspection_min_interval_secs() -> u64 {
-    3600
+fn default_inspection_min_interval() -> Duration {
+    Duration::from_secs(3600)
 }
 
 fn default_inspection_max_per_org() -> u32 {
@@ -143,22 +154,22 @@ fn default_inspection_concurrent_runs() -> u32 {
     2
 }
 
-fn default_inspection_run_timeout_secs() -> u64 {
-    300
+fn default_inspection_run_timeout() -> Duration {
+    Duration::from_secs(300)
 }
 
-fn default_inspection_report_retention_days() -> u32 {
-    30
+fn default_inspection_report_retention() -> Duration {
+    Duration::from_secs(30 * 86_400)
 }
 
 impl Default for LogInspectionSettings {
     fn default() -> Self {
         Self {
-            min_interval_secs: default_inspection_min_interval_secs(),
+            min_interval: default_inspection_min_interval(),
             max_per_org: default_inspection_max_per_org(),
             concurrent_runs: default_inspection_concurrent_runs(),
-            run_timeout_secs: default_inspection_run_timeout_secs(),
-            report_retention_days: default_inspection_report_retention_days(),
+            run_timeout: default_inspection_run_timeout(),
+            report_retention: default_inspection_report_retention(),
         }
     }
 }

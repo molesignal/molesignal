@@ -9,12 +9,9 @@
 //! `capacity = 0` 整层关闭：`get` 永远返 `None`，`insert` 是 no-op，调用方不需要写
 //! 任何分支。指标按 spec 命名暴露 `cache_tantivy_result_*` family。
 
-use std::{
-    sync::{
-        Arc, OnceLock,
-        atomic::{AtomicU64, Ordering},
-    },
-    time::Duration,
+use std::sync::{
+    Arc, OnceLock,
+    atomic::{AtomicU64, Ordering},
 };
 
 use moka::future::Cache;
@@ -61,7 +58,7 @@ impl TantivyResultCache {
 
         let cache = Cache::builder()
             .max_capacity(settings.capacity)
-            .time_to_live(Duration::from_secs(u64::from(settings.ttl_secs)))
+            .time_to_live(settings.ttl)
             .support_invalidation_closures()
             .async_eviction_listener(move |_k, _v, _cause| {
                 let evict = evict.clone();
@@ -222,7 +219,7 @@ mod tests {
     async fn capacity_zero_acts_as_noop() {
         let c = TantivyResultCache::new(&TantivyResultCacheSettings {
             capacity: 0,
-            ttl_secs: 60,
+            ttl: std::time::Duration::from_secs(60),
         });
         let key = TantivyResultKey::new("a", "f", "t");
         assert!(c.get(&key).await.is_none());
@@ -234,7 +231,7 @@ mod tests {
     async fn miss_then_insert_then_hit() {
         let c = TantivyResultCache::new(&TantivyResultCacheSettings {
             capacity: 100,
-            ttl_secs: 60,
+            ttl: std::time::Duration::from_secs(60),
         });
         let key = TantivyResultKey::new("arc-x", "message", "panic");
         assert!(c.get(&key).await.is_none());
@@ -246,7 +243,7 @@ mod tests {
     async fn invalidate_index_object_keys_drops_all_matching_entries() {
         let c = TantivyResultCache::new(&TantivyResultCacheSettings {
             capacity: 100,
-            ttl_secs: 60,
+            ttl: std::time::Duration::from_secs(60),
         });
         // 同 archive 多 predicate
         c.insert(TantivyResultKey::new("arc-a", "f1", "t1"), 1)

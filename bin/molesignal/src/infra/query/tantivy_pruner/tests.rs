@@ -121,8 +121,9 @@ async fn catalog_pruning_uses_only_explicit_artifact_relationships() {
     let explicit_index_key = "artifacts/v1/orga/dataset/p-0-00/segment/index-artifact.ttv";
     seed_archive(&store, explicit_index_key, &["healthy request"]).await;
 
-    let handle_cache: Arc<IndexHandleCache<Arc<IndexHandle>>> =
-        Arc::new(IndexHandleCache::new(CacheLayerSettings::new(100, 60)));
+    let handle_cache: Arc<IndexHandleCache<Arc<IndexHandle>>> = Arc::new(IndexHandleCache::new(
+        CacheLayerSettings::new(100, std::time::Duration::from_secs(60)),
+    ));
     let pruner = TantivyPruner::new(handle_cache, store);
     let file = fm_with(primary_key).await;
     let predicates = vec![MatchPredicate::new(
@@ -162,8 +163,9 @@ async fn a_value_predicate_keeps_files_whose_archive_split_the_field_into_words(
     let index_key = "artifacts/v1/orga/dataset/p-0-00/segment/index-artifact.ttv";
     seed_archive(&store, index_key, &["Checkout-API", "error"]).await;
 
-    let handle_cache: Arc<IndexHandleCache<Arc<IndexHandle>>> =
-        Arc::new(IndexHandleCache::new(CacheLayerSettings::new(100, 60)));
+    let handle_cache: Arc<IndexHandleCache<Arc<IndexHandle>>> = Arc::new(IndexHandleCache::new(
+        CacheLayerSettings::new(100, std::time::Duration::from_secs(60)),
+    ));
     let pruner = TantivyPruner::new(handle_cache, store);
     let file = fm_with(primary_key).await;
 
@@ -221,11 +223,12 @@ async fn result_cache_hit_on_second_prune_increments_metric() {
     seed_archive(&store, index_object_key, &["panic 1", "panic 2", "ok"]).await;
     let indexes = explicit_indexes(parquet_key, index_object_key);
 
-    let handle_cache: Arc<IndexHandleCache<Arc<IndexHandle>>> =
-        Arc::new(IndexHandleCache::new(CacheLayerSettings::new(100, 60)));
+    let handle_cache: Arc<IndexHandleCache<Arc<IndexHandle>>> = Arc::new(IndexHandleCache::new(
+        CacheLayerSettings::new(100, std::time::Duration::from_secs(60)),
+    ));
     let result_cache = Arc::new(TantivyResultCache::new(&TantivyResultCacheSettings {
         capacity: 100,
-        ttl_secs: 60,
+        ttl: std::time::Duration::from_secs(60),
     }));
     let pruner =
         TantivyPruner::new(handle_cache, store.clone()).with_result_cache(result_cache.clone());
@@ -271,15 +274,16 @@ async fn all_eight_tantivy_cache_metrics_visible_after_prune() {
     seed_archive(&store, index_object_key, &["panic msg"]).await;
     let indexes = explicit_indexes(parquet_key, index_object_key);
 
-    let handle_cache: Arc<IndexHandleCache<Arc<IndexHandle>>> =
-        Arc::new(IndexHandleCache::new(CacheLayerSettings::new(100, 60)));
+    let handle_cache: Arc<IndexHandleCache<Arc<IndexHandle>>> = Arc::new(IndexHandleCache::new(
+        CacheLayerSettings::new(100, std::time::Duration::from_secs(60)),
+    ));
     let result_cache = Arc::new(TantivyResultCache::new(&TantivyResultCacheSettings {
         capacity: 100,
-        ttl_secs: 60,
+        ttl: std::time::Duration::from_secs(60),
     }));
     let footer_cache = Arc::new(TantivyFooterCache::new(&TantivyFooterCacheSettings {
         capacity: 100,
-        ttl_secs: 60,
+        ttl: std::time::Duration::from_secs(60),
     }));
     let pruner = TantivyPruner::new(handle_cache, store.clone())
         .with_result_cache(result_cache.clone())
@@ -345,10 +349,11 @@ async fn footer_cache_hit_short_circuits_object_store_get() {
     // 第一次 prune：fresh handle cache + 共享 footer cache → footer 写入 cache。
     let footer_cache = Arc::new(TantivyFooterCache::new(&TantivyFooterCacheSettings {
         capacity: 100,
-        ttl_secs: 60,
+        ttl: std::time::Duration::from_secs(60),
     }));
-    let handle_cache_1: Arc<IndexHandleCache<Arc<IndexHandle>>> =
-        Arc::new(IndexHandleCache::new(CacheLayerSettings::new(100, 60)));
+    let handle_cache_1: Arc<IndexHandleCache<Arc<IndexHandle>>> = Arc::new(IndexHandleCache::new(
+        CacheLayerSettings::new(100, std::time::Duration::from_secs(60)),
+    ));
     let pruner1 =
         TantivyPruner::new(handle_cache_1, store.clone()).with_footer_cache(footer_cache.clone());
     let preds = vec![MatchPredicate::new(
@@ -370,8 +375,9 @@ async fn footer_cache_hit_short_circuits_object_store_get() {
     assert!(matches!(direct, Err(object_store::Error::NotFound { .. })));
 
     // 第二次 prune：fresh handle cache（IndexHandle 已 evict 等价），共享 footer cache。
-    let handle_cache_2: Arc<IndexHandleCache<Arc<IndexHandle>>> =
-        Arc::new(IndexHandleCache::new(CacheLayerSettings::new(100, 60)));
+    let handle_cache_2: Arc<IndexHandleCache<Arc<IndexHandle>>> = Arc::new(IndexHandleCache::new(
+        CacheLayerSettings::new(100, std::time::Duration::from_secs(60)),
+    ));
     let pruner2 =
         TantivyPruner::new(handle_cache_2, store.clone()).with_footer_cache(footer_cache.clone());
     let k2 = pruner2
@@ -399,11 +405,12 @@ async fn result_cache_capacity_zero_falls_through_to_tantivy() {
     seed_archive(&store, index_object_key, &["panic only"]).await;
     let indexes = explicit_indexes(parquet_key, index_object_key);
 
-    let handle_cache: Arc<IndexHandleCache<Arc<IndexHandle>>> =
-        Arc::new(IndexHandleCache::new(CacheLayerSettings::new(100, 60)));
+    let handle_cache: Arc<IndexHandleCache<Arc<IndexHandle>>> = Arc::new(IndexHandleCache::new(
+        CacheLayerSettings::new(100, std::time::Duration::from_secs(60)),
+    ));
     let result_cache = Arc::new(TantivyResultCache::new(&TantivyResultCacheSettings {
         capacity: 0, // disabled
-        ttl_secs: 60,
+        ttl: std::time::Duration::from_secs(60),
     }));
     let pruner =
         TantivyPruner::new(handle_cache, store.clone()).with_result_cache(result_cache.clone());
@@ -901,8 +908,9 @@ async fn prune_one(messages: &[&str], term: &str) -> usize {
     let (parquet_key, index_object_key) = ("primary/substring", "indexes/substring");
     seed_archive(&store, index_object_key, messages).await;
 
-    let handle_cache: Arc<IndexHandleCache<Arc<IndexHandle>>> =
-        Arc::new(IndexHandleCache::new(CacheLayerSettings::new(100, 60)));
+    let handle_cache: Arc<IndexHandleCache<Arc<IndexHandle>>> = Arc::new(IndexHandleCache::new(
+        CacheLayerSettings::new(100, std::time::Duration::from_secs(60)),
+    ));
     let pruner = TantivyPruner::new(handle_cache, store);
 
     let predicates = vec![MatchPredicate::new("message", term, TermMatch::Substring)];
@@ -960,8 +968,9 @@ async fn prune_terms(messages: &[&str], terms: &[&str]) -> usize {
     let (parquet_key, index_object_key) = ("primary/terms", "indexes/terms");
     seed_archive(&store, index_object_key, messages).await;
 
-    let handle_cache: Arc<IndexHandleCache<Arc<IndexHandle>>> =
-        Arc::new(IndexHandleCache::new(CacheLayerSettings::new(100, 60)));
+    let handle_cache: Arc<IndexHandleCache<Arc<IndexHandle>>> = Arc::new(IndexHandleCache::new(
+        CacheLayerSettings::new(100, std::time::Duration::from_secs(60)),
+    ));
     let pruner = TantivyPruner::new(handle_cache, store);
 
     let predicates = vec![MatchPredicate {
@@ -1006,8 +1015,9 @@ async fn value_predicates_count_the_rows_a_kept_file_can_give() {
         .await
         .unwrap();
 
-    let handle_cache: Arc<IndexHandleCache<Arc<IndexHandle>>> =
-        Arc::new(IndexHandleCache::new(CacheLayerSettings::new(100, 60)));
+    let handle_cache: Arc<IndexHandleCache<Arc<IndexHandle>>> = Arc::new(IndexHandleCache::new(
+        CacheLayerSettings::new(100, std::time::Duration::from_secs(60)),
+    ));
     let pruner = TantivyPruner::new(handle_cache, store);
 
     let count = |sql: &str| {
@@ -1104,8 +1114,9 @@ async fn like_on_an_exact_field_reads_the_dictionary() {
         .await
         .unwrap();
 
-    let handle_cache: Arc<IndexHandleCache<Arc<IndexHandle>>> =
-        Arc::new(IndexHandleCache::new(CacheLayerSettings::new(100, 60)));
+    let handle_cache: Arc<IndexHandleCache<Arc<IndexHandle>>> = Arc::new(IndexHandleCache::new(
+        CacheLayerSettings::new(100, std::time::Duration::from_secs(60)),
+    ));
     let pruner = TantivyPruner::new(handle_cache, store);
 
     for (condition, kept) in [
@@ -1169,8 +1180,9 @@ async fn json_members_prune_and_count_through_the_key_value_index() {
         .await
         .unwrap();
 
-    let handle_cache: Arc<IndexHandleCache<Arc<IndexHandle>>> =
-        Arc::new(IndexHandleCache::new(CacheLayerSettings::new(100, 60)));
+    let handle_cache: Arc<IndexHandleCache<Arc<IndexHandle>>> = Arc::new(IndexHandleCache::new(
+        CacheLayerSettings::new(100, std::time::Duration::from_secs(60)),
+    ));
     let pruner = TantivyPruner::new(handle_cache, store);
 
     for (condition, rows) in [

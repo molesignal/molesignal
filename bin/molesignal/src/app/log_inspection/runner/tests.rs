@@ -47,7 +47,7 @@ fn fixture_with(
         "https://molesignal.example".into(),
         InspectionLimits {
             run_timeout: Duration::from_millis(50),
-            ..InspectionLimits::new(3600, 20, 2, 300, 30)
+            ..InspectionLimits::from_settings(&settings::LogInspectionSettings::default())
         },
     );
 

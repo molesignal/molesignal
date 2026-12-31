@@ -73,7 +73,7 @@ impl ProductionObjectStore {
     }
 
     fn op_timeout(&self) -> Duration {
-        Duration::from_secs(self.settings.op_timeout_secs.max(1) as u64)
+        self.settings.op_timeout.max(Duration::from_secs(1))
     }
 
     async fn run<T, F, Fut, B>(

@@ -3,6 +3,8 @@
 
 //! 对外/对内网络端口：`[http]`（含 `[http.tls]`）、`[grpc]`、`[flight_sql]`、`[otlp_grpc]`。
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 
 use super::yes;
@@ -70,12 +72,12 @@ pub struct TlsSettings {
     /// ACME account key + 每域 `*.key.pem` 落盘位置。
     #[serde(default = "default_key_storage_dir")]
     pub key_storage_dir: String,
-    /// `acme_runner` 扫 pending 间隔（秒）。
-    #[serde(default = "default_issue_poll_secs")]
-    pub issue_poll_secs: u64,
-    /// renewal 重试 / 临期扫间隔（秒）。
-    #[serde(default = "default_renewal_retry_secs")]
-    pub renewal_retry_secs: u64,
+    /// `acme_runner` 扫 pending 间隔。
+    #[serde(default = "default_issue_poll", with = "crate::config::duration")]
+    pub issue_poll: Duration,
+    /// renewal 重试 / 临期扫间隔。
+    #[serde(default = "default_renewal_retry", with = "crate::config::duration")]
+    pub renewal_retry: Duration,
 }
 
 fn default_tls_plain_port() -> u16 {
@@ -94,12 +96,12 @@ fn default_key_storage_dir() -> String {
     "/var/lib/molesignal/acme".into()
 }
 
-fn default_issue_poll_secs() -> u64 {
-    60
+fn default_issue_poll() -> Duration {
+    Duration::from_secs(60)
 }
 
-fn default_renewal_retry_secs() -> u64 {
-    6 * 3600
+fn default_renewal_retry() -> Duration {
+    Duration::from_secs(6 * 3600)
 }
 
 impl Default for TlsSettings {
@@ -111,8 +113,8 @@ impl Default for TlsSettings {
             acme_directory: default_acme_directory(),
             account_email: String::new(),
             key_storage_dir: default_key_storage_dir(),
-            issue_poll_secs: default_issue_poll_secs(),
-            renewal_retry_secs: default_renewal_retry_secs(),
+            issue_poll: default_issue_poll(),
+            renewal_retry: default_renewal_retry(),
         }
     }
 }
@@ -175,8 +177,12 @@ pub struct ProbeGrpcSettings {
     pub control_endpoint: String,
     #[serde(default = "default_probe_server_names")]
     pub server_names: Vec<String>,
-    #[serde(default = "default_probe_certificate_days")]
-    pub certificate_days: u32,
+    /// How long an issued Probe Agent certificate is valid, in whole days; 1d to 365d.
+    #[serde(
+        default = "default_probe_certificate_lifetime",
+        with = "crate::config::duration"
+    )]
+    pub certificate_lifetime: Duration,
     #[serde(default = "default_grpc_msg")]
     pub max_message_size: u32,
 }
@@ -193,8 +199,8 @@ fn default_probe_server_names() -> Vec<String> {
     vec!["localhost".to_string(), "127.0.0.1".to_string()]
 }
 
-const fn default_probe_certificate_days() -> u32 {
-    30
+const fn default_probe_certificate_lifetime() -> Duration {
+    Duration::from_secs(30 * 86_400)
 }
 
 impl ProbeGrpcSettings {
@@ -219,8 +225,10 @@ impl ProbeGrpcSettings {
             anyhow::bail!("probe register_port and control_port must differ");
         }
 
-        if self.certificate_days == 0 || self.certificate_days > 365 {
-            anyhow::bail!("probe certificate_days must be between 1 and 365");
+        if !(Duration::from_secs(86_400)..=Duration::from_secs(365 * 86_400))
+            .contains(&self.certificate_lifetime)
+        {
+            anyhow::bail!("probe.certificate_lifetime must be between 1d and 365d");
         }
 
         for endpoint in [
@@ -249,7 +257,7 @@ impl Default for ProbeGrpcSettings {
             register_endpoint: String::new(),
             control_endpoint: String::new(),
             server_names: default_probe_server_names(),
-            certificate_days: default_probe_certificate_days(),
+            certificate_lifetime: default_probe_certificate_lifetime(),
             max_message_size: default_grpc_msg(),
         }
     }
@@ -267,9 +275,12 @@ pub struct FlightSqlSettings {
     pub bind: String,
     #[serde(default = "default_flight_sql_port")]
     pub port: u16,
-    /// SQL 未携带分区裁剪信息时的缺省回看窗口（`now - N 小时 .. now`）。
-    #[serde(default = "default_flight_sql_lookback_hours")]
-    pub default_lookback_hours: u32,
+    /// SQL 未携带分区裁剪信息时的缺省回看窗口（`now - default_lookback .. now`）。
+    #[serde(
+        default = "default_flight_sql_lookback",
+        with = "crate::config::duration"
+    )]
+    pub default_lookback: Duration,
     #[serde(default = "default_grpc_msg")]
     pub max_message_size: u32,
 }
@@ -278,8 +289,8 @@ fn default_flight_sql_port() -> u16 {
     5083
 }
 
-fn default_flight_sql_lookback_hours() -> u32 {
-    24
+fn default_flight_sql_lookback() -> Duration {
+    Duration::from_secs(24 * 3600)
 }
 
 impl Default for FlightSqlSettings {
@@ -288,7 +299,7 @@ impl Default for FlightSqlSettings {
             enabled: false,
             bind: default_http_bind(),
             port: default_flight_sql_port(),
-            default_lookback_hours: default_flight_sql_lookback_hours(),
+            default_lookback: default_flight_sql_lookback(),
             max_message_size: default_grpc_msg(),
         }
     }

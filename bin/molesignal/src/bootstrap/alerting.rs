@@ -323,7 +323,7 @@ impl AlertingRuntime {
             .with_notify_engine(notify_engine.clone())
             .with_lifecycle_sink(lifecycle_sink.clone())
             .with_realtime_alerts(core.realtime_alerts.clone())
-            .with_default_ack_timeout_secs(settings.alert.default_ack_timeout_secs)
+            .with_default_ack_timeout(settings.alert.default_ack_timeout)
             .with_timeline(incident_timeline.clone()),
         );
 
@@ -418,7 +418,7 @@ impl AlertingRuntime {
                 core.incidents.clone(),
                 eval_state,
                 query.alert_engine.clone(),
-                settings.alert.eval_timeout_secs,
+                settings.alert.eval_timeout,
             )
             .with_delay(evaluation_delay)
             .with_grouping(incident_groups.clone(), semantic_groups.clone())
@@ -435,9 +435,7 @@ impl AlertingRuntime {
             .with_merger(actions.clone())
             // 多个 alert 节点按规则分担评估；同一规则两次评估相隔不足半个评估间隔视为同一周期。
             .with_ownership(core.alert_ownership.clone())
-            .with_cycle_guard(Duration::from_millis(
-                u64::from(settings.alert.eval_interval_secs.max(1)) * 500,
-            )),
+            .with_cycle_guard(settings.alert.eval_interval.max(Duration::from_secs(1)) / 2),
         );
 
         let oncall_events = Arc::new(OncallEventProducer::new(notify_engine.clone(), schedules));

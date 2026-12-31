@@ -118,6 +118,7 @@ sqlx = { path = "crates/support/sqlx-shim", features = [
 
 # config / cli
 figment = { version = "0.10", features = ["toml", "env"] }
+humantime = "2"
 clap = { version = "4.6", default-features = false, features = [
     "std", "help", "usage", "suggestions", "cargo", "derive",
 ] }

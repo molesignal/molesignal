@@ -200,9 +200,7 @@ impl StreamingAggCache {
                 let bytes = entry.read().map_or(0, |series| series.size_bytes());
                 u32::try_from(bytes / 1024 + 1).unwrap_or(u32::MAX)
             })
-            .expire_after(FromInsertion {
-                ttl: Duration::from_secs(settings.ttl_secs),
-            })
+            .expire_after(FromInsertion { ttl: settings.ttl })
             .async_eviction_listener(move |_k, _v, cause| {
                 let evict = evict.clone();
 

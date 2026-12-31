@@ -1,8 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 MoleSignal Authors
 
+use std::time::Duration;
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+
+/// A duration in whole microseconds, the unit of every duration in the HTTP API; saturates at
+/// `i64::MAX`.
+pub fn duration_micros(duration: Duration) -> i64 {
+    i64::try_from(duration.as_micros()).unwrap_or(i64::MAX)
+}
+
+/// A non-negative microsecond count as a [`Duration`]; negative values count as zero.
+pub fn micros_duration(micros: i64) -> Duration {
+    Duration::from_micros(u64::try_from(micros).unwrap_or(0))
+}
 
 /// Microsecond-resolution timestamp. The default value is the start of the epoch.
 #[derive(

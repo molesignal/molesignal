@@ -19,8 +19,8 @@ pub struct AdmissionLoadSync {
     node_id: String,
     controller: Arc<AdmissionController>,
     repo: Arc<dyn SearchAdmissionLoadRepository>,
-    interval_secs: u64,
-    stale_secs: u64,
+    interval: Duration,
+    stale: Duration,
 }
 
 impl AdmissionLoadSync {
@@ -28,21 +28,29 @@ impl AdmissionLoadSync {
         node_id: String,
         controller: Arc<AdmissionController>,
         repo: Arc<dyn SearchAdmissionLoadRepository>,
-        interval_secs: u64,
-        stale_secs: u64,
+        interval: Duration,
+        stale: Duration,
     ) -> Self {
         Self {
             node_id,
             controller,
             repo,
-            interval_secs: if interval_secs == 0 { 5 } else { interval_secs },
-            stale_secs: if stale_secs == 0 { 30 } else { stale_secs },
+            interval: if interval.is_zero() {
+                Duration::from_secs(5)
+            } else {
+                interval
+            },
+            stale: if stale.is_zero() {
+                Duration::from_secs(30)
+            } else {
+                stale
+            },
         }
     }
 
     pub fn spawn(self) -> JoinHandle<()> {
         tokio::spawn(async move {
-            let mut tick = tokio::time::interval(Duration::from_secs(self.interval_secs));
+            let mut tick = tokio::time::interval(self.interval);
 
             loop {
                 tick.tick().await;
@@ -70,7 +78,7 @@ impl AdmissionLoadSync {
         }
 
         // 2) 读回集群（除自身）各组合计，刷新本地视图。
-        let since = TimestampMicros(now.0 - (self.stale_secs as i64) * 1_000_000);
+        let since = TimestampMicros(now.0 - kernel::time::duration_micros(self.stale));
 
         let totals = self
             .repo

@@ -3,6 +3,8 @@
 
 //! 分布式拓扑：`[cluster]`（节点互联/心跳）、`[router]`（限流）。
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -10,30 +12,33 @@ pub struct ClusterSettings {
     /// 节点对外宣告地址（gRPC 互联），写入 cluster_nodes 表
     #[serde(default = "default_advertise_addr")]
     pub advertise_addr: String,
-    #[serde(default = "default_heartbeat_interval")]
-    pub heartbeat_interval_secs: u32,
-    #[serde(default = "default_peer_timeout")]
-    pub peer_timeout_secs: u32,
+    #[serde(
+        default = "default_heartbeat_interval",
+        with = "crate::config::duration"
+    )]
+    pub heartbeat_interval: Duration,
+    #[serde(default = "default_peer_timeout", with = "crate::config::duration")]
+    pub peer_timeout: Duration,
 }
 
 fn default_advertise_addr() -> String {
     "127.0.0.1:5082".into()
 }
 
-fn default_heartbeat_interval() -> u32 {
-    5
+fn default_heartbeat_interval() -> Duration {
+    Duration::from_secs(5)
 }
 
-fn default_peer_timeout() -> u32 {
-    15
+fn default_peer_timeout() -> Duration {
+    Duration::from_secs(15)
 }
 
 impl Default for ClusterSettings {
     fn default() -> Self {
         Self {
             advertise_addr: default_advertise_addr(),
-            heartbeat_interval_secs: default_heartbeat_interval(),
-            peer_timeout_secs: default_peer_timeout(),
+            heartbeat_interval: default_heartbeat_interval(),
+            peer_timeout: default_peer_timeout(),
         }
     }
 }

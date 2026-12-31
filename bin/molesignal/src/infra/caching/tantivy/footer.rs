@@ -9,12 +9,9 @@
 //!
 //! `capacity = 0` 整层关闭：`get` 永远 `None`、`insert` 是 no-op。
 
-use std::{
-    sync::{
-        Arc, OnceLock,
-        atomic::{AtomicU64, Ordering},
-    },
-    time::Duration,
+use std::sync::{
+    Arc, OnceLock,
+    atomic::{AtomicU64, Ordering},
 };
 
 // `TantivyFooter` 经 `search::tantivy_index` 转出口暴露；底层类型来自
@@ -41,7 +38,7 @@ impl TantivyFooterCache {
 
         let cache = Cache::builder()
             .max_capacity(settings.capacity)
-            .time_to_live(Duration::from_secs(u64::from(settings.ttl_secs)))
+            .time_to_live(settings.ttl)
             .support_invalidation_closures()
             .async_eviction_listener(move |_k, _v, _cause| {
                 let evict = evict.clone();
@@ -204,7 +201,7 @@ mod tests {
     async fn capacity_zero_acts_as_noop() {
         let c = TantivyFooterCache::new(&TantivyFooterCacheSettings {
             capacity: 0,
-            ttl_secs: 60,
+            ttl: std::time::Duration::from_secs(60),
         });
         assert!(c.get("k").await.is_none());
         c.insert("k".into(), dummy_footer()).await;
@@ -215,7 +212,7 @@ mod tests {
     async fn miss_then_insert_then_hit() {
         let c = TantivyFooterCache::new(&TantivyFooterCacheSettings {
             capacity: 100,
-            ttl_secs: 60,
+            ttl: std::time::Duration::from_secs(60),
         });
         assert!(c.get("k1").await.is_none());
         c.insert("k1".into(), dummy_footer()).await;
@@ -226,7 +223,7 @@ mod tests {
     async fn invalidate_index_object_keys_drops_specific_entries() {
         let c = TantivyFooterCache::new(&TantivyFooterCacheSettings {
             capacity: 100,
-            ttl_secs: 60,
+            ttl: std::time::Duration::from_secs(60),
         });
         c.insert("a".into(), dummy_footer()).await;
         c.insert("b".into(), dummy_footer()).await;

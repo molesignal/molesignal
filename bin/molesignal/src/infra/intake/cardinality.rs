@@ -256,7 +256,7 @@ impl PrometheusSeriesAdmission {
             .clone();
 
         let mut state = org.lock();
-        let removed = state.expire_idle(now, Duration::from_secs(self.settings.idle_ttl_secs));
+        let removed = state.expire_idle(now, self.settings.idle_ttl);
 
         if removed > 0 {
             self.active_process.fetch_sub(removed, Ordering::AcqRel);
@@ -311,7 +311,7 @@ impl PrometheusSeriesAdmission {
             return Err(self.reject(SeriesLimitReason::ProcessActive));
         }
 
-        let idle_ttl = Duration::from_secs(self.settings.idle_ttl_secs);
+        let idle_ttl = self.settings.idle_ttl;
 
         let expires_at = now
             .checked_add(idle_ttl)
@@ -382,13 +382,13 @@ mod tests {
         org: usize,
         metric: usize,
         new_per_minute: usize,
-        ttl_secs: u64,
+        ttl: Duration,
     ) -> PrometheusSeriesAdmission {
         let settings = PrometheusCardinalitySettings {
             enabled: true,
             max_active_series_per_process: process,
             max_new_series_per_minute: new_per_minute,
-            idle_ttl_secs: ttl_secs,
+            idle_ttl: ttl,
         };
 
         PrometheusSeriesAdmission::new(settings, org, metric)
@@ -410,7 +410,7 @@ mod tests {
 
     #[test]
     fn existing_series_bypasses_exhausted_new_series_rate() {
-        let registry = admission(10, 10, 10, 1, 60);
+        let registry = admission(10, 10, 10, 1, Duration::from_secs(60));
         let org = Id::from_string("org-a");
         let now = Instant::now();
         registry.admit(&org, [identity("up", "a")], now).unwrap();
@@ -428,7 +428,7 @@ mod tests {
     fn metric_org_and_process_caps_are_distinct() {
         let now = Instant::now();
         let org = Id::from_string("org-a");
-        let metric_registry = admission(10, 10, 1, 10, 60);
+        let metric_registry = admission(10, 10, 1, 10, Duration::from_secs(60));
         metric_registry
             .admit(&org, [identity("up", "a")], now)
             .unwrap();
@@ -437,7 +437,7 @@ mod tests {
             Err(SeriesLimitReason::MetricActive)
         );
 
-        let org_registry = admission(10, 1, 1, 10, 60);
+        let org_registry = admission(10, 1, 1, 10, Duration::from_secs(60));
         org_registry
             .admit(&org, [identity("up", "a")], now)
             .unwrap();
@@ -446,7 +446,7 @@ mod tests {
             Err(SeriesLimitReason::OrganizationActive)
         );
 
-        let process_registry = admission(1, 1, 1, 10, 60);
+        let process_registry = admission(1, 1, 1, 10, Duration::from_secs(60));
         process_registry
             .admit(&org, [identity("up", "a")], now)
             .unwrap();
@@ -459,7 +459,7 @@ mod tests {
     /// Caps changed on the settings page apply to the next new series; active ones stay.
     #[test]
     fn new_caps_hold_new_series_only() {
-        let registry = admission(10, 10, 10, 10, 60);
+        let registry = admission(10, 10, 10, 10, Duration::from_secs(60));
         let org = Id::from_string("org-a");
         let now = Instant::now();
 
@@ -484,7 +484,7 @@ mod tests {
 
     #[test]
     fn idle_expiry_releases_all_capacity_levels() {
-        let registry = admission(1, 1, 1, 10, 10);
+        let registry = admission(1, 1, 1, 10, Duration::from_secs(10));
         let org = Id::from_string("org-a");
         let now = Instant::now();
         registry.admit(&org, [identity("up", "a")], now).unwrap();

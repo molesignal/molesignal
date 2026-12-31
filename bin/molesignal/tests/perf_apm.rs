@@ -227,10 +227,10 @@ async fn apm_capacity_gate() {
             org_id: org_id.clone(),
             hour_at: TimestampMicros(hour),
             hot_retention_cutoff: TimestampMicros(
-                hour - i64::from(settings.hot_retention_hours) * 3_600_000_000,
+                hour - kernel::time::duration_micros(settings.hot_retention),
             ),
             rollup_retention_cutoff: TimestampMicros(
-                hour - i64::from(settings.rollup_retention_days) * 24 * 3_600_000_000,
+                hour - kernel::time::duration_micros(settings.rollup_retention),
             ),
         })
         .await
@@ -266,10 +266,10 @@ async fn apm_capacity_gate() {
             org_id: org_id.clone(),
             hour_at: TimestampMicros(hour),
             hot_retention_cutoff: TimestampMicros(
-                hour - i64::from(settings.hot_retention_hours) * 3_600_000_000,
+                hour - kernel::time::duration_micros(settings.hot_retention),
             ),
             rollup_retention_cutoff: TimestampMicros(
-                hour - i64::from(settings.rollup_retention_days) * 24 * 3_600_000_000,
+                hour - kernel::time::duration_micros(settings.rollup_retention),
             ),
         })
         .await
@@ -303,8 +303,8 @@ async fn apm_capacity_gate() {
                 "service_relation_bytes_after_flush_samples": relation_bytes_after_updates,
                 "service_update_growth_ratio":
                     relation_bytes_after_updates as f64 / relation_bytes_after_insert as f64,
-                "modeled_hot_retention_hours": settings.hot_retention_hours,
-                "modeled_rollup_retention_days": settings.rollup_retention_days,
+                "modeled_hot_retention_hours": settings.hot_retention.as_secs() / 3600,
+                "modeled_rollup_retention_days": settings.rollup_retention.as_secs() / 86_400,
                 "modeled_hot_rows": modeled_hot_rows,
                 "modeled_rollup_rows": modeled_rollup_rows,
                 "projected_heavy_org_gib": projected_gib,
@@ -547,11 +547,11 @@ fn modeled_rows(settings: &ApmSettings, kind: BucketKind) -> (u64, u64) {
     let hot_rows = active_dimensions_per_minute
         .saturating_mul(OWNER_COUNT as u64)
         .saturating_mul(60)
-        .saturating_mul(u64::from(settings.hot_retention_hours));
+        .saturating_mul(settings.hot_retention.as_secs() / 3600);
     let rollup_rows = services
         .saturating_mul(dimensions_per_service)
         .saturating_mul(24)
-        .saturating_mul(u64::from(settings.rollup_retention_days));
+        .saturating_mul(settings.rollup_retention.as_secs() / 86_400);
     (hot_rows, rollup_rows)
 }
 

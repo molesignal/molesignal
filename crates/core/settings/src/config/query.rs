@@ -3,6 +3,8 @@
 
 //! 查询与检索：`[querier]`、`[search]`（含 admission / streaming_agg_cache）、`[search_jobs]`。
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -90,13 +92,19 @@ pub struct StreamAggCacheSettings {
     /// 缓存的内存上限，单位 MiB，按各条目缓存的 series 与桶估算；0 = 关闭。
     #[serde(default = "default_streaming_agg_max_size")]
     pub max_size: u64,
-    /// 条目 TTL（秒）：兜底超出 `safe_lookback` 的乱序晚到导致的陈旧值。
-    #[serde(default = "default_streaming_agg_ttl_secs")]
-    pub ttl_secs: u64,
-    /// 安全回看窗口（秒）：仅缓存窗口右端早于 `now - safe_lookback` 的桶，把近段
+    /// 条目 TTL：兜底超出 `safe_lookback` 的乱序晚到导致的陈旧值。
+    #[serde(
+        default = "default_streaming_agg_ttl",
+        with = "crate::config::duration"
+    )]
+    pub ttl: Duration,
+    /// 安全回看窗口：仅缓存窗口右端早于 `now - safe_lookback` 的桶，把近段
     /// 全划为活跃（不缓存）以天然规避多数晚到数据。
-    #[serde(default = "default_streaming_agg_safe_lookback_secs")]
-    pub safe_lookback_secs: u64,
+    #[serde(
+        default = "default_streaming_agg_safe_lookback",
+        with = "crate::config::duration"
+    )]
+    pub safe_lookback: Duration,
     /// 单个查询指纹下缓存的 series 数上限（防高基数标签把单条目撑爆）；0 = 不限。
     #[serde(default = "default_streaming_agg_max_series")]
     pub max_series_per_query: usize,
@@ -106,12 +114,12 @@ fn default_streaming_agg_max_size() -> u64 {
     256
 }
 
-fn default_streaming_agg_ttl_secs() -> u64 {
-    300
+fn default_streaming_agg_ttl() -> Duration {
+    Duration::from_secs(300)
 }
 
-fn default_streaming_agg_safe_lookback_secs() -> u64 {
-    300
+fn default_streaming_agg_safe_lookback() -> Duration {
+    Duration::from_secs(300)
 }
 
 fn default_streaming_agg_max_series() -> usize {
@@ -122,8 +130,8 @@ impl Default for StreamAggCacheSettings {
     fn default() -> Self {
         Self {
             max_size: default_streaming_agg_max_size(),
-            ttl_secs: default_streaming_agg_ttl_secs(),
-            safe_lookback_secs: default_streaming_agg_safe_lookback_secs(),
+            ttl: default_streaming_agg_ttl(),
+            safe_lookback: default_streaming_agg_safe_lookback(),
             max_series_per_query: default_streaming_agg_max_series(),
         }
     }
@@ -142,21 +150,24 @@ pub struct AdmissionSettings {
     /// 角色名（owner/admin/editor/viewer）→ 工作组名；缺省落 `default`。
     #[serde(default)]
     pub role_map: std::collections::HashMap<String, String>,
-    /// 节点槽位满时查询排队最多等的秒数，等不到返回 429；0 = 满了立刻返回 429。
-    #[serde(default = "default_admission_max_wait_secs")]
-    pub max_wait_secs: u64,
+    /// 节点槽位满时查询排队最多等多久，等不到返回 429；"0s" = 满了立刻返回 429。
+    #[serde(
+        default = "default_admission_max_wait",
+        with = "crate::config::duration"
+    )]
+    pub max_wait: Duration,
     /// 未在 `cluster_groups` 配置的工作组的**集群**（全节点合计）软上限；0 = 不限。
     #[serde(default)]
     pub cluster_default_max_concurrent: usize,
     /// 工作组名 → 集群软上限。
     #[serde(default)]
     pub cluster_groups: std::collections::HashMap<String, usize>,
-    /// 跨节点负载发布 / 集群视图刷新间隔（秒）；0 = 用默认 5s。
-    #[serde(default)]
-    pub cluster_sync_interval_secs: u64,
-    /// 集群负载行新鲜度窗口（秒）；超此未更新的节点行不计入集群视图。0 = 默认 30s。
-    #[serde(default)]
-    pub cluster_stale_secs: u64,
+    /// 跨节点负载发布 / 集群视图刷新间隔；"0s" = 用默认 5s。
+    #[serde(default, with = "crate::config::duration")]
+    pub cluster_sync_interval: Duration,
+    /// 集群负载行新鲜度窗口；超此未更新的节点行不计入集群视图。"0s" = 默认 30s。
+    #[serde(default, with = "crate::config::duration")]
+    pub cluster_stale: Duration,
 }
 
 /// 一条查询自己就能用满全部 CPU（DataFusion 并行度默认按 CPU 数），同时执行再多只会互相拖慢。
@@ -167,8 +178,8 @@ fn default_admission_max_concurrent() -> usize {
         .saturating_mul(2)
 }
 
-fn default_admission_max_wait_secs() -> u64 {
-    60
+fn default_admission_max_wait() -> Duration {
+    Duration::from_secs(60)
 }
 
 impl Default for AdmissionSettings {
@@ -177,11 +188,11 @@ impl Default for AdmissionSettings {
             default_max_concurrent: default_admission_max_concurrent(),
             groups: Default::default(),
             role_map: Default::default(),
-            max_wait_secs: default_admission_max_wait_secs(),
+            max_wait: default_admission_max_wait(),
             cluster_default_max_concurrent: 0,
             cluster_groups: Default::default(),
-            cluster_sync_interval_secs: 0,
-            cluster_stale_secs: 0,
+            cluster_sync_interval: Duration::ZERO,
+            cluster_stale: Duration::ZERO,
         }
     }
 }
@@ -192,30 +203,30 @@ pub struct SearchJobsSettings {
     #[serde(default = "default_search_workers")]
     pub workers: u32,
     /// Initial fallback poll delay; notification wakeups normally avoid waiting for this timeout.
-    #[serde(default = "default_search_idle")]
-    pub idle_poll_secs: u64,
-    #[serde(default = "default_search_cleanup")]
-    pub cleanup_interval_secs: u64,
+    #[serde(default = "default_search_idle", with = "crate::config::duration")]
+    pub idle_poll: Duration,
+    #[serde(default = "default_search_cleanup", with = "crate::config::duration")]
+    pub cleanup_interval: Duration,
 }
 
 fn default_search_workers() -> u32 {
     2
 }
 
-fn default_search_idle() -> u64 {
-    2
+fn default_search_idle() -> Duration {
+    Duration::from_secs(2)
 }
 
-fn default_search_cleanup() -> u64 {
-    3600
+fn default_search_cleanup() -> Duration {
+    Duration::from_secs(3600)
 }
 
 impl Default for SearchJobsSettings {
     fn default() -> Self {
         Self {
             workers: default_search_workers(),
-            idle_poll_secs: default_search_idle(),
-            cleanup_interval_secs: default_search_cleanup(),
+            idle_poll: default_search_idle(),
+            cleanup_interval: default_search_cleanup(),
         }
     }
 }

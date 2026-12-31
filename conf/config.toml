@@ -3,6 +3,8 @@
 # 也可通过环境变量覆盖：前缀 MS_，配置路径全部使用单下划线连接，
 # 例如 MS_HTTP_PORT=5081 / MS_META_DATABASE_DSN=...
 
+# 时长写成字符串："500ms"、"30s"、"5m"、"24h"、"7d"，可组合如 "1h 30m"；不接受不带单位的数字。
+
 [node]
 # 可选角色（可组合）：standalone / router / intake / querier / compactor / alert
 # standalone 表示同进程内启用全部角色。拆分角色时 router 提供完整 HTTP API 与 Web UI，
@@ -11,8 +13,8 @@ roles = ["standalone"]
 # 节点唯一标识；留空默认使用 OS hostname，hostname 不可用时才生成 KSUID。
 # 同一 hostname 上运行多个 MoleSignal 进程时，必须为每个进程显式设置不同的 id。
 id = ""
-# 收到 SIGTERM/SIGINT 后等待 pending 数据 flush 完（drain）的上限秒数，超时强制退出
-drain_timeout_secs = 30
+# 收到 SIGTERM/SIGINT 后等待 pending 数据 flush 完（drain）的上限，超时强制退出
+drain_timeout = "30s"
 
 [http]
 # HTTP 服务监听地址；`0.0.0.0` 表示监听所有网络接口。
@@ -42,10 +44,10 @@ acme_directory = "production"
 account_email = ""
 # ACME account key + 每域 *.key.pem 落盘位置
 key_storage_dir = "/var/lib/molesignal/acme"
-# acme_runner 扫 pending 间隔（秒）
-issue_poll_secs = 60
-# renewal 重试 / 临期扫间隔（秒）
-renewal_retry_secs = 21600
+# acme_runner 扫 pending 间隔
+issue_poll = "1m"
+# renewal 重试 / 临期扫间隔
+renewal_retry = "6h"
 
 [grpc]
 # 集群内部 gRPC 服务监听地址；`0.0.0.0` 表示监听所有网络接口。
@@ -65,7 +67,7 @@ control_port = 5085
 register_endpoint = "https://localhost:5084"
 control_endpoint = "https://localhost:5085"
 server_names = ["localhost", "127.0.0.1"]
-certificate_days = 30
+certificate_lifetime = "30d"
 # 单条收发消息允许的最大大小，单位 MiB。
 max_message_size = 32
 
@@ -78,8 +80,8 @@ enabled = false
 bind = "0.0.0.0"
 # Flight SQL 服务端口。
 port = 5083
-# SQL 未携带时间裁剪条件时默认回看的小时数。
-default_lookback_hours = 24
+# SQL 未携带时间裁剪条件时默认回看多久。
+default_lookback = "24h"
 # Flight SQL 单条收发消息允许的最大大小，单位 MiB。
 max_message_size = 32
 
@@ -104,24 +106,24 @@ log_output = "console"
 enabled = true
 # 是否回灌本进程指标；仅在 enabled = true 时生效。
 metrics_enabled = true
-# 自遥测指标采集周期，单位秒。
-metrics_interval_secs = 15
+# 自遥测指标采集周期。
+metrics_interval = "15s"
 # 每类自遥测信号的有界内存队列容量。
 queue_capacity = 8192
 # 单批最多回灌的事件数。
 batch_max_events = 256
-# 单批等待更多事件的最长时间，单位毫秒。
-batch_max_delay_ms = 1000
-# 进程退出时等待自遥测队列冲刷完成的超时时间，单位秒。
-flush_timeout_secs = 5
+# 单批等待更多事件的最长时间。
+batch_max_delay = "1s"
+# 进程退出时等待自遥测队列冲刷完成的超时时间。
+flush_timeout = "5s"
 # 是否采集并回灌本进程 Profile；仅在 enabled = true 时生效，默认关闭。
 profiles_enabled = false
 # 启用的 Profile 类型：cpu | heap。
 profile_kinds = ["cpu"]
-# Profile 采集间隔，单位秒。
-profile_interval_secs = 600
-# 单次 CPU Profile 的采集时长，单位秒，范围 1..120。
-profile_duration_secs = 10
+# Profile 采集间隔。
+profile_interval = "10m"
+# 单次 CPU Profile 的采集时长，范围 1..120。
+profile_duration = "10s"
 
 [telemetry.trace]
 # Trace 采集与尾部采样的部署默认开关；运行时策略可在未强制关闭时调整。
@@ -137,12 +139,12 @@ deployment_environment = "production"
 normal_sample_ratio = 0.10
 # development、dev 或 test 环境下正常 Trace 的基础采样比例，范围 0.0..1.0。
 development_sample_ratio = 1.0
-# 尾部采样器聚合一个 Trace 后作出采样决定的窗口，单位秒，范围 5..120。
-decision_window_secs = 30
-# Root Span 结束后继续等待迟到子 Span 的宽限时间，单位毫秒。
-root_grace_millis = 1000
-# 采样决定缓存时间，单位秒；不得小于 decision_window_secs。
-decision_cache_secs = 300
+# 尾部采样器聚合一个 Trace 后作出采样决定的窗口，范围 5..120。
+decision_window = "30s"
+# Root Span 结束后继续等待迟到子 Span 的宽限时间。
+root_grace = "1s"
+# 采样决定缓存时间；不得小于 decision_window。
+decision_cache = "5m"
 # 尾部采样器允许同时保留的未决 Trace 数量上限。
 tail_max_traces = 10000
 # 尾部采样器的内存上限，单位 MiB：未决 Trace 最多占四分之三，其余留给已决定 Trace 的记录；
@@ -158,32 +160,32 @@ max_events_per_span = 128
 max_links_per_span = 128
 # 单个属性、事件或链接字符串允许的最大长度，单位 UTF-8 字节。
 max_string_length = 4096
-# 进程退出时等待 Trace pipeline 和候选路由器停止的超时时间，单位秒。
-shutdown_timeout_secs = 10
+# 进程退出时等待 Trace pipeline 和候选路由器停止的超时时间。
+shutdown_timeout = "10s"
 
 [telemetry.trace.slow_thresholds]
-# HTTP Span 判定为慢请求的耗时阈值，单位毫秒。
-http_ms = 1000
-# 查询 Span 判定为慢查询的耗时阈值，单位毫秒。
-query_ms = 5000
-# 批量摄取 Span 判定为慢操作的耗时阈值，单位毫秒。
-batch_intake_ms = 2000
-# 数据库 Span 判定为慢操作的耗时阈值，单位毫秒。
-database_ms = 200
-# 对象存储 Span 判定为慢操作的耗时阈值，单位毫秒。
-object_store_ms = 500
-# 外部调用 Span 判定为慢操作的耗时阈值，单位毫秒。
-external_ms = 1000
-# 后台任务 Span 判定为慢操作的耗时阈值，单位毫秒。
-background_ms = 30000
+# HTTP Span 判定为慢请求的耗时阈值。
+http = "1s"
+# 查询 Span 判定为慢查询的耗时阈值。
+query = "5s"
+# 批量摄取 Span 判定为慢操作的耗时阈值。
+batch_intake = "2s"
+# 数据库 Span 判定为慢操作的耗时阈值。
+database = "200ms"
+# 对象存储 Span 判定为慢操作的耗时阈值。
+object_store = "500ms"
+# 外部调用 Span 判定为慢操作的耗时阈值。
+external = "1s"
+# 后台任务 Span 判定为慢操作的耗时阈值。
+background = "30s"
 
 [telemetry.trace.external]
 # 外部 OTLP Trace 接收端地址；留空表示不外发。
 endpoint = ""
 # OTLP 传输协议：grpc | http/protobuf；不会根据 URL 自动推断。
 protocol = "grpc"
-# 单次连接或导出请求的超时时间，单位毫秒。
-timeout_ms = 5000
+# 单次连接或导出请求的超时时间。
+timeout = "5s"
 # 外部 Trace 导出队列容量。
 queue_capacity = 8192
 # 单批最多导出的 Trace 数量。
@@ -206,20 +208,20 @@ allow_self_export = false
 [apm]
 # APM 投影输入的有界队列容量，范围 1024..1048576。
 queue_capacity = 65536
-# 聚合数据刷新的间隔，单位毫秒，范围 100..60000。
-flush_interval_ms = 5000
+# 聚合数据刷新的间隔，范围 100..60000。
+flush_interval = "5s"
 # 单次刷新最多写出的聚合快照数量，范围 1..100000。
 flush_max_snapshots = 10000
-# 进程退出时等待 APM 队列排空的最长时间，单位秒，范围 1..300。
-shutdown_drain_secs = 10
-# 接受迟到 Trace 数据的宽限时间，单位秒；必须大于 0 且短于热数据保留时间。
-late_grace_secs = 300
-# 高分辨率 APM 热数据的保留时间，单位小时，范围 1..168。
-hot_retention_hours = 24
-# APM 汇总数据的保留时间，单位天，范围 1..3650。
-rollup_retention_days = 30
-# 单次 APM 查询允许的最大时间范围，单位天；不得超过汇总数据保留天数。
-max_query_range_days = 30
+# 进程退出时等待 APM 队列排空的最长时间，范围 1..300。
+shutdown_drain = "10s"
+# 接受迟到 Trace 数据的宽限时间；必须大于 0 且短于热数据保留时间。
+late_grace = "5m"
+# 高分辨率 APM 热数据的保留时间，范围 1..168。
+hot_retention = "24h"
+# APM 汇总数据的保留时间，范围 1..3650。
+rollup_retention = "30d"
+# 单次 APM 查询允许的最大时间范围；不得超过 rollup_retention。
+max_query_range = "30d"
 # 每个聚合桶最多保留的 exemplar 数量，范围 1..16。
 max_exemplars_per_bucket = 3
 # 每个错误分组最多保留的代表性错误样本数量，范围 1..64。
@@ -297,38 +299,38 @@ range_threshold_size = 16
 range_chunk_size = 8
 # 对象存储后端操作的进程内并发上限；0 按 1 处理。
 max_concurrency = 8
-# 等待并发许可及单次后端操作的超时时间，单位秒；0 按 1 秒处理。
-op_timeout_secs = 30
-# 后台对象存储 put/get/delete 健康探测间隔，单位秒；小于 5 时按 5 秒处理。
-health_probe_interval_secs = 30
+# 等待并发许可及单次后端操作的超时时间；"0s" 按 1s 处理。
+op_timeout = "30s"
+# 后台对象存储 put/get/delete 健康探测间隔；小于 5s 时按 5s 处理。
+health_probe_interval = "30s"
 
 # 重试策略（s3 / azure / gcs 暂态错误）
 [object_store.retry]
 # 单次对象存储操作的总尝试次数；0 按 1 次处理。
 max_attempts = 4
-# 指数退避的初始等待时间，单位毫秒。
-base_backoff_ms = 100
-# 指数退避等待时间的上限，单位毫秒。
-max_backoff_ms = 5000
+# 指数退避的初始等待时间。
+base_backoff = "100ms"
+# 指数退避等待时间的上限。
+max_backoff = "5s"
 # 在退避时间上施加的正负随机抖动比例；0 表示不加抖动。
 jitter_ratio = 0.2
 
 [wal]
 # WAL 写在对象存储里：一组写入的 WAL 对象写进对象存储后才向客户端确认，节点本地盘不保存已确认的数据。
-# 写入者租约，单位秒（最小 3）。节点停止续约后，最多再过一个 takeover_interval_secs 由其他节点接管。
-lease_secs = 15
+# 写入者租约（最小 3s）。节点停止续约后，最多再过一个 takeover_interval 由其他节点接管。
+lease = "15s"
 # 一个 WAL 对象最多攒多少，单位 MiB。一路上一个对象写入期间到达的请求合进下一个对象，
 # 不论属于哪个数据集或组织。
 max_group_size = 8
 # 一个节点同时在写的 WAL 对象数（路数）。节点收到的所有数据集共用这几路的对象，
 # 对象请求数随节点负载增长，不随数据集个数增长。0 按 1 处理。
 concurrent_objects = 4
-# 单次对象写入的超时，单位秒。
-put_timeout_secs = 10
+# 单次对象写入的超时。
+put_timeout = "10s"
 # 每个对象最多写几次，都失败则拒绝这一组写入（客户端收到 503 后重试）。
 put_attempts = 3
-# 多久检查一次需要接管的写入者，单位秒。
-takeover_interval_secs = 5
+# 多久检查一次需要接管的写入者。
+takeover_interval = "5s"
 # 用 cipher 根密钥（KEK）加密 WAL 对象。
 encrypt = false
 # 接管时攒多少数据发布一个段，单位 MiB。
@@ -340,7 +342,7 @@ buffer_max_size = 256
 # 当前进程 active + detached flush generation 的总 reservation 上限，单位 MiB
 max_buffer_memory_size = 1024
 # 触发 flush 的最大时间间隔
-flush_interval_secs = 30
+flush_interval = "30s"
 # 同时刷盘并发
 flush_parallelism = 4
 
@@ -372,7 +374,7 @@ max_active_series_per_process = 1000000
 # 当前进程每分钟允许接纳的新 Prometheus series 数。
 max_new_series_per_minute = 20000
 # 超过该空闲时长的 series 释放 active capacity
-idle_ttl_secs = 900
+idle_ttl = "15m"
 
 [querier]
 # SQL 查询的 DataFusion 并行度，0 = 按 CPU 数。每次表扫描最多同时读这么多个文件。
@@ -386,8 +388,8 @@ auto_async_threshold_rows = 50_000_000
 estimate_throughput_per_sec = 1000
 
 [compactor]
-# 每隔多久跑一轮合并（秒）
-interval_secs = 300
+# 每隔多久跑一轮合并
+interval = "5m"
 # 一次合并的输入文件总大小上限，单位 MiB，取值 1–65536。合并边读边写、分片上传，但合并时的
 # 峰值内存仍随它增长；一次最多合并 128 个文件，其余的在下一轮与合并结果再合并。
 # 日志与链路按天合并时，一天的文件加起来不超过它才合成一个文件。
@@ -397,14 +399,14 @@ max_concurrent_groups = 4
 # 数据流没设保留天数时保留多久在平台设置的「数据保留」页修改，指标降采样在各数据流的设置里。
 
 [alert]
-# 告警评估间隔（秒）
-eval_interval_secs = 30
-# 升级派发器 tick 间隔（秒）
-dispatch_interval_secs = 10
-# 单条规则评估超时（秒），超时记 alert_rule_eval_timeout_total，不阻塞下一轮
-eval_timeout_secs = 10
-# 升级策略的步骤省略 ack_timeout_secs 时取该值（秒）。保存策略时写入步骤，之后修改本项不影响已保存的步骤。
-default_ack_timeout_secs = 300
+# 告警评估间隔
+eval_interval = "30s"
+# 升级派发器 tick 间隔
+dispatch_interval = "10s"
+# 单条规则评估超时，超时记 alert_rule_eval_timeout_total，不阻塞下一轮
+eval_timeout = "10s"
+# 升级策略的步骤省略确认超时时取该值。保存策略时写入步骤，之后修改本项不影响已保存的步骤。
+default_ack_timeout = "5m"
 
 # 平台通用 SMTP（注册审批等非 Notify 投递场景）；Notify `email_smtp` 凭据保存在加密连接器中。
 [notify.smtp]
@@ -420,13 +422,13 @@ password = ""
 from = "molesignal@example.com"
 # tls: none | starttls | tls
 tls = "starttls"
-# SMTP 连接与发送超时时间，单位秒；0 按 1 秒处理。
-timeout_secs = 10
+# SMTP 连接与发送超时时间；"0s" 按 1s 处理。
+timeout = "10s"
 
 [auth]
-# 一次登录持续的秒数（refresh token 的有效期）；其间 access token 每 15 分钟自动换新。
+# 一次登录持续多久（refresh token 的有效期）；其间 access token 每 15 分钟自动换新。
 # 两个 token 都在 HttpOnly Cookie 里，服务端不保存。
-session_ttl_secs = 86400
+session_ttl = "24h"
 # 初始 root 账号（仅首次启动时创建）
 root_email = "admin@example.com"
 # 初始 root 账号密码，仅首次引导创建时使用；生产部署必须替换示例值。
@@ -437,10 +439,10 @@ root_password = "admin"
 [cluster]
 # 集群对外宣告地址（gRPC 互联用），写入 cluster_nodes 表
 advertise_addr = "127.0.0.1:5082"
-# 节点心跳间隔与对端过期阈值（秒）
-heartbeat_interval_secs = 5
-# 对端节点超过此秒数未更新心跳后视为过期。
-peer_timeout_secs = 15
+# 节点心跳间隔
+heartbeat_interval = "5s"
+# 对端节点超过这么久未更新心跳后视为过期。
+peer_timeout = "15s"
 # 节点发现结果在每个进程内缓存 2 秒，并发刷新合并为一次数据库查询。
 
 # router 角色按已认证的组织限流 `/api/v1/intake/*` 与 `/api/v1/query*`，超限返回 429；
@@ -460,14 +462,14 @@ burst_multiplier = 2
 [cache.index_handle]
 # 已打开 Index Artifact handle 的最大条目数；0 表示关闭。
 capacity = 10000
-# Index handle 缓存条目的存活时间，单位秒。
-ttl_secs = 600
+# Index handle 缓存条目的存活时间。
+ttl = "10m"
 
 [cache.query_result]
 # closed-window SQL 查询结果缓存的最大条目数；0 表示关闭。
 capacity = 1000
-# 查询结果缓存条目的存活时间，单位秒。
-ttl_secs = 60
+# 查询结果缓存条目的存活时间。
+ttl = "1m"
 
 # Tantivy 谓词结果 cache
 # (archive_key, field, term) → count；TantivyPruner 命中时跳过 count_term 调用。
@@ -475,8 +477,8 @@ ttl_secs = 60
 [cache.tantivy_result]
 # Tantivy term count 结果缓存的最大条目数；0 表示关闭。
 capacity = 1000000
-# Tantivy term count 结果缓存条目的存活时间，单位秒。
-ttl_secs = 600
+# Tantivy term count 结果缓存条目的存活时间。
+ttl = "10m"
 
 # Tantivy 归档 footer cache
 # index_object_key → Arc<TantivyFooter>（PuffinMeta + footer payload + schema + 打开 segment 要读的小范围）。
@@ -485,8 +487,8 @@ ttl_secs = 600
 [cache.tantivy_footer]
 # Tantivy 归档 footer 缓存的最大条目数；0 表示关闭。
 capacity = 100000
-# Tantivy 归档 footer 缓存条目的存活时间，单位秒。
-ttl_secs = 3600
+# Tantivy 归档 footer 缓存条目的存活时间。
+ttl = "1h"
 
 # 为后续查询保持打开的索引归档；按已读入内存的词典计大小。按 ID 查找时，每个归档都要打开并读该字段的词典。
 [cache.tantivy_searcher]
@@ -528,10 +530,10 @@ db_path = "/usr/share/molesignal/mmdb/dbip-city-lite.mmdb"
 [search_jobs]
 # 单节点同时执行的异步搜索任务数；领取队列始终只有一个 poller，0 按 1 个处理。
 workers = 2
-# 未收到 PostgreSQL 通知时的兜底轮询初始间隔（秒），连续空闲会自动退避。
-idle_poll_secs = 2
-# 过期 job 清扫间隔（秒）；默认 1 小时
-cleanup_interval_secs = 3600
+# 未收到 PostgreSQL 通知时的兜底轮询初始间隔，连续空闲会自动退避。
+idle_poll = "2s"
+# 过期 job 清扫间隔；默认 1 小时
+cleanup_interval = "1h"
 
 # === range PromQL 窗口聚合增量缓存 ===
 # 实时仪表盘的 rate(metric[range]) / *_over_time 等 range 查询：把按 step 网格归一后、
@@ -540,10 +542,10 @@ cleanup_interval_secs = 3600
 [search.stream_agg_cache]
 # 缓存的内存上限，单位 MiB，按各查询缓存的 series 与窗口桶估算；0 = 关闭
 max_size = 256
-# 条目 TTL（秒）：兜底超出 safe_lookback 的乱序晚到造成的陈旧值
-ttl_secs = 300
-# 安全回看窗口（秒）：仅缓存窗口右端早于 now - safe_lookback 的桶，近段全划活跃（不缓存）
-safe_lookback_secs = 300
+# 条目 TTL：兜底超出 safe_lookback 的乱序晚到造成的陈旧值
+ttl = "5m"
+# 安全回看窗口：仅缓存窗口右端早于 now - safe_lookback 的桶，近段全划活跃（不缓存）
+safe_lookback = "5m"
 # 单查询指纹缓存 series 上限（防高基数标签撑爆单条目）；0 = 不限
 max_series_per_query = 10000
 
@@ -563,8 +565,8 @@ llm_eval_enabled = false
 base_url = "http://127.0.0.1:5173"
 # 同时执行的 Chrome 渲染任务数；0 按 1 处理，大于 4 时收敛为 4。
 concurrent_renders = 2
-# 单次渲染的 wall-clock 超时时间，单位秒；0 回退为 30，大于 60 时收敛为 60。
-render_timeout_secs = 30
+# 单次渲染的 wall-clock 超时时间；"0s" 回退为 30s，大于 60s 时收敛为 60s。
+render_timeout = "30s"
 # 报告页面渲染 viewport 的宽度，单位像素。
 viewport_width = 1280
 # 报告页面渲染 viewport 的高度，单位像素。
@@ -574,16 +576,16 @@ viewport_height = 800
 # 按周期让 Mole Agent 以只读方式巡检一个日志数据流并保存报告，由 alert 角色的节点执行。
 # 一次巡检最多调用 9 次 AI 模型，这一段限定它能用掉多少。
 [log_inspection]
-# 同一条巡检两次执行之间的最短间隔，单位秒；小于 60 时按 60 处理。
-min_interval_secs = 3600
+# 同一条巡检两次执行之间的最短间隔；小于 1m 时按 1m 处理。
+min_interval = "1h"
 # 每个组织最多保存多少条定时巡检；0 表示不允许创建。
 max_per_org = 20
 # 单节点同时执行的巡检数；0 按 1 处理。
 concurrent_runs = 2
-# 单次巡检的总超时，单位秒，含全部模型调用与查询；小于 30 按 30 处理，大于 480 时收敛为 480。
-run_timeout_secs = 300
-# 巡检报告的保留天数，过期的报告每小时清理一次；0 按 1 处理。
-report_retention_days = 30
+# 单次巡检的总超时，含全部模型调用与查询；小于 30s 按 30s 处理，大于 8m 时收敛为 8m。
+run_timeout = "5m"
+# 巡检报告保留多久，过期的报告每小时清理一次；不足 1d 按 1d 处理。
+report_retention = "30d"
 
 # === Mole Agent ===
 # 每个组织每天能用多少模型 token。对话、事件根因分析、定时巡检与写入管道里的 LLM 函数
@@ -605,34 +607,34 @@ max_context_tokens = 128000
 
 # === FileCatalog 生命周期与后台维护 ===
 [storage.catalog]
-# 分区结束超过该小时数后封存：写入 immutable manifest 与精确字段的 Bloom 过滤器，此后不再合并；
-# 只封存写入也超过该小时数的段，晚到的数据（补写、重放）同样先合并。0 表示不封存。
+# 分区结束超过这么久后封存：写入 immutable manifest 与精确字段的 Bloom 过滤器，此后不再合并；
+# 只封存写入也超过这么久的段，晚到的数据（补写、重放）同样先合并。"0s" 表示不封存。
 # 留两天让各小时先合并成整天。
-seal_after_hours = 48
+seal_after = "48h"
 # 清单缓存的内存大小，单位 MiB。
 manifest_cache_size = 256
-interval_secs = 300
+interval = "5m"
 batch_size = 64
 
 [storage.index]
 enabled = true
-interval_secs = 30
+interval = "30s"
 batch_size = 64
 max_concurrency = 2
-retry_after_secs = 300
+retry_after = "5m"
 
 [storage.gc]
 enabled = true
-interval_secs = 30
+interval = "30s"
 # 所有对象先进入延迟删除队列，最终删除前再次检查 Catalog 引用与 checksum。
-grace_period_secs = 3600
-lease_secs = 900
+grace_period = "1h"
+lease = "15m"
 batch_size = 128
 max_concurrency = 4
 
 [storage.reconciler]
 enabled = true
-interval_secs = 300
+interval = "5m"
 batch_size = 256
-orphan_grace_secs = 86400
+orphan_grace = "24h"
 verify_checksums = true

@@ -195,9 +195,9 @@ mod tests {
         );
         assert_eq!(
             paths
-                .resolve("TELEMETRY_TRACE_SLOW_THRESHOLDS_OBJECT_STORE_MS")
+                .resolve("TELEMETRY_TRACE_SLOW_THRESHOLDS_OBJECT_STORE")
                 .as_deref(),
-            Some("telemetry.trace.slow_thresholds.object_store_ms")
+            Some("telemetry.trace.slow_thresholds.object_store")
         );
     }
 

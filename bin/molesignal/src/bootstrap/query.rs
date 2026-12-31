@@ -127,10 +127,7 @@ impl QueryRuntime {
             let engine = if settings.max_size > 0 {
                 let cache = Arc::new(crate::infra::caching::StreamingAggCache::new(settings));
 
-                engine.with_streaming_cache(
-                    cache,
-                    std::time::Duration::from_secs(settings.safe_lookback_secs),
-                )
+                engine.with_streaming_cache(cache, settings.safe_lookback)
             } else {
                 engine
             };
@@ -209,7 +206,7 @@ impl QueryRuntime {
 
         tracing::info!(
             default_max_concurrent = settings.search.admission.default_max_concurrent,
-            max_wait_secs = settings.search.admission.max_wait_secs,
+            max_wait = ?settings.search.admission.max_wait,
             "query admission configured"
         );
 
@@ -218,7 +215,7 @@ impl QueryRuntime {
                 default_max_concurrent: settings.search.admission.default_max_concurrent,
                 groups: settings.search.admission.groups.clone(),
                 role_map: settings.search.admission.role_map.clone(),
-                max_wait: std::time::Duration::from_secs(settings.search.admission.max_wait_secs),
+                max_wait: settings.search.admission.max_wait,
                 cluster_default_max_concurrent: settings
                     .search
                     .admission
@@ -256,8 +253,8 @@ impl QueryRuntime {
                 core.node_id.clone(),
                 query.admission(),
                 repository,
-                settings.search.admission.cluster_sync_interval_secs,
-                settings.search.admission.cluster_stale_secs,
+                settings.search.admission.cluster_sync_interval,
+                settings.search.admission.cluster_stale,
             )
             .spawn()
         });

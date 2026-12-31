@@ -47,7 +47,7 @@ impl ObjectGcWorker {
         }
 
         let now = TimestampMicros::now().0;
-        let lease_expired = now.saturating_sub(i64::from(self.settings.lease_secs) * 1_000_000);
+        let lease_expired = now.saturating_sub(kernel::time::duration_micros(self.settings.lease));
 
         let entries = self
             .catalog

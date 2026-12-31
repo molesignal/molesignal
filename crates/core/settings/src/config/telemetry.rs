@@ -3,7 +3,7 @@
 
 //! `[telemetry]` / `[profiling]` —— 进程日志、OTLP、自遥测回灌与 pprof listener。
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
@@ -75,12 +75,12 @@ pub struct TraceSettings {
     pub normal_sample_ratio: f64,
     #[serde(default = "default_development_sample_ratio")]
     pub development_sample_ratio: f64,
-    #[serde(default = "default_decision_window_secs")]
-    pub decision_window_secs: u64,
-    #[serde(default = "default_root_grace_millis")]
-    pub root_grace_millis: u64,
-    #[serde(default = "default_decision_cache_secs")]
-    pub decision_cache_secs: u64,
+    #[serde(default = "default_decision_window", with = "crate::config::duration")]
+    pub decision_window: Duration,
+    #[serde(default = "default_root_grace", with = "crate::config::duration")]
+    pub root_grace: Duration,
+    #[serde(default = "default_decision_cache", with = "crate::config::duration")]
+    pub decision_cache: Duration,
     #[serde(default = "default_tail_max_traces")]
     pub tail_max_traces: usize,
     /// 未决链路的内存上限，单位 MiB。
@@ -97,8 +97,11 @@ pub struct TraceSettings {
     /// 单个字符串属性的最大长度，单位 UTF-8 字节。
     #[serde(default = "default_trace_max_string_length")]
     pub max_string_length: usize,
-    #[serde(default = "default_trace_shutdown_timeout_secs")]
-    pub shutdown_timeout_secs: u64,
+    #[serde(
+        default = "default_trace_shutdown_timeout",
+        with = "crate::config::duration"
+    )]
+    pub shutdown_timeout: Duration,
     #[serde(default)]
     pub slow_thresholds: TraceSlowThresholds,
     #[serde(default)]
@@ -114,9 +117,9 @@ impl Default for TraceSettings {
             deployment_environment: default_deployment_environment(),
             normal_sample_ratio: default_normal_sample_ratio(),
             development_sample_ratio: default_development_sample_ratio(),
-            decision_window_secs: default_decision_window_secs(),
-            root_grace_millis: default_root_grace_millis(),
-            decision_cache_secs: default_decision_cache_secs(),
+            decision_window: default_decision_window(),
+            root_grace: default_root_grace(),
+            decision_cache: default_decision_cache(),
             tail_max_traces: default_tail_max_traces(),
             tail_memory_size: default_tail_memory_size(),
             max_spans_per_trace: default_trace_max_spans(),
@@ -124,7 +127,7 @@ impl Default for TraceSettings {
             max_events_per_span: default_trace_max_events(),
             max_links_per_span: default_trace_max_links(),
             max_string_length: default_trace_max_string_length(),
-            shutdown_timeout_secs: default_trace_shutdown_timeout_secs(),
+            shutdown_timeout: default_trace_shutdown_timeout(),
             slow_thresholds: TraceSlowThresholds::default(),
             external: ExternalTraceExporterSettings::default(),
         }
@@ -154,21 +157,21 @@ impl TraceSettings {
             version: 1,
             enabled: self.effective_enabled(),
             normal_sample_ratio: self.effective_normal_sample_ratio(),
-            decision_window_ms: self.decision_window_secs.saturating_mul(1_000),
-            root_grace_ms: self.root_grace_millis,
-            decision_cache_ms: self.decision_cache_secs.saturating_mul(1_000),
+            decision_window_ms: millis(self.decision_window),
+            root_grace_ms: millis(self.root_grace),
+            decision_cache_ms: millis(self.decision_cache),
             max_traces: self.tail_max_traces,
             memory_bytes: self.tail_memory_size.saturating_mul(1024 * 1024),
             max_spans_per_trace: self.max_spans_per_trace,
             slow_thresholds_ms: SlowThresholds {
-                http: self.slow_thresholds.http_ms,
-                query: self.slow_thresholds.query_ms,
-                batch_intake: self.slow_thresholds.batch_intake_ms,
-                database: self.slow_thresholds.database_ms,
-                object_store: self.slow_thresholds.object_store_ms,
-                external: self.slow_thresholds.external_ms,
-                background: self.slow_thresholds.background_ms,
-                other: self.slow_thresholds.http_ms,
+                http: millis(self.slow_thresholds.http),
+                query: millis(self.slow_thresholds.query),
+                batch_intake: millis(self.slow_thresholds.batch_intake),
+                database: millis(self.slow_thresholds.database),
+                object_store: millis(self.slow_thresholds.object_store),
+                external: millis(self.slow_thresholds.external),
+                background: millis(self.slow_thresholds.background),
+                other: millis(self.slow_thresholds.http),
             },
             route_slow_thresholds_ms: BTreeMap::new(),
             rules: Vec::new(),
@@ -192,12 +195,12 @@ impl TraceSettings {
             }
         }
 
-        if !(5..=120).contains(&self.decision_window_secs) {
-            anyhow::bail!("telemetry.trace.decision_window_secs must be between 5 and 120");
+        if !(Duration::from_secs(5)..=Duration::from_secs(120)).contains(&self.decision_window) {
+            anyhow::bail!("telemetry.trace.decision_window must be between 5s and 120s");
         }
 
-        if self.root_grace_millis == 0
-            || self.decision_cache_secs < self.decision_window_secs
+        if self.root_grace.is_zero()
+            || self.decision_cache < self.decision_window
             || self.tail_max_traces == 0
             || self.tail_memory_size == 0
             || self.max_spans_per_trace == 0
@@ -205,7 +208,7 @@ impl TraceSettings {
             || self.max_events_per_span == 0
             || self.max_links_per_span == 0
             || self.max_string_length == 0
-            || self.shutdown_timeout_secs == 0
+            || self.shutdown_timeout.is_zero()
         {
             anyhow::bail!("telemetry.trace limits and timeouts must be greater than zero");
         }
@@ -215,34 +218,41 @@ impl TraceSettings {
     }
 }
 
+fn millis(value: Duration) -> u64 {
+    u64::try_from(value.as_millis()).unwrap_or(u64::MAX)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TraceSlowThresholds {
-    #[serde(default = "default_http_slow_ms")]
-    pub http_ms: u64,
-    #[serde(default = "default_query_slow_ms")]
-    pub query_ms: u64,
-    #[serde(default = "default_intake_slow_ms")]
-    pub batch_intake_ms: u64,
-    #[serde(default = "default_database_slow_ms")]
-    pub database_ms: u64,
-    #[serde(default = "default_object_store_slow_ms")]
-    pub object_store_ms: u64,
-    #[serde(default = "default_external_slow_ms")]
-    pub external_ms: u64,
-    #[serde(default = "default_background_slow_ms")]
-    pub background_ms: u64,
+    #[serde(default = "default_http_slow", with = "crate::config::duration")]
+    pub http: Duration,
+    #[serde(default = "default_query_slow", with = "crate::config::duration")]
+    pub query: Duration,
+    #[serde(default = "default_intake_slow", with = "crate::config::duration")]
+    pub batch_intake: Duration,
+    #[serde(default = "default_database_slow", with = "crate::config::duration")]
+    pub database: Duration,
+    #[serde(
+        default = "default_object_store_slow",
+        with = "crate::config::duration"
+    )]
+    pub object_store: Duration,
+    #[serde(default = "default_external_slow", with = "crate::config::duration")]
+    pub external: Duration,
+    #[serde(default = "default_background_slow", with = "crate::config::duration")]
+    pub background: Duration,
 }
 
 impl Default for TraceSlowThresholds {
     fn default() -> Self {
         Self {
-            http_ms: default_http_slow_ms(),
-            query_ms: default_query_slow_ms(),
-            batch_intake_ms: default_intake_slow_ms(),
-            database_ms: default_database_slow_ms(),
-            object_store_ms: default_object_store_slow_ms(),
-            external_ms: default_external_slow_ms(),
-            background_ms: default_background_slow_ms(),
+            http: default_http_slow(),
+            query: default_query_slow(),
+            batch_intake: default_intake_slow(),
+            database: default_database_slow(),
+            object_store: default_object_store_slow(),
+            external: default_external_slow(),
+            background: default_background_slow(),
         }
     }
 }
@@ -250,15 +260,15 @@ impl Default for TraceSlowThresholds {
 impl TraceSlowThresholds {
     fn validate(&self) -> anyhow::Result<()> {
         if [
-            self.http_ms,
-            self.query_ms,
-            self.batch_intake_ms,
-            self.database_ms,
-            self.object_store_ms,
-            self.external_ms,
-            self.background_ms,
+            self.http,
+            self.query,
+            self.batch_intake,
+            self.database,
+            self.object_store,
+            self.external,
+            self.background,
         ]
-        .contains(&0)
+        .contains(&Duration::ZERO)
         {
             anyhow::bail!("telemetry.trace.slow_thresholds values must be greater than zero");
         }
@@ -273,8 +283,8 @@ pub struct ExternalTraceExporterSettings {
     pub endpoint: String,
     #[serde(default = "default_otlp_protocol")]
     pub protocol: String,
-    #[serde(default = "default_export_timeout_ms")]
-    pub timeout_ms: u64,
+    #[serde(default = "default_export_timeout", with = "crate::config::duration")]
+    pub timeout: Duration,
     #[serde(default = "default_export_queue_capacity")]
     pub queue_capacity: usize,
     #[serde(default = "default_export_batch_size")]
@@ -298,7 +308,7 @@ impl Default for ExternalTraceExporterSettings {
         Self {
             endpoint: String::new(),
             protocol: default_otlp_protocol(),
-            timeout_ms: default_export_timeout_ms(),
+            timeout: default_export_timeout(),
             queue_capacity: default_export_queue_capacity(),
             batch_size: default_export_batch_size(),
             gzip: false,
@@ -328,7 +338,7 @@ impl ExternalTraceExporterSettings {
             anyhow::bail!("Trace OTLP endpoint must use http or https");
         }
 
-        if self.timeout_ms == 0 || self.queue_capacity == 0 || self.batch_size == 0 {
+        if self.timeout.is_zero() || self.queue_capacity == 0 || self.batch_size == 0 {
             anyhow::bail!("Trace exporter timeout, queue, and batch values must be non-zero");
         }
 
@@ -422,16 +432,16 @@ fn default_development_sample_ratio() -> f64 {
     1.0
 }
 
-fn default_decision_window_secs() -> u64 {
-    30
+fn default_decision_window() -> Duration {
+    Duration::from_secs(30)
 }
 
-fn default_root_grace_millis() -> u64 {
-    1_000
+fn default_root_grace() -> Duration {
+    Duration::from_secs(1)
 }
 
-fn default_decision_cache_secs() -> u64 {
-    300
+fn default_decision_cache() -> Duration {
+    Duration::from_secs(300)
 }
 
 fn default_tail_max_traces() -> usize {
@@ -462,44 +472,44 @@ fn default_trace_max_string_length() -> usize {
     4 * 1024
 }
 
-fn default_trace_shutdown_timeout_secs() -> u64 {
-    10
+fn default_trace_shutdown_timeout() -> Duration {
+    Duration::from_secs(10)
 }
 
-fn default_http_slow_ms() -> u64 {
-    1_000
+fn default_http_slow() -> Duration {
+    Duration::from_secs(1)
 }
 
-fn default_query_slow_ms() -> u64 {
-    5_000
+fn default_query_slow() -> Duration {
+    Duration::from_secs(5)
 }
 
-fn default_intake_slow_ms() -> u64 {
-    2_000
+fn default_intake_slow() -> Duration {
+    Duration::from_secs(2)
 }
 
-fn default_database_slow_ms() -> u64 {
-    200
+fn default_database_slow() -> Duration {
+    Duration::from_millis(200)
 }
 
-fn default_object_store_slow_ms() -> u64 {
-    500
+fn default_object_store_slow() -> Duration {
+    Duration::from_millis(500)
 }
 
-fn default_external_slow_ms() -> u64 {
-    1_000
+fn default_external_slow() -> Duration {
+    Duration::from_secs(1)
 }
 
-fn default_background_slow_ms() -> u64 {
-    30_000
+fn default_background_slow() -> Duration {
+    Duration::from_secs(30)
 }
 
 fn default_otlp_protocol() -> String {
     "grpc".into()
 }
 
-fn default_export_timeout_ms() -> u64 {
-    5_000
+fn default_export_timeout() -> Duration {
+    Duration::from_secs(5)
 }
 
 fn default_export_queue_capacity() -> usize {

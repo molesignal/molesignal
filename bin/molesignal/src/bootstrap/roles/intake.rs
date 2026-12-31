@@ -152,7 +152,7 @@ impl IntakeWorker {
     }
 
     fn flush_max_age(&self) -> Duration {
-        Duration::from_secs(self.settings.flush_interval_secs.max(1) as u64)
+        self.settings.flush_interval.max(Duration::from_secs(1))
     }
 
     fn flush_lock(&self, key: &BufferKey) -> Arc<Mutex<()>> {

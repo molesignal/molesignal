@@ -3,6 +3,8 @@
 
 //! `[object_store]` —— 对象存储（本地目录、S3、Azure、GCS）后端、凭据与传输参数。
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 
 /// `[object_store]`：对象存储后端、凭据与传输参数。
@@ -44,10 +46,13 @@ pub struct ObjectStoreSettings {
     pub range_chunk_size: u32,
     #[serde(default = "default_max_concurrency")]
     pub max_concurrency: u32,
-    #[serde(default = "default_op_timeout_secs")]
-    pub op_timeout_secs: u32,
-    #[serde(default = "default_health_probe_interval_secs")]
-    pub health_probe_interval_secs: u32,
+    #[serde(default = "default_op_timeout", with = "crate::config::duration")]
+    pub op_timeout: Duration,
+    #[serde(
+        default = "default_health_probe_interval",
+        with = "crate::config::duration"
+    )]
+    pub health_probe_interval: Duration,
     #[serde(default)]
     pub retry: RetrySettings,
 }
@@ -57,10 +62,16 @@ pub struct ObjectStoreSettings {
 pub struct RetrySettings {
     #[serde(default = "default_retry_max_attempts")]
     pub max_attempts: u32,
-    #[serde(default = "default_retry_base_backoff_ms")]
-    pub base_backoff_ms: u64,
-    #[serde(default = "default_retry_max_backoff_ms")]
-    pub max_backoff_ms: u64,
+    #[serde(
+        default = "default_retry_base_backoff",
+        with = "crate::config::duration"
+    )]
+    pub base_backoff: Duration,
+    #[serde(
+        default = "default_retry_max_backoff",
+        with = "crate::config::duration"
+    )]
+    pub max_backoff: Duration,
     #[serde(default = "default_retry_jitter_ratio")]
     pub jitter_ratio: f32,
 }
@@ -69,8 +80,8 @@ impl Default for RetrySettings {
     fn default() -> Self {
         Self {
             max_attempts: default_retry_max_attempts(),
-            base_backoff_ms: default_retry_base_backoff_ms(),
-            max_backoff_ms: default_retry_max_backoff_ms(),
+            base_backoff: default_retry_base_backoff(),
+            max_backoff: default_retry_max_backoff(),
             jitter_ratio: default_retry_jitter_ratio(),
         }
     }
@@ -80,12 +91,12 @@ fn default_retry_max_attempts() -> u32 {
     4
 }
 
-fn default_retry_base_backoff_ms() -> u64 {
-    100
+fn default_retry_base_backoff() -> Duration {
+    Duration::from_millis(100)
 }
 
-fn default_retry_max_backoff_ms() -> u64 {
-    5_000
+fn default_retry_max_backoff() -> Duration {
+    Duration::from_secs(5)
 }
 
 fn default_retry_jitter_ratio() -> f32 {
@@ -120,12 +131,12 @@ fn default_max_concurrency() -> u32 {
     8
 }
 
-fn default_op_timeout_secs() -> u32 {
-    30
+fn default_op_timeout() -> Duration {
+    Duration::from_secs(30)
 }
 
-fn default_health_probe_interval_secs() -> u32 {
-    30
+fn default_health_probe_interval() -> Duration {
+    Duration::from_secs(30)
 }
 
 /// S3 要求除最后一个分片外，每个分片至少 5 MiB。
@@ -177,8 +188,8 @@ impl Default for ObjectStoreSettings {
             range_threshold_size: default_range_threshold_size(),
             range_chunk_size: default_range_chunk_size(),
             max_concurrency: default_max_concurrency(),
-            op_timeout_secs: default_op_timeout_secs(),
-            health_probe_interval_secs: default_health_probe_interval_secs(),
+            op_timeout: default_op_timeout(),
+            health_probe_interval: default_health_probe_interval(),
             retry: RetrySettings::default(),
         }
     }

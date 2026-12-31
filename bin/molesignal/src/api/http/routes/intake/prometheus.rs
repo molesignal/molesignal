@@ -844,7 +844,7 @@ mod tests {
                 enabled: true,
                 max_active_series_per_process: 10,
                 max_new_series_per_minute: 10,
-                idle_ttl_secs: 60,
+                idle_ttl: std::time::Duration::from_secs(60),
             },
             1,
             1,

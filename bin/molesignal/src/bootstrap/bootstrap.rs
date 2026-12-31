@@ -184,7 +184,8 @@ pub async fn build_state(settings: &Settings) -> Result<AppState> {
             &core.pool,
             &core.cipher_root_key,
             &settings.probe.server_names,
-            settings.probe.certificate_days,
+            // The certificate authority dates certificates in whole days.
+            u32::try_from(settings.probe.certificate_lifetime.as_secs() / 86_400).unwrap_or(365),
         )
         .await?,
     );

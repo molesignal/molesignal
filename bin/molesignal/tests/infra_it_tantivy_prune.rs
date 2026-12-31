@@ -245,8 +245,9 @@ async fn logs_engine_of(
         index_keys.insert(primary, index);
     }
 
-    let cache: Arc<IndexHandleCache<Arc<IndexHandle>>> =
-        Arc::new(IndexHandleCache::new(CacheLayerSettings::new(100, 60)));
+    let cache: Arc<IndexHandleCache<Arc<IndexHandle>>> = Arc::new(IndexHandleCache::new(
+        CacheLayerSettings::new(100, std::time::Duration::from_secs(60)),
+    ));
     let pruner = Arc::new(TantivyPruner::new(cache, store.clone()));
     let engine = DataFusionEngine::new(repo.clone() as Arc<dyn QueryFileSource>, store.clone())
         .with_streams(Arc::new(OneStreamRepo(stream.clone())) as Arc<dyn StreamRepository>)
@@ -519,8 +520,9 @@ async fn traces_engine_clustered(
         index_keys.insert(primary, index);
     }
 
-    let cache: Arc<IndexHandleCache<Arc<IndexHandle>>> =
-        Arc::new(IndexHandleCache::new(CacheLayerSettings::new(100, 60)));
+    let cache: Arc<IndexHandleCache<Arc<IndexHandle>>> = Arc::new(IndexHandleCache::new(
+        CacheLayerSettings::new(100, std::time::Duration::from_secs(60)),
+    ));
     let pruner = Arc::new(TantivyPruner::new(cache, store.clone()));
     let engine = DataFusionEngine::new(repo.clone() as Arc<dyn QueryFileSource>, store.clone())
         .with_streams(Arc::new(OneStreamRepo(stream.clone())) as Arc<dyn StreamRepository>)

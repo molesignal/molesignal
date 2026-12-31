@@ -29,6 +29,7 @@ mod apm;
 mod auth;
 mod cache;
 mod cluster;
+pub mod duration;
 mod env;
 mod features;
 mod intake;

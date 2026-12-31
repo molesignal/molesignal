@@ -81,7 +81,7 @@ fn spawn_index_loop(
     ownership: Arc<WorkOwnership>,
     drain: Arc<DrainController>,
 ) -> JoinHandle<()> {
-    let interval = Duration::from_secs(worker.settings().interval_secs.max(1) as u64);
+    let interval = worker.settings().interval.max(Duration::from_secs(1));
 
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(interval);
@@ -112,7 +112,7 @@ fn spawn_gc_loop(
     organizations: Arc<dyn OrganizationRepository>,
     drain: Arc<DrainController>,
 ) -> JoinHandle<()> {
-    let interval = Duration::from_secs(worker.settings().interval_secs.max(1) as u64);
+    let interval = worker.settings().interval.max(Duration::from_secs(1));
 
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(interval);
@@ -142,7 +142,7 @@ fn spawn_reconciler_loop(
     ownership: Arc<WorkOwnership>,
     drain: Arc<DrainController>,
 ) -> JoinHandle<()> {
-    let interval = Duration::from_secs(worker.settings().interval_secs.max(1) as u64);
+    let interval = worker.settings().interval.max(Duration::from_secs(1));
 
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(interval);
@@ -226,7 +226,7 @@ fn spawn_manifest_loop(
     ownership: Arc<WorkOwnership>,
     drain: Arc<DrainController>,
 ) -> JoinHandle<()> {
-    let interval = Duration::from_secs(manager.settings().interval_secs.max(1) as u64);
+    let interval = manager.settings().interval.max(Duration::from_secs(1));
 
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(interval);

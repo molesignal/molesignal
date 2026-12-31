@@ -55,9 +55,9 @@ pub async fn startup_ping(store: &dyn ObjectStore) -> Result<()> {
 pub fn spawn_probe(
     store: Arc<dyn ObjectStore>,
     probe: Arc<Probe>,
-    interval_secs: u32,
+    interval: Duration,
 ) -> JoinHandle<()> {
-    let interval = Duration::from_secs(interval_secs.max(5) as u64);
+    let interval = interval.max(Duration::from_secs(5));
 
     tokio::spawn(async move {
         let mut consecutive_fails = 0u32;

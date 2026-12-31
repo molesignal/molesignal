@@ -55,10 +55,10 @@ impl ApmProjectorConfig {
     pub fn from_settings(settings: &ApmSettings) -> Self {
         Self {
             queue_capacity: settings.queue_capacity,
-            flush_interval: Duration::from_millis(settings.flush_interval_ms),
+            flush_interval: settings.flush_interval,
             flush_max_snapshots: settings.flush_max_snapshots,
-            shutdown_timeout: Duration::from_secs(settings.shutdown_drain_secs),
-            late_grace: Duration::from_secs(settings.late_grace_secs),
+            shutdown_timeout: settings.shutdown_drain,
+            late_grace: settings.late_grace,
             max_exemplars_per_bucket: settings.max_exemplars_per_bucket,
             max_error_samples_per_group: settings.max_error_samples_per_group,
             histogram: HistogramSchema::logarithmic(

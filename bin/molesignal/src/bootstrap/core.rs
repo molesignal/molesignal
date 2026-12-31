@@ -243,7 +243,7 @@ impl Core {
         let registry: Arc<dyn ClusterRegistry> = Arc::new(PgClusterRegistry::new(
             cluster_repo.clone(),
             settings.cluster.advertise_addr.clone(),
-            settings.cluster.peer_timeout_secs as i64,
+            i64::try_from(settings.cluster.peer_timeout.as_secs()).unwrap_or(i64::MAX),
         ));
 
         let drain_controller = Arc::new(DrainController::new());
@@ -263,12 +263,15 @@ impl Core {
                 registry.clone(),
                 node_id.clone(),
                 PeerRole::Alert,
-                Duration::from_secs(u64::from(settings.cluster.peer_timeout_secs.max(1))),
+                settings.cluster.peer_timeout.max(Duration::from_secs(1)),
             );
 
-            let _watch = ownership.spawn_watch(Duration::from_secs(u64::from(
-                settings.cluster.heartbeat_interval_secs.max(1),
-            )));
+            let _watch = ownership.spawn_watch(
+                settings
+                    .cluster
+                    .heartbeat_interval
+                    .max(Duration::from_secs(1)),
+            );
 
             ownership
         } else {
