@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { Span } from '@/api/web';
 import { cn } from '@/shell/lib/cn';
 
-import { formatTraceDurationNs } from '../duration';
+import { formatTraceDurationNs, NANOS_PER_MICRO } from '../duration';
 import { attributeText } from '../model/span';
 
 /**
@@ -19,7 +19,7 @@ export function SpanEvents({ span, startNs }: { span: Span; startNs: number }) {
     return <p className="px-[6px] py-[8px] font-sans text-xs text-tx-3">{t('view.events.empty')}</p>;
   }
 
-  const events = [...span.events].sort((left, right) => left.tsNs - right.tsNs);
+  const events = [...span.events].sort((left, right) => left.time - right.time);
 
   return (
     <ol className="space-y-1.5" aria-label={t('view.tabs.events')}>
@@ -28,7 +28,7 @@ export function SpanEvents({ span, startNs }: { span: Span; startNs: number }) {
         const attributes = Object.entries(event.attributes ?? {}).filter(
           ([key]) => !exception || !['exception.type', 'exception.message', 'exception.stacktrace'].includes(key),
         );
-        const offset = Math.max(0, event.tsNs - startNs);
+        const offset = Math.max(0, event.time * NANOS_PER_MICRO - startNs);
 
         return (
           <li

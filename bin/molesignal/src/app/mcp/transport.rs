@@ -25,7 +25,8 @@ use super::{sse::SseSession, stdio::StdioSession};
 use crate::app::egress::{TargetPolicy, resolve_target};
 
 pub(super) const MCP_PROTOCOL_VERSION: &str = "2025-03-26";
-pub(super) const DEFAULT_TIMEOUT_MS: i64 = 10_000;
+/// Microseconds.
+pub(super) const DEFAULT_TIMEOUT: i64 = 10_000_000;
 pub(super) const DEFAULT_MAX_RESPONSE_BYTES: i64 = 1_048_576;
 
 /// 连上之后的一次会话，可以连着发几个请求。
@@ -114,7 +115,7 @@ pub(super) fn status_error(status: StatusCode) -> Error {
 }
 
 pub(super) fn timeout_of(server: &McpServer) -> Duration {
-    Duration::from_millis(u64::try_from(server.timeout_ms).unwrap_or(DEFAULT_TIMEOUT_MS as u64))
+    Duration::from_micros(u64::try_from(server.timeout).unwrap_or(DEFAULT_TIMEOUT as u64))
 }
 
 pub(super) fn max_bytes_of(server: &McpServer) -> usize {

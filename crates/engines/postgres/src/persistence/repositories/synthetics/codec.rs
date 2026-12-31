@@ -251,9 +251,10 @@ pub(super) fn row_to_revision(row: sqlx::postgres::PgRow) -> Result<MonitorRevis
             .map_err(|error| Error::internal(format!("decode Monitor spec: {error}")))?,
         schedule: serde_json::from_value::<MonitorSchedule>(schedule)
             .map_err(|error| Error::internal(format!("decode Monitor schedule: {error}")))?,
-        timeout_millis: row
-            .try_get::<i32, _>("timeout_millis")
-            .map_err(super::sqlx_err)? as u32,
+        timeout: i64::from(
+            row.try_get::<i32, _>("timeout_millis")
+                .map_err(super::sqlx_err)?,
+        ) * 1_000,
         max_retries: row
             .try_get::<i16, _>("max_retries")
             .map_err(super::sqlx_err)? as u8,
@@ -263,9 +264,10 @@ pub(super) fn row_to_revision(row: sqlx::postgres::PgRow) -> Result<MonitorRevis
         consecutive_recoveries: row
             .try_get::<i32, _>("consecutive_recoveries")
             .map_err(super::sqlx_err)? as u32,
-        freshness_seconds: row
-            .try_get::<i32, _>("freshness_seconds")
-            .map_err(super::sqlx_err)? as u32,
+        freshness: i64::from(
+            row.try_get::<i32, _>("freshness_seconds")
+                .map_err(super::sqlx_err)?,
+        ) * 1_000_000,
         location_policy: serde_json::from_value::<MultiLocationPolicy>(policy)
             .map_err(|error| Error::internal(format!("decode Location policy: {error}")))?,
         location_ids: location_ids.into_iter().map(Id).collect(),

@@ -124,11 +124,11 @@ export function TraceDetailDrawer({
       initialSpanId={trace.spanId ?? null}
       frame="drawer"
       actions={actions}
-      onOpenTrace={(traceId, spanId, aroundNs) =>
+      onOpenTrace={(traceId, spanId, aroundTime) =>
         onFollow({
           traceId,
           spanId,
-          ...(aroundNs ? { window: { from: Math.floor(aroundNs / 1_000) - 3_600_000_000, to: Math.floor(aroundNs / 1_000) + 3_600_000_000 } } : {}),
+          ...(aroundTime ? { window: { from: Math.floor(aroundTime) - 3_600_000_000, to: Math.floor(aroundTime) + 3_600_000_000 } } : {}),
         })
       }
       {...(trail ? { className: 'h-auto min-h-0 flex-1' } : {})}

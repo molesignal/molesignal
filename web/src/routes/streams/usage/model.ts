@@ -7,6 +7,7 @@ import type {
   SourceUsage,
   UsageDimension,
 } from '@/api/intakeUsage';
+import { MICROS_PER_DAY, MICROS_PER_HOUR } from '@/lib/duration';
 import type { StatusTone } from '@/shell/StatusWord';
 
 /** What a figure that is not known looks like: never zero. */
@@ -14,10 +15,11 @@ export const UNKNOWN_FIGURE = '–';
 
 export const USAGE_DIMENSIONS = ['credential', 'stream', 'service'] as const satisfies readonly UsageDimension[];
 
+/** The windows the page offers; `window` is the length in microseconds, as the API takes it. */
 export const USAGE_WINDOWS = [
-  { key: '24h', secs: 24 * 60 * 60, buckets: 24 },
-  { key: '7d', secs: 7 * 24 * 60 * 60, buckets: 28 },
-  { key: '30d', secs: 30 * 24 * 60 * 60, buckets: 30 },
+  { key: '24h', window: 24 * MICROS_PER_HOUR, buckets: 24 },
+  { key: '7d', window: 7 * MICROS_PER_DAY, buckets: 28 },
+  { key: '30d', window: 30 * MICROS_PER_DAY, buckets: 30 },
 ] as const;
 
 export type UsageWindowKey = (typeof USAGE_WINDOWS)[number]['key'];

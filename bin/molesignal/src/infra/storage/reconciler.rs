@@ -61,9 +61,11 @@ impl StorageReconciler {
 
         let now = TimestampMicros::now().0;
 
-        let stuck_after_secs = u64::from(self.settings.interval_secs)
+        let stuck_after = self
+            .settings
+            .interval
             .saturating_mul(3)
-            .max(300);
+            .max(std::time::Duration::from_secs(300));
 
         let mut issues = 0_usize;
 
@@ -71,11 +73,7 @@ impl StorageReconciler {
             .catalog
             .catalog_invariant_issues(
                 &scope,
-                now.saturating_sub(
-                    i64::try_from(stuck_after_secs)
-                        .unwrap_or(i64::MAX)
-                        .saturating_mul(1_000_000),
-                ),
+                now.saturating_sub(kernel::time::duration_micros(stuck_after)),
             )
             .await?
         {
@@ -229,7 +227,7 @@ impl StorageReconciler {
                 if !self.catalog.object_is_referenced(scope, &key).await? {
                     let not_before = TimestampMicros::now()
                         .0
-                        .saturating_add(i64::from(self.settings.orphan_grace_secs) * 1_000_000);
+                        .saturating_add(kernel::time::duration_micros(self.settings.orphan_grace));
 
                     self.catalog.enqueue_orphan(scope, &key, not_before).await?;
                     issue("orphan", "queued");

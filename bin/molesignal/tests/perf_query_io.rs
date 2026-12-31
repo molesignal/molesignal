@@ -683,14 +683,17 @@ struct ProcessCaches {
 impl ProcessCaches {
     fn new() -> Self {
         Self {
-            handles: Arc::new(IndexHandleCache::new(CacheLayerSettings::new(10_000, 600))),
+            handles: Arc::new(IndexHandleCache::new(CacheLayerSettings::new(
+                10_000,
+                std::time::Duration::from_secs(600),
+            ))),
             footers: Arc::new(TantivyFooterCache::new(&TantivyFooterCacheSettings {
                 capacity: 100_000,
-                ttl_secs: 3600,
+                ttl: std::time::Duration::from_secs(3600),
             })),
             results: Arc::new(TantivyResultCache::new(&TantivyResultCacheSettings {
                 capacity: 1_000_000,
-                ttl_secs: 600,
+                ttl: std::time::Duration::from_secs(600),
             })),
             parquet: Footers::sized(256 * 1024 * 1024),
         }

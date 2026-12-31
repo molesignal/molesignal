@@ -13,7 +13,7 @@ import {
 import type { QueryResult } from '@/types/query';
 
 function result(columns: string[], rows: unknown[][]): QueryResult {
-  return { columns, rows, scannedRows: rows.length, tookMs: 0 };
+  return { columns, rows, scannedRows: rows.length, duration: 0 };
 }
 
 describe('classifyColumns', () => {

@@ -52,9 +52,14 @@ pub(in super::super) async fn compare(
 
     let plan = query.plan()?;
 
+    // The query gives microseconds; a Span keeps its duration in nanoseconds.
     let selection = Selection {
-        min_duration: query.min_duration,
-        max_duration: query.max_duration,
+        min_duration: query
+            .min_duration
+            .map(|micros| micros.saturating_mul(1_000)),
+        max_duration: query
+            .max_duration
+            .map(|micros| micros.saturating_mul(1_000)),
         errors: query.errors.unwrap_or(false),
     };
 

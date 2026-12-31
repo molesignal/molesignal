@@ -310,9 +310,12 @@ pub struct StatusPage {
     pub timezone: String,
     pub language: String,
     pub languages: Vec<String>,
-    pub history_days: i32,
-    pub delivery_retention_days: i32,
-    pub private_session_days: i32,
+    /// How far back the page shows past events, in microseconds (whole days).
+    pub history_window: i64,
+    /// How long notification deliveries are kept, in microseconds (whole days).
+    pub delivery_retention: i64,
+    /// How long a private page's visitor session lasts, in microseconds (whole days).
+    pub private_session_lifetime: i64,
     pub visibility: StatusPageVisibility,
     pub lifecycle: StatusPageLifecycle,
     pub archived_at: Option<TimestampMicros>,
@@ -415,9 +418,9 @@ pub struct StatusPageIncident {
     #[serde(default)]
     pub auto_start: bool,
     /// How long before the planned start subscribers are reminded of
-    /// maintenance. Zero sends no reminder.
+    /// maintenance, in microseconds (whole minutes). Zero sends no reminder.
     #[serde(default)]
-    pub reminder_minutes: i32,
+    pub reminder_lead_time: i64,
     pub published_at: Option<TimestampMicros>,
     pub created_at: TimestampMicros,
     pub updated_at: TimestampMicros,
@@ -556,6 +559,7 @@ impl StatusPageSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::status_page::MICROS_PER_DAY;
 
     fn page() -> StatusPage {
         StatusPage {
@@ -569,9 +573,9 @@ mod tests {
             timezone: "UTC".into(),
             language: "en-us".into(),
             languages: vec!["en-us".into()],
-            history_days: 90,
-            delivery_retention_days: 90,
-            private_session_days: 7,
+            history_window: 90 * MICROS_PER_DAY,
+            delivery_retention: 90 * MICROS_PER_DAY,
+            private_session_lifetime: 7 * MICROS_PER_DAY,
             visibility: StatusPageVisibility::Public,
             lifecycle: StatusPageLifecycle::Active,
             archived_at: None,
@@ -609,7 +613,7 @@ mod tests {
                 .is_terminal_for(kind)
                 .then_some(TimestampMicros(at + 1)),
             auto_start: false,
-            reminder_minutes: 0,
+            reminder_lead_time: 0,
             published_at: Some(TimestampMicros(at)),
             created_at: TimestampMicros(at),
             updated_at: TimestampMicros(at),

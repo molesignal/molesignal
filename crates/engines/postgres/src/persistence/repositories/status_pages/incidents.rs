@@ -8,7 +8,7 @@ use domain::status_page::{
 };
 use kernel::{Error, Result, ids::Id, time::TimestampMicros};
 
-use super::{PgStatusPageRepository, event_queries::fetch_incident, touch_page};
+use super::{PgStatusPageRepository, codec::minutes, event_queries::fetch_incident, touch_page};
 
 #[async_trait]
 impl StatusPageIncidentWriteRepository for PgStatusPageRepository {
@@ -140,7 +140,7 @@ impl StatusPageIncidentWriteRepository for PgStatusPageRepository {
         .bind(incident.started_at)
         .bind(incident.updated_at)
         .bind(incident.auto_start)
-        .bind(incident.reminder_minutes)
+        .bind(minutes(incident.reminder_lead_time))
         .bind(component_ids(&incident))
         .execute(&mut *transaction)
         .await
@@ -240,7 +240,7 @@ impl StatusPageIncidentWriteRepository for PgStatusPageRepository {
         .bind(incident.started_at)
         .bind(published_at)
         .bind(incident.auto_start)
-        .bind(incident.reminder_minutes)
+        .bind(minutes(incident.reminder_lead_time))
         .bind(component_ids(&incident))
         .execute(&mut *transaction)
         .await
@@ -295,7 +295,7 @@ impl StatusPageIncidentWriteRepository for PgStatusPageRepository {
         .bind(incident.started_at)
         .bind(incident.updated_at)
         .bind(incident.auto_start)
-        .bind(incident.reminder_minutes)
+        .bind(minutes(incident.reminder_lead_time))
         .bind(component_ids(&incident))
         .execute(&mut *transaction)
         .await
@@ -360,7 +360,7 @@ async fn insert_incident(
     .bind(incident.created_at)
     .bind(incident.updated_at)
     .bind(incident.auto_start)
-    .bind(incident.reminder_minutes)
+    .bind(minutes(incident.reminder_lead_time))
     .bind(component_ids(incident))
     .execute(transaction)
     .await

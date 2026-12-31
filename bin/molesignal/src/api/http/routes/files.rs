@@ -52,12 +52,15 @@ pub fn stream_routes() -> Router<AppState> {
 #[serde(rename_all = "camelCase")]
 pub struct DownloadReq {
     pub object_keys: Vec<String>,
-    #[serde(default = "default_ttl")]
-    pub expires_in_secs: i64,
+    /// How long the link works, in microseconds: an hour by default, one minute to seven days.
+    #[serde(default = "default_expires_in")]
+    pub expires_in: i64,
 }
 
-fn default_ttl() -> i64 {
-    3600
+const MICROS_PER_SECOND: i64 = 1_000_000;
+
+fn default_expires_in() -> i64 {
+    3600 * MICROS_PER_SECOND
 }
 
 #[derive(Debug, Serialize)]
@@ -96,9 +99,11 @@ async fn create_download(
         }
     }
 
-    let ttl = req.expires_in_secs.clamp(60, 7 * 24 * 3600);
+    let ttl = req
+        .expires_in
+        .clamp(60 * MICROS_PER_SECOND, 7 * 24 * 3600 * MICROS_PER_SECOND);
     let now = TimestampMicros::now();
-    let expires = TimestampMicros(now.0 + ttl * 1_000_000);
+    let expires = TimestampMicros(now.0 + ttl);
     let token = generate_token();
 
     let row = FileDownloadToken {

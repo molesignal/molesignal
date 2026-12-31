@@ -310,24 +310,25 @@ fn rows_from_batches(batches: &[RecordBatch]) -> Vec<TraceListRow> {
 
             let text = |name| string_at(batch, name, row).unwrap_or_default().to_string();
 
-            rows.push(TraceListRow {
-                item: super::TraceListItem {
-                    trace_id: trace_id.to_string(),
-                    service: text("service"),
-                    operation: text("operation"),
-                    start_ns: integer_at(batch, "start_ns", row).unwrap_or_default(),
-                    duration_ms: duration_ns as f64 / 1_000_000.0,
-                    span_count: integer_at(batch, "span_count", row).unwrap_or_default(),
-                    error_count: integer_at(batch, "error_count", row).unwrap_or_default(),
-                    status: text("status"),
-                    http_status_code: (0..HTTP_STATUS_FIELDS.len())
-                        .find_map(|index| integer_at(batch, &format!("http_status_{index}"), row))
-                        .filter(|status| (100..600).contains(status)),
-                    ..Default::default()
-                },
+            let item = super::TraceListItem {
+                trace_id: trace_id.to_string(),
+                service: text("service"),
+                operation: text("operation"),
+                span_count: integer_at(batch, "span_count", row).unwrap_or_default(),
+                error_count: integer_at(batch, "error_count", row).unwrap_or_default(),
+                status: text("status"),
+                http_status_code: (0..HTTP_STATUS_FIELDS.len())
+                    .find_map(|index| integer_at(batch, &format!("http_status_{index}"), row))
+                    .filter(|status| (100..600).contains(status)),
+                ..Default::default()
+            };
+
+            rows.push(TraceListRow::new(
+                item,
+                integer_at(batch, "start_ns", row).unwrap_or_default(),
                 duration_ns,
-                root_span_id: text("root_span_id"),
-            });
+                text("root_span_id"),
+            ));
         }
     }
 

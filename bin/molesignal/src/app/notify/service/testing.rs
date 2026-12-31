@@ -10,7 +10,11 @@ use domain::notify::{
     },
     delivery::{DeliveryCompletion, DeliveryStage, DeliveryStatus, NotifyDelivery},
 };
-use kernel::{Error, Result, ids::Id, time::TimestampMicros};
+use kernel::{
+    Error, Result,
+    ids::Id,
+    time::{TimestampMicros, duration_micros},
+};
 
 use super::{ConnectorTestOutcome, NotifyService};
 use crate::app::notify::{
@@ -161,7 +165,7 @@ impl NotifyService {
                 status: DeliveryStatus::Sending,
                 error_code: None,
                 error_message: None,
-                latency_ms: None,
+                latency: None,
                 sent_at: Some(tested_at),
                 delivered_at: None,
                 acknowledged_at: None,
@@ -183,7 +187,7 @@ impl NotifyService {
         let started = Instant::now();
         let result = adapter.send_as(&connector, &target, &message).await;
         let finished_at = TimestampMicros::now();
-        let (sent, provider_message_id, elapsed_ms, error, status, completion) =
+        let (sent, provider_message_id, elapsed_time, error, status, completion) =
             completion_from_result(result, started, finished_at);
 
         self.deliveries
@@ -203,7 +207,7 @@ impl NotifyService {
         Ok(ConnectorTestOutcome {
             sent,
             tested_at,
-            elapsed_ms,
+            elapsed_time,
             provider_message_id,
             error,
         })
@@ -217,73 +221,69 @@ pub(super) fn completion_from_result(
 ) -> (
     bool,
     Option<String>,
-    u64,
+    i64,
     Option<String>,
     ConnectorTestStatus,
     DeliveryCompletion,
 ) {
     match result {
         Ok(result) if result.delivered => {
-            let elapsed_ms = result.latency_ms;
+            let elapsed_time = result.latency();
 
             (
                 true,
                 result.provider_message_id,
-                elapsed_ms,
+                elapsed_time,
                 None,
                 ConnectorTestStatus::Success,
                 DeliveryCompletion {
                     status: DeliveryStatus::Success,
                     error_code: None,
                     error_message: None,
-                    latency_ms: Some(to_i32_millis(elapsed_ms)),
+                    latency: Some(elapsed_time),
                     delivered_at: Some(finished_at),
                 },
             )
         }
         Ok(result) => {
             let error = "notify provider did not confirm delivery".to_string();
-            let elapsed_ms = result.latency_ms;
+            let elapsed_time = result.latency();
 
             (
                 false,
                 result.provider_message_id,
-                elapsed_ms,
+                elapsed_time,
                 Some(error.clone()),
                 ConnectorTestStatus::Failed,
                 DeliveryCompletion {
                     status: DeliveryStatus::Failed,
                     error_code: Some("provider_not_delivered".into()),
                     error_message: Some(error),
-                    latency_ms: Some(to_i32_millis(elapsed_ms)),
+                    latency: Some(elapsed_time),
                     delivered_at: None,
                 },
             )
         }
         Err(send_error) => {
             let error = truncate_error(&send_error.to_string());
-            let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let elapsed_time = duration_micros(started.elapsed());
 
             (
                 false,
                 None,
-                elapsed_ms,
+                elapsed_time,
                 Some(error.clone()),
                 ConnectorTestStatus::Failed,
                 DeliveryCompletion {
                     status: DeliveryStatus::Failed,
                     error_code: Some("connector_send_failed".into()),
                     error_message: Some(error),
-                    latency_ms: Some(to_i32_millis(elapsed_ms)),
+                    latency: Some(elapsed_time),
                     delivered_at: None,
                 },
             )
         }
     }
-}
-
-fn to_i32_millis(value: u64) -> i32 {
-    i32::try_from(value).unwrap_or(i32::MAX)
 }
 
 #[cfg(test)]
@@ -316,12 +316,12 @@ mod tests {
             latency_ms: 23,
             metadata: Default::default(),
         };
-        let (sent, provider_message_id, elapsed_ms, error, status, completion) =
+        let (sent, provider_message_id, elapsed_time, error, status, completion) =
             completion_from_result(Ok(result), Instant::now(), TimestampMicros::now());
 
         assert!(!sent);
         assert_eq!(provider_message_id.as_deref(), Some("provider-message"));
-        assert_eq!(elapsed_ms, 23);
+        assert_eq!(elapsed_time, 23_000);
         assert_eq!(status, ConnectorTestStatus::Failed);
         assert_eq!(completion.status, DeliveryStatus::Failed);
         assert_eq!(

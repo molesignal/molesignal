@@ -4,7 +4,7 @@
 //! `QueryResultCache`：`blake3(stmt + org + time_range + role)` → `Arc<QueryResult>`。
 //! `time_range.end > now - 5min` 的开窗查询直通不缓存。
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use domain::query::{QueryLanguage, QueryRequest, QueryResult};
 use moka::future::Cache;
@@ -27,7 +27,7 @@ impl QueryResultCache {
 
         let inner = Cache::builder()
             .max_capacity(settings.capacity)
-            .time_to_live(Duration::from_secs(settings.ttl_secs))
+            .time_to_live(settings.ttl)
             .async_eviction_listener(move |_k, _v, _cause| {
                 let evict = evict.clone();
 
@@ -276,7 +276,10 @@ mod tests {
 
     #[tokio::test]
     async fn query_result_cache_skips_open_window() {
-        let c = QueryResultCache::new(CacheLayerSettings::new(100, 60));
+        let c = QueryResultCache::new(CacheLayerSettings::new(
+            100,
+            std::time::Duration::from_secs(60),
+        ));
         let now = 1_000_000_000i64;
         let req = QueryRequest {
             org_id: Id::from_string("org-x"),
@@ -301,7 +304,7 @@ mod tests {
                         columns: vec!["x".into()],
                         rows: vec![vec![serde_json::json!(1)]],
                         scanned_rows: 0,
-                        took_ms: 0,
+                        duration: 0,
                         federation: None,
                     })
                 }
@@ -322,7 +325,10 @@ mod tests {
 
     #[tokio::test]
     async fn query_result_cache_hits_on_closed_window() {
-        let c = QueryResultCache::new(CacheLayerSettings::new(100, 60));
+        let c = QueryResultCache::new(CacheLayerSettings::new(
+            100,
+            std::time::Duration::from_secs(60),
+        ));
         let now = 10_000_000_000i64;
         let req = QueryRequest {
             org_id: Id::from_string("org-x"),
@@ -347,7 +353,7 @@ mod tests {
                         columns: vec!["x".into()],
                         rows: vec![vec![serde_json::json!(1)]],
                         scanned_rows: 0,
-                        took_ms: 0,
+                        duration: 0,
                         federation: None,
                     })
                 }

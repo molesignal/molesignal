@@ -16,7 +16,6 @@
 use std::{
     collections::BTreeMap,
     sync::{Arc, OnceLock},
-    time::Duration,
 };
 
 use moka::future::Cache;
@@ -272,7 +271,7 @@ pub(in super::super) fn cache() -> Option<&'static Cache<String, Arc<KnownBars>>
             (settings.capacity > 0).then(|| {
                 Cache::builder()
                     .max_capacity(settings.capacity)
-                    .time_to_live(Duration::from_secs(settings.ttl_secs))
+                    .time_to_live(settings.ttl)
                     .build()
             })
         })

@@ -38,7 +38,10 @@ fn req(now: i64, lookback_us: i64, end_off_us: i64, stmt: &str) -> QueryRequest 
 
 #[tokio::test]
 async fn closed_window_second_call_hits_cache() {
-    let cache = QueryResultCache::new(CacheLayerSettings::new(100, 60));
+    let cache = QueryResultCache::new(CacheLayerSettings::new(
+        100,
+        std::time::Duration::from_secs(60),
+    ));
     let calls = Arc::new(AtomicUsize::new(0));
     let now: i64 = 10_000_000_000;
     // end = now - 10min（远超 5min 直通窗口）
@@ -53,7 +56,7 @@ async fn closed_window_second_call_hits_cache() {
                     columns: vec!["x".into()],
                     rows: vec![vec![serde_json::json!(1)]],
                     scanned_rows: 1,
-                    took_ms: 0,
+                    duration: 0,
                     federation: None,
                 })
             }
@@ -75,7 +78,10 @@ async fn closed_window_second_call_hits_cache() {
 
 #[tokio::test]
 async fn open_window_never_caches() {
-    let cache = QueryResultCache::new(CacheLayerSettings::new(100, 60));
+    let cache = QueryResultCache::new(CacheLayerSettings::new(
+        100,
+        std::time::Duration::from_secs(60),
+    ));
     let calls = Arc::new(AtomicUsize::new(0));
     let now: i64 = 10_000_000_000;
     // end = now - 1min（在 5min 直通窗口内）→ 两次都直通
@@ -90,7 +96,7 @@ async fn open_window_never_caches() {
                     columns: vec!["x".into()],
                     rows: vec![vec![serde_json::json!(1)]],
                     scanned_rows: 1,
-                    took_ms: 0,
+                    duration: 0,
                     federation: None,
                 })
             }

@@ -73,7 +73,7 @@ test('an SLO is set on a service from its form', async ({ page, mockServer }) =>
     environment: 'prod',
     kind: 'availability',
     objective: 0.995,
-    windowDays: 30,
+    window: 2_592_000_000_000,
     transaction: null,
   });
 });
@@ -92,7 +92,7 @@ test('an SLO opens in its form as it was set', async ({ page, mockServer }) => {
   await form.locator('[data-apm-slo-save]').click();
 
   await expect.poll(() => captured.slos.length).toBe(1);
-  expect(captured.slos[0]).toMatchObject({ service: 'checkout', environment: 'prod', objective: 0.9995, windowDays: 30 });
+  expect(captured.slos[0]).toMatchObject({ service: 'checkout', environment: 'prod', objective: 0.9995, window: 2_592_000_000_000 });
 });
 
 test('the service overview lists its SLOs and leads to them', async ({ page, mockServer }) => {

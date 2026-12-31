@@ -47,7 +47,7 @@ const snapshot: PublicStatusPageSnapshot = {
     timezone: 'UTC',
     language: 'en-us',
     languages: ['en-us', 'zh-cn'],
-    historyDays: 30,
+    historyWindow: 30 * 86_400_000_000,
     visibility: 'public',
   },
   overallStatus: 'partial_outage',
@@ -311,7 +311,7 @@ describe('PublicStatusPage domain routing', () => {
   it('looks back no further than the page keeps', async () => {
     getPublicByDomain.mockResolvedValue({
       ...snapshot,
-      page: { ...snapshot.page, historyDays: 1 },
+      page: { ...snapshot.page, historyWindow: 86_400_000_000 },
     });
     renderDomainPage();
 

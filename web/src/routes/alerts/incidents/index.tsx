@@ -7,6 +7,7 @@ import { DataTable } from '@/admin';
 import * as alertsApi from '@/api/alerts';
 import * as alertSourcesApi from '@/api/alertSources';
 import * as incidentsApi from '@/api/incidents';
+import { MICROS_PER_DAY } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { formatMicrosActive } from '@/lib/time';
 import { restrictActionAccess, useActionAccess } from '@/product/actionAccess';
@@ -84,7 +85,7 @@ export function AlertIncidentsPage() {
 
   const incidentsQuery = useQuery({
     queryKey: ['alerts', 'incidents', 'all'],
-    queryFn: () => incidentsApi.list({ scope: 'all', windowSecs: 7 * 24 * 60 * 60 }),
+    queryFn: () => incidentsApi.list({ scope: 'all', window: 7 * MICROS_PER_DAY }),
     refetchInterval: 30_000,
   });
   const rulesQuery = useQuery({

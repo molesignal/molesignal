@@ -108,9 +108,12 @@ export interface StatusPage {
   timezone: string;
   language: StatusPageLanguage;
   languages: StatusPageLanguage[];
-  historyDays: number;
-  deliveryRetentionDays: number;
-  privateSessionDays: number;
+  /** How far back the page shows past events, in microseconds (whole days). */
+  historyWindow: number;
+  /** How long notification deliveries are kept, in microseconds (whole days). */
+  deliveryRetention: number;
+  /** How long a private page's visitor session lasts, in microseconds (whole days). */
+  privateSessionLifetime: number;
   visibility: StatusPageVisibility;
   lifecycle: StatusPageLifecycle;
   archivedAt: number | null;
@@ -215,9 +218,12 @@ export interface StatusPageInput {
   timezone: string;
   language: StatusPageLanguage;
   languages: StatusPageLanguage[];
-  historyDays: number;
-  deliveryRetentionDays: number;
-  privateSessionDays: number;
+  /** How far back the page shows past events, in microseconds (whole days). */
+  historyWindow: number;
+  /** How long notification deliveries are kept, in microseconds (whole days). */
+  deliveryRetention: number;
+  /** How long a private page's visitor session lasts, in microseconds (whole days). */
+  privateSessionLifetime: number;
   visibility: StatusPageVisibility;
 }
 
@@ -521,7 +527,8 @@ export interface PublicStatusPage {
   timezone: string;
   language: StatusPageLanguage;
   languages: StatusPageLanguage[];
-  historyDays: number;
+  /** How far back the page shows past events, in microseconds. */
+  historyWindow: number;
   visibility: StatusPageVisibility;
   /** Whether a reader can add the page to Slack with the installation's Slack app. */
   slackApp?: boolean;

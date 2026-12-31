@@ -62,8 +62,8 @@ fn same_service() -> InhibitRule {
         target: InhibitTarget::default(),
         equal: vec!["service".into()],
         more_severe_only: true,
-        wait_secs: DEFAULT_WAIT_SECS,
-        linger_secs: DEFAULT_LINGER_SECS,
+        wait: DEFAULT_WAIT,
+        linger: DEFAULT_LINGER,
         comment: String::new(),
         created_by: None,
         created_at: TimestampMicros(1),
@@ -363,11 +363,11 @@ fn a_rule_must_say_who_suppresses() {
     assert!(reserved.validate().is_err());
 
     let mut long_wait = same_service();
-    long_wait.wait_secs = MAX_WAIT_SECS + 1;
+    long_wait.wait = MAX_WAIT + 1;
     assert!(long_wait.validate().is_err());
 
     let mut long_linger = same_service();
-    long_linger.linger_secs = MAX_LINGER_SECS + 1;
+    long_linger.linger = MAX_LINGER + 1;
     assert!(long_linger.validate().is_err());
 }
 
@@ -399,10 +399,10 @@ fn a_new_incident_waits_only_when_it_could_be_suppressed() {
 
     // 规则说不等，也要等到派发判定一次。
     let mut no_wait = rule.clone();
-    no_wait.wait_secs = 0;
+    no_wait.wait = 0;
     assert_eq!(
         wait_until(&[no_wait], &lesser),
-        Some(TimestampMicros(1_000 + i64::from(SETTLE_SECS) * 1_000_000))
+        Some(TimestampMicros(1_000 + SETTLE))
     );
 
     let mut off = rule;
@@ -643,6 +643,6 @@ fn a_rule_saved_without_the_buffers_takes_the_defaults() {
     .unwrap();
 
     assert!(rule.more_severe_only);
-    assert_eq!(rule.wait_secs, DEFAULT_WAIT_SECS);
-    assert_eq!(rule.linger_secs, DEFAULT_LINGER_SECS);
+    assert_eq!(rule.wait, DEFAULT_WAIT);
+    assert_eq!(rule.linger, DEFAULT_LINGER);
 }

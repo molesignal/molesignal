@@ -3,7 +3,7 @@
 
 //! 查询准入的快照与运行时调整（`/query/admission`）。
 
-use std::{collections::HashMap, time::Duration};
+use std::collections::HashMap;
 
 use axum::{Extension, Json, extract::State};
 use domain::iam::{IamContext, permission};
@@ -36,7 +36,8 @@ pub(super) struct UpdateReq {
     #[serde(default)]
     role_map: HashMap<String, String>,
     #[serde(default)]
-    max_wait_secs: Option<u64>,
+    /// Microseconds.
+    max_wait: Option<i64>,
     #[serde(default)]
     cluster_default_max_concurrent: usize,
     #[serde(default)]
@@ -60,7 +61,9 @@ pub(super) async fn update(
             .unwrap_or(defaults.default_max_concurrent),
         groups: req.groups,
         role_map: req.role_map,
-        max_wait: Duration::from_secs(req.max_wait_secs.unwrap_or(defaults.max_wait_secs)),
+        max_wait: req
+            .max_wait
+            .map_or(defaults.max_wait, kernel::time::micros_duration),
         cluster_default_max_concurrent: req.cluster_default_max_concurrent,
         cluster_groups: req.cluster_groups,
     });
@@ -70,7 +73,7 @@ pub(super) async fn update(
 
 fn snapshot(admission: &AdmissionController) -> Value {
     serde_json::json!({
-        "maxWaitSecs": admission.max_wait().as_secs(),
+        "maxWait": kernel::time::duration_micros(admission.max_wait()),
         "groups": admission.stats(),
     })
 }

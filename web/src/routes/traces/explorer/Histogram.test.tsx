@@ -14,8 +14,8 @@ import type { DisplayTrace } from './types';
 
 const RANGE = { from: '2026-10-11T00:00:00.000Z', to: '2026-10-12T00:00:00.000Z' };
 const TRACES: DisplayTrace[] = [
-  { id: 'a', op: 'GET /', service: 'web', startNs: 1_791_676_800_000_000_000, durationMs: 12, spans: 3, errors: 0 },
-  { id: 'b', op: 'POST /pay', service: 'checkout', startNs: 1_791_676_801_500_000_000, durationMs: 40, spans: 9, errors: 2 },
+  { id: 'a', op: 'GET /', service: 'web', startTime: 1_791_676_800_000_000, duration: 12_000, spans: 3, errors: 0 },
+  { id: 'b', op: 'POST /pay', service: 'checkout', startTime: 1_791_676_801_500_000, duration: 40_000, spans: 9, errors: 2 },
 ];
 const QUERY: CountedTraceQuery = {
   orgId: 'org-1',

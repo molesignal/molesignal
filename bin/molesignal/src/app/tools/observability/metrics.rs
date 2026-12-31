@@ -191,7 +191,7 @@ async fn metric_label_values(
     let mut counts = BTreeMap::<String, (Value, i64)>::new();
     let mut labelled = false;
     let mut scanned_rows = 0;
-    let mut took_ms = 0;
+    let mut duration = 0;
 
     for MetricStream { stream, .. } in &streams {
         let Ok(field) = require_field(&stream.schema, &args.label) else {
@@ -232,7 +232,7 @@ async fn metric_label_values(
         .await?;
 
         scanned_rows += result.scanned_rows;
-        took_ms += result.took_ms;
+        duration += result.duration;
 
         for row in rows_as_objects(&result) {
             let value = row.get("value").cloned().unwrap_or(Value::Null);
@@ -261,7 +261,7 @@ async fn metric_label_values(
             .map(|(value, count)| json!({"value": value, "count": count}))
             .collect::<Vec<_>>(),
         "scannedRows": scanned_rows,
-        "tookMs": took_ms,
+        "tookMs": duration / 1_000,
     })))
 }
 
@@ -326,7 +326,7 @@ async fn metric_series(
 
     let mut series = Vec::new();
     let mut scanned_rows = 0;
-    let mut took_ms = 0;
+    let mut duration = 0;
 
     for MetricStream { stream, .. } in &streams {
         let present = labels
@@ -372,7 +372,7 @@ async fn metric_series(
         .await?;
 
         scanned_rows += result.scanned_rows;
-        took_ms += result.took_ms;
+        duration += result.duration;
 
         series.extend(rows_as_objects(&result).into_iter().map(|mut row| {
             if let Value::Object(fields) = &mut row {
@@ -388,6 +388,6 @@ async fn metric_series(
         "labels": labels,
         "series": series,
         "scannedRows": scanned_rows,
-        "tookMs": took_ms,
+        "tookMs": duration / 1_000,
     })))
 }

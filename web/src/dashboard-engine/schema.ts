@@ -390,7 +390,8 @@ export interface DataFrame {
   meta?: {
     sourceType?: string | undefined;
     preferredVisualization?: VisualizationType | undefined;
-    queryDurationMs?: number | undefined;
+    /** Microseconds. */
+    queryDuration?: number | undefined;
     scannedRows?: number | undefined;
     [key: string]: unknown;
   } | undefined;

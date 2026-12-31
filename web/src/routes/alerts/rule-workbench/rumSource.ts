@@ -368,8 +368,9 @@ export function rumRuleQuery(draft: RumAlertQuery, periodSecs: number): AlertRul
 }
 
 /** A preview read as the rows of a query, so the editor draws it as any rule's: a window without a value has no row. */
-export function rumPreviewResult(preview: RumAlertPreview, tookMs: number): QueryResult {
+/** `duration` is how long the preview took, in microseconds. */
+export function rumPreviewResult(preview: RumAlertPreview, duration: number): QueryResult {
   const rows = preview.points.flatMap((point) => (point.value === null ? [] : [[point.at, point.value]]));
 
-  return { columns: ['_timestamp', 'value'], rows, scannedRows: rows.length, tookMs: tookMs };
+  return { columns: ['_timestamp', 'value'], rows, scannedRows: rows.length, duration };
 }

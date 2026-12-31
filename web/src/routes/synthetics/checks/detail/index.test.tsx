@@ -114,7 +114,7 @@ beforeEach(() => {
     from: 0,
     to: NOW,
     step: 30 * MINUTE,
-    total: { runs: 4, available: 3, failing: 1, undecided: 0, availability: 0.75, p50Ms: 120, p95Ms: 180, maxMs: 200 },
+    total: { runs: 4, available: 3, failing: 1, undecided: 0, availability: 0.75, p50Time: 120_000, p95Time: 180_000, maxTime: 200_000 },
     checks: [],
     locations: [],
     buckets: [],
@@ -134,9 +134,9 @@ function step(index: number) {
     failing: 0,
     undecided: 0,
     availability: 1,
-    p50Ms: 120 + index,
-    p95Ms: 150,
-    maxMs: 160,
+    p50Time: (120 + index) * 1_000,
+    p95Time: 150_000,
+    maxTime: 160_000,
   };
 }
 

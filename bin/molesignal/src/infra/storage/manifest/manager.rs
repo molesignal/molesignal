@@ -59,7 +59,7 @@ impl PartitionManifestManager {
             reader,
             object_store,
             settings,
-            gc_grace_micros: i64::from(gc.grace_period_secs) * 1_000_000,
+            gc_grace_micros: kernel::time::duration_micros(gc.grace_period),
         }
     }
 
@@ -135,10 +135,9 @@ impl PartitionManifestManager {
         let work = self.partition_work(dataset_snapshot).await?;
         let now = TimestampMicros::now().0;
 
-        let seal_after_hours = dataset
-            .storage_policy
-            .seal_after_hours
-            .unwrap_or(self.settings.seal_after_hours);
+        let seal_after_hours = dataset.storage_policy.seal_after_hours.unwrap_or_else(|| {
+            u32::try_from(self.settings.seal_after.as_secs() / 3600).unwrap_or(u32::MAX)
+        });
 
         let seal_cutoff = (seal_after_hours > 0).then(|| {
             now.saturating_sub(i64::from(seal_after_hours).saturating_mul(60 * 60 * 1_000_000))

@@ -3,43 +3,48 @@
 
 //! `[alert]` 与 `[notify]` —— 告警评估/派发节奏与 SMTP 通知通道。
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AlertSettings {
-    #[serde(default = "default_eval_interval")]
-    pub eval_interval_secs: u32,
-    #[serde(default = "default_dispatch_interval")]
-    pub dispatch_interval_secs: u32,
-    #[serde(default = "default_eval_timeout")]
-    pub eval_timeout_secs: u32,
-    #[serde(default = "default_ack_timeout")]
-    pub default_ack_timeout_secs: u32,
+    #[serde(default = "default_eval_interval", with = "crate::config::duration")]
+    pub eval_interval: Duration,
+    #[serde(
+        default = "default_dispatch_interval",
+        with = "crate::config::duration"
+    )]
+    pub dispatch_interval: Duration,
+    #[serde(default = "default_eval_timeout", with = "crate::config::duration")]
+    pub eval_timeout: Duration,
+    #[serde(default = "default_ack_timeout", with = "crate::config::duration")]
+    pub default_ack_timeout: Duration,
 }
 
-fn default_eval_interval() -> u32 {
-    30
+fn default_eval_interval() -> Duration {
+    Duration::from_secs(30)
 }
 
-fn default_dispatch_interval() -> u32 {
-    10
+fn default_dispatch_interval() -> Duration {
+    Duration::from_secs(10)
 }
 
-fn default_eval_timeout() -> u32 {
-    10
+fn default_eval_timeout() -> Duration {
+    Duration::from_secs(10)
 }
 
-fn default_ack_timeout() -> u32 {
-    300
+fn default_ack_timeout() -> Duration {
+    Duration::from_secs(300)
 }
 
 impl Default for AlertSettings {
     fn default() -> Self {
         Self {
-            eval_interval_secs: default_eval_interval(),
-            dispatch_interval_secs: default_dispatch_interval(),
-            eval_timeout_secs: default_eval_timeout(),
-            default_ack_timeout_secs: default_ack_timeout(),
+            eval_interval: default_eval_interval(),
+            dispatch_interval: default_dispatch_interval(),
+            eval_timeout: default_eval_timeout(),
+            default_ack_timeout: default_ack_timeout(),
         }
     }
 }
@@ -76,10 +81,10 @@ pub struct SmtpSettings {
     pub from: String,
     #[serde(default)]
     pub tls: SmtpTls,
-    #[serde(default = "default_smtp_timeout")]
-    pub timeout_secs: u32,
+    #[serde(default = "default_smtp_timeout", with = "crate::config::duration")]
+    pub timeout: Duration,
 }
 
-fn default_smtp_timeout() -> u32 {
-    10
+fn default_smtp_timeout() -> Duration {
+    Duration::from_secs(10)
 }

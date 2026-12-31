@@ -84,7 +84,7 @@ const SAVED: ScheduledPipeline = {
   sourceStream: 'app_logs',
   targetStream: 'clean_logs',
   cron: 'every:2h',
-  lookbackSecs: 90,
+  lookback: 90_000_000,
   enabled: false,
   functionSteps: { steps: [{ transformName: 'keep', script: '. = .' }] },
 };
@@ -262,7 +262,7 @@ describe('pipeline editor', () => {
     type(settings().getByRole('combobox', { name: 'First run reads back: unit' }), 'h');
     save();
 
-    expect(payload()).toMatchObject({ name: 'tidy', cron: 'every:15s', lookbackSecs: 7200, enabled: true });
+    expect(payload()).toMatchObject({ name: 'tidy', cron: 'every:15s', lookback: 7_200_000_000, enabled: true });
     // What the backend does when nothing else is said.
     expect(payload().functionSteps).toMatchObject({
       delaySecs: 60,

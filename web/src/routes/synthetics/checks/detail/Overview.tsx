@@ -65,7 +65,7 @@ export function CheckOverview({
   const charted = places
     .map((place) => ({
       ...place,
-      steps: steps.filter((step) => step.locationId === place.id && step.p50Ms !== null),
+      steps: steps.filter((step) => step.locationId === place.id && step.p50Time !== null),
     }))
     .filter((place) => place.steps.length > 0);
   const overRange = new Map(
@@ -103,8 +103,8 @@ export function CheckOverview({
                     id: `location-${place.id}`,
                     name: place.location?.name ?? place.id,
                     timestamps: place.steps.map((step) => step.start),
-                    data: place.steps.map((step) => step.p50Ms),
-                    unit: 'ms',
+                    data: place.steps.map((step) => step.p50Time),
+                    unit: 'us',
                   }))}
                   options={{
                     drawStyle: 'line',

@@ -6,7 +6,8 @@ export type HomeHealthStatus = 'healthy' | 'degraded' | 'delayed' | 'no_data' | 
 export interface HomeOverviewWindow {
   startTime: number;
   endTime: number;
-  windowSecs: number;
+  /** Microseconds. */
+  duration: number;
 }
 
 export interface HomeStatsProbe {
@@ -71,12 +72,13 @@ export interface HomeOverview {
 }
 
 export async function overview(params: {
-  windowSecs: number;
+  /** Microseconds. */
+  window: number;
   bucketCount?: number;
 }): Promise<HomeOverview> {
   const { data } = await http.get<HomeOverview>('/home/overview', {
     params: {
-      windowSecs: params.windowSecs,
+      window: params.window,
       bucketCount: params.bucketCount,
     },
   });

@@ -1,12 +1,14 @@
 import type { TFunction } from 'i18next';
 
+import { fromMicros } from '@/lib/duration';
 import { zonedMoment } from '@/lib/time';
 import { cn } from '@/shell/lib/cn';
 import { HTTP_STATUS_TEXT, httpStatusTone, OUTCOME_TEXT, type RequestOutcome } from '@/viz/trace/model/span';
 
-export function formatTraceStart(startNs: number, tz: string): string {
-  if (!Number.isFinite(startNs) || startNs <= 0) return '-';
-  const date = zonedMoment(Math.floor(startNs / 1_000_000), tz);
+/** When a trace or a span began, from its start in epoch microseconds. */
+export function formatTraceStart(startTime: number, tz: string): string {
+  if (!Number.isFinite(startTime) || startTime <= 0) return '-';
+  const date = zonedMoment(Math.floor(fromMicros(startTime, 'ms')), tz);
   return date.isValid() ? date.format('HH:mm:ss.SSS') : '-';
 }
 

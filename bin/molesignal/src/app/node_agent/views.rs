@@ -47,7 +47,7 @@ pub const VIEWS: [HostView; 4] = [
 ];
 
 /// How far back a view looks when it is opened: a day.
-const TIME_RANGE_SECS: u32 = 86_400;
+const TIME_RANGE: i64 = 86_400 * 1_000_000;
 
 impl HostView {
     /// The id the view has in an organization.
@@ -105,7 +105,7 @@ pub async fn install(repo: &dyn SavedViewRepository, org: &Id, user: &Id) -> Res
             name: view.name.into(),
             language: QueryLanguage::Sql,
             statement: view.statement(),
-            time_range_secs: TIME_RANGE_SECS,
+            time_range: TIME_RANGE,
             stream: Some(EVENTS_STREAM.into()),
             tags: vec![TAG.into(), "host".into()],
             pinned: true,

@@ -2,7 +2,7 @@ import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/shell/ui/button';
-import { formatTraceDurationMs } from '@/viz/trace/duration';
+import { formatTraceDurationMicros } from '@/viz/trace/duration';
 import { TraceOperationName } from '@/viz/trace/TraceOperationName';
 
 import type { DisplayTrace } from '../types';
@@ -40,7 +40,7 @@ export function ComparePickBar({
         <span key={trace.id} className="flex min-w-0 max-w-[320px] items-center gap-1.5" data-picked-trace={trace.id}>
           <span className="shrink-0 font-strong text-indigo">{PICK_LETTERS[index]}</span>
           <TraceOperationName operation={trace.op} className="min-w-0 text-tx-0" />
-          <span className="shrink-0 tabular-nums text-tx-2">{formatTraceDurationMs(trace.durationMs)}</span>
+          <span className="shrink-0 tabular-nums text-tx-2">{formatTraceDurationMicros(trace.duration)}</span>
           <button
             type="button"
             aria-label={t('explore.compare.unpick', { operation: trace.op })}

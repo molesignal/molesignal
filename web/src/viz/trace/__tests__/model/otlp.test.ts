@@ -19,7 +19,7 @@ function exported() {
       kind: 3,
       resource: { attributes: { 'service.name': 'checkout', 'host.name': 'node-1' }, dropped_attributes_count: 0 },
       scope: { name: 'sql', version: '2.1', attributes: {}, dropped_attributes_count: 0 },
-      events: [{ tsNs: T0 + 20 * MS, name: 'retry', attributes: { attempt: 2 }, droppedAttributesCount: 0 }],
+      events: [{ time: (T0 + 20 * MS) / 1_000, name: 'retry', attributes: { attempt: 2 }, droppedAttributesCount: 0 }],
     }),
     span('pay', 'root', 'payments', 'POST /charge', 50, 95, {
       kind: 'SPAN_KIND_SERVER' as unknown as number,
@@ -74,13 +74,13 @@ describe('toOtlpTrace', () => {
     expect(pay.links).toEqual([{ traceId: 'other', spanId: 'x1', traceState: '', flags: 1, attributes: [], droppedAttributesCount: 0 }]);
   });
 
-  it('keeps an epoch past what a number holds exactly, and the duration to the nanosecond', () => {
+  it('keeps an epoch past what a number holds exactly, and the duration to the microsecond', () => {
     // Past 2^53 a number holds multiples of a power of two only: this one exactly.
-    const late = trace([span('a', null, 'web', 'GET /', 0, 1, { startNs: 2 ** 60 + 2 ** 10, durationNs: 1_234 })]);
+    const late = trace([span('a', null, 'web', 'GET /', 0, 1, { startTime: 2 ** 60 + 2 ** 10, duration: 1_234 })]);
     const only = toOtlpTrace(late).resourceSpans[0]!.scopeSpans[0]!.spans[0]!;
 
-    expect(only.startTimeUnixNano).toBe((2n ** 60n + 1_024n).toString());
-    expect(BigInt(only.endTimeUnixNano) - BigInt(only.startTimeUnixNano)).toBe(1_234n);
+    expect(only.startTimeUnixNano).toBe(((2n ** 60n + 1_024n) * 1_000n).toString());
+    expect(BigInt(only.endTimeUnixNano) - BigInt(only.startTimeUnixNano)).toBe(1_234_000n);
   });
 
   it('writes every kind of value', () => {

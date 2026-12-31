@@ -10,6 +10,7 @@ import type {
   AutomationTrigger,
   AutomationTriggerKind,
 } from '@/api/agent/automations';
+import { fromMicros, toMicros } from '@/lib/duration';
 
 export const NAME_MAX = 120;
 export const PROMPT_MAX = 8_000;
@@ -119,7 +120,7 @@ export function draftFromAutomation(automation: Automation, timezone: string): A
       enabled: automation.enabled,
       channels: automation.outputs.channels,
       writeRca: automation.outputs.writeRca,
-      timeoutSecs: automation.timeoutSecs,
+      timeoutSecs: fromMicros(automation.timeout, 's'),
       template: automation.template ?? null,
     },
     automation.trigger,
@@ -194,7 +195,7 @@ export function inputFromDraft(draft: AutomationDraft, creating: boolean): Autom
       channels: draft.channels.map((channel) => ({ ...channel, target: channel.target.trim() })),
       writeRca: draft.kind === 'incident' && draft.writeRca,
     },
-    timeoutSecs: draft.timeoutSecs,
+    timeout: toMicros(draft.timeoutSecs, 's'),
   };
   if (!creating) return input;
 

@@ -18,7 +18,7 @@ describe('dashboard DataFrame pipeline', () => {
           [1, 'beta', 2],
         ],
         scannedRows: 14,
-        tookMs: 3,
+        duration: 3000,
       },
       'A',
       'metrics',
@@ -41,7 +41,7 @@ describe('dashboard DataFrame pipeline', () => {
           [1, 'gateway', 'POST', 2],
         ],
         scannedRows: 3,
-        tookMs: 1,
+        duration: 1000,
       },
       'A',
       'metrics',
@@ -64,7 +64,7 @@ describe('dashboard DataFrame pipeline', () => {
         [2, null, 1],
       ],
       scannedRows: 4,
-      tookMs: 1,
+      duration: 1000,
     };
     const frames = queryResultToDataFrames(result, 'A', 'sql', undefined, 'time_series');
 
@@ -81,7 +81,7 @@ describe('dashboard DataFrame pipeline', () => {
     expect(queryResultToDataFrames(result, 'A', 'sql')).toHaveLength(1);
     expect(
       queryResultToDataFrames(
-        { columns: ['time', 'count'], rows: [[1, 4]], scannedRows: 1, tookMs: 1 },
+        { columns: ['time', 'count'], rows: [[1, 4]], scannedRows: 1, duration: 1000 },
         'A',
         'sql',
         undefined,
@@ -98,7 +98,7 @@ describe('dashboard DataFrame pipeline', () => {
         [1, 'gateway', 2],
       ],
       scannedRows: 2,
-      tookMs: 1,
+      duration: 1000,
     };
 
     const serviceFrames = queryResultToDataFrames(
@@ -142,7 +142,7 @@ describe('dashboard DataFrame pipeline', () => {
           ['b', 1, 20],
         ],
         scannedRows: 2,
-        tookMs: 1,
+        duration: 1000,
       },
       'A',
       'sql',

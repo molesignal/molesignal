@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import * as syntheticsApi from '@/api/synthetics';
 import type { ProbeRegisterInstructions, ProbeLocation } from '@/api/synthetics';
 import { writeClipboardText } from '@/lib/clipboard';
+import { toMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { CopyIconButton } from '@/shell/CopyIconButton';
 import {
@@ -37,7 +38,7 @@ export function AgentRegisterDrawer({
     setTtlMinutes('15');
   }, [defaultLocationId, open]);
   const create = useMutation({
-    mutationFn: () => syntheticsApi.createRegisterToken(locationId, Number(ttlMinutes)),
+    mutationFn: () => syntheticsApi.createRegisterToken(locationId, toMicros(Number(ttlMinutes), 'min')),
     onSuccess: (instructions) => {
       onOpenChange(false);
       onCreated(instructions);

@@ -75,7 +75,7 @@ async fn sql_capabilities() -> Json<crate::infra::query::sql_functions::SqlQuery
 }
 
 /// 查询优化建议：对给定查询画像（语句 + 上一次执行统计）做启发式分析，返回顾问性建议。
-/// 无状态、不执行查询；统计通常由前端从上一次查询响应（scanned_rows/took_ms）带入。
+/// 无状态、不执行查询；统计通常由前端从上一次查询响应（scannedRows / duration）带入。
 #[permission(any("streams.query", "sys.telemetry.read"))]
 async fn query_recommendations(
     Extension(ctx): Extension<IamContext>,
@@ -115,9 +115,9 @@ async fn inspect_query(
     // 提取 FROM 表（仅文档/前端显示用；走 sqlparser AST，CTE 内层会被正确归到 base table）
     let referenced_tables = parse_from_tables(&req.statement);
     // 解析失败 → 空 vec（保持 inspect 即便 SQL 不合法也能返一些上下文）。
-    // 时间窗（秒）— 给前端做 cost 大致预估
-    let window_secs = (req.time_range.end.0 - req.time_range.start.0).max(0) / 1_000_000;
-    let parse_ms = started.elapsed().as_micros() as f64 / 1000.0;
+    // 时间窗（微秒）— 给前端做 cost 大致预估
+    let window = (req.time_range.end.0 - req.time_range.start.0).max(0);
+    let parse_time = started.elapsed().as_micros() as u64;
 
     Ok(Json(serde_json::json!({
         "executed": false,
@@ -126,7 +126,7 @@ async fn inspect_query(
         "timeRange": {
             "start": req.time_range.start.0,
             "end": req.time_range.end.0,
-            "windowSecs": window_secs,
+            "window": window,
         },
         "stream": stream_name,
         "tables": referenced_tables,
@@ -136,13 +136,13 @@ async fn inspect_query(
         "meta": {
             "profile": {
                 "stages": [
-                    { "name": "parse_sql", "ms": parse_ms, "estimated": false },
-                    { "name": "query_file_scan", "ms": null, "estimated": true,
+                    { "name": "parse_sql", "duration": parse_time, "estimated": false },
+                    { "name": "query_file_scan", "duration": null, "estimated": true,
                       "note": "depends on time_range + stream cardinality" },
-                    { "name": "object_store_get", "ms": null, "estimated": true },
-                    { "name": "datafusion_execute", "ms": null, "estimated": true }
+                    { "name": "object_store_get", "duration": null, "estimated": true },
+                    { "name": "datafusion_execute", "duration": null, "estimated": true }
                 ],
-                "elapsedMs": parse_ms,
+                "elapsedTime": parse_time,
             }
         },
     })))
@@ -293,7 +293,7 @@ async fn execute_query(
     slow.record(
         &state,
         &ctx.org_id,
-        out.took_ms,
+        out.duration,
         out.scanned_rows,
         out.rows.len() as u64,
     );
@@ -312,7 +312,7 @@ async fn execute_query(
 fn ndjson_response(out: QueryResult) -> Response {
     let columns = out.columns;
     let scanned_rows = out.scanned_rows;
-    let took_ms = out.took_ms;
+    let duration = out.duration;
 
     let row_iter = out.rows.into_iter().map(move |row| {
         let mut obj = serde_json::Map::with_capacity(columns.len());
@@ -328,7 +328,7 @@ fn ndjson_response(out: QueryResult) -> Response {
 
     let trailer = {
         let mut s = serde_json::to_string(&serde_json::json!({
-            "__meta__": { "scannedRows": scanned_rows, "tookMs": took_ms }
+            "__meta__": { "scannedRows": scanned_rows, "duration": duration }
         }))
         .unwrap_or_default();
 
@@ -532,8 +532,8 @@ async fn fan_out_cancel(
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchAroundReq {
-    /// 命中事件的指针：`(_timestamp_us, fingerprint)`；后端用它拉前后 N 条。
-    pub event_timestamp_us: i64,
+    /// 命中事件的指针：`(_timestamp 微秒, fingerprint)`；后端用它拉前后 N 条。
+    pub event_time: i64,
     pub event_fingerprint: Option<String>,
     pub stream: String,
     pub stream_type: domain::stream::StreamType,
@@ -556,7 +556,7 @@ async fn search_around(
 ) -> Result<Json<Value>> {
     let before = req.before.clamp(1, 1000) as usize;
     let after = req.after.clamp(1, 1000) as usize;
-    let ts = req.event_timestamp_us;
+    let ts = req.event_time;
 
     // stream 不存在时返 200 + 空 before/after，避免 planner 把 NotFound 翻成 403。
     // search_around 的语义是"以指针为中心列出前后"，找不到 stream 等价于"无前后事件"。
@@ -572,7 +572,7 @@ async fn search_around(
             columns: Vec::new(),
             rows: Vec::new(),
             scanned_rows: 0,
-            took_ms: 0,
+            duration: 0,
             federation: None,
         };
 

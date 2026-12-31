@@ -1,4 +1,5 @@
 
+import { toMicros } from '@/lib/duration';
 import { type AddressParams, getOrPost, http } from '@/lib/http';
 import type { CursorPage } from '@/pagination/cursor';
 
@@ -30,7 +31,8 @@ export interface TopologyNode {
   id: string;
   name: string;
   errorRate: number;
-  p95Ms: number;
+  /** Microseconds. */
+  p95Time: number;
   rps: number;
   spanCount: number;
 }
@@ -40,7 +42,8 @@ export interface TopologyEdge {
   target: string;
   rps: number;
   errRate: number;
-  p95Ms: number;
+  /** Microseconds. */
+  p95Time: number;
 }
 
 export interface TopologyResponse {
@@ -48,8 +51,11 @@ export interface TopologyResponse {
   edges: TopologyEdge[];
 }
 
+/** The service graph of `[from, to)`, given as ISO times; the API takes epoch microseconds. */
 export async function topology(from: string, to: string): Promise<TopologyResponse> {
-  const { data } = await http.get<TopologyResponse>('/web/topology', { params: { from, to } });
+  const { data } = await http.get<TopologyResponse>('/web/topology', {
+    params: { from: toMicros(Date.parse(from), 'ms'), to: toMicros(Date.parse(to), 'ms') },
+  });
   return data;
 }
 
@@ -58,9 +64,11 @@ export interface Span {
   parentSpanId?: string;
   service: string;
   operation: string;
-  startNs: number;
-  endNs: number;
-  durationNs: number;
+  /** When the span began and ended, in epoch microseconds. */
+  startTime: number;
+  endTime: number;
+  /** Microseconds. */
+  duration: number;
   kind: number;
   status: 'OK' | 'ERROR' | 'TIMED_OUT' | string;
   statusMessage?: string;
@@ -80,7 +88,8 @@ export interface Span {
   };
   attributes: Record<string, unknown>;
   events: Array<{
-    tsNs: number;
+    /** Epoch microseconds. */
+    time: number;
     name: string;
     attributes: Record<string, unknown>;
     droppedAttributesCount: number;
@@ -140,8 +149,10 @@ export interface TraceListItem {
   traceId: string;
   service: string;
   operation: string;
-  startNs: number;
-  durationMs: number;
+  /** Epoch microseconds. */
+  startTime: number;
+  /** Microseconds. */
+  duration: number;
   spanCount: number;
   errorCount: number;
   /** The status of the trace's root span: `OK`, `ERROR` or `UNSET`. */
@@ -212,14 +223,14 @@ export async function traces(params: {
 export interface HistogramCountsResponse {
   bucketTime: number;
   originTime: number;
-  /** A bar's results, and, where they have a duration, how long they took at three percentiles. */
+  /** A bar's results, and, where they have a duration, how long they took at three percentiles, in microseconds. */
   buckets: Array<{
     startTime: number;
     total: number;
     errors: number;
-    p50Ns?: number;
-    p95Ns?: number;
-    p99Ns?: number;
+    p50Time?: number;
+    p95Time?: number;
+    p99Time?: number;
   }>;
   /** Whether errors are counted apart from the rest. */
   split: boolean;

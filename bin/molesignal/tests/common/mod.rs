@@ -155,7 +155,7 @@ impl TestServer {
     /// 写入一秒内落盘，供写入后马上读 Catalog 或查询的测试使用；默认周期是 30 秒。
     pub async fn start_with_fast_flush() -> Self {
         Self::start_inner(false, false, None, |settings| {
-            settings.intake.flush_interval_secs = 1;
+            settings.intake.flush_interval = std::time::Duration::from_secs(1);
         })
         .await
     }
@@ -163,9 +163,9 @@ impl TestServer {
     /// 写入一秒内落盘，链路一条不丢，根 Span 到了很快就判定；默认只留一成，也判定得慢。
     pub async fn start_keeping_traces() -> Self {
         Self::start_inner(false, false, None, |settings| {
-            settings.intake.flush_interval_secs = 1;
+            settings.intake.flush_interval = std::time::Duration::from_secs(1);
             settings.telemetry.trace.deployment_environment = "test".into();
-            settings.telemetry.trace.root_grace_millis = 50;
+            settings.telemetry.trace.root_grace = std::time::Duration::from_millis(50);
         })
         .await
     }
@@ -213,7 +213,7 @@ impl TestServer {
             ..Default::default()
         };
         settings.auth = AuthSettings {
-            session_ttl_secs: 3600,
+            session_ttl: std::time::Duration::from_secs(3600),
             // 留空让我们手动建用户（更可控）
             root_email: String::new(),
             root_password: String::new(),
@@ -223,21 +223,21 @@ impl TestServer {
         settings.http.port = 0; // 随机端口
         settings.http.external_url = "http://127.0.0.1".into();
         if accelerate_apm_flush {
-            settings.apm.flush_interval_ms = 100;
+            settings.apm.flush_interval = std::time::Duration::from_millis(100);
         }
         if let Some(probe) = probe {
             settings.probe = probe;
         }
         if capture_traces {
-            settings.intake.flush_interval_secs = 1;
+            settings.intake.flush_interval = std::time::Duration::from_secs(1);
             settings.telemetry.log_level = "info".into();
             settings.telemetry.trace.filter = "info".into();
             settings.telemetry.trace.deployment_environment = "test".into();
-            settings.telemetry.trace.root_grace_millis = 50;
+            settings.telemetry.trace.root_grace = std::time::Duration::from_millis(50);
             settings.telemetry.self_collect.enabled = true;
             settings.telemetry.self_collect.metrics_enabled = true;
-            settings.telemetry.self_collect.metrics_interval_secs = 1;
-            settings.telemetry.self_collect.batch_max_delay_ms = 20;
+            settings.telemetry.self_collect.metrics_interval = std::time::Duration::from_secs(1);
+            settings.telemetry.self_collect.batch_max_delay = std::time::Duration::from_millis(20);
         }
 
         adjust(&mut settings);

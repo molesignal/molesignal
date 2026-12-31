@@ -3,8 +3,8 @@
 
 //! `GET /api/v1/web/topology?from=&to=` —— 聚合 service_graph_edges 到 nodes / edges。
 //!
-//! 走现有 [`crate::api::state::TelemetryState::service_graph`]，按 ISO datetime / RFC3339
-//! 解析时间窗，按 (client_service, server_service) 折叠成边，并聚合两端节点指标。
+//! 走现有 [`crate::api::state::TelemetryState::service_graph`]，时间窗是两个 epoch 微秒，
+//! 按 (client_service, server_service) 折叠成边，并聚合两端节点指标。
 
 use std::collections::HashMap;
 
@@ -14,7 +14,6 @@ use axum::{
     response::Json,
     routing::get,
 };
-use chrono::DateTime;
 use domain::iam::{IamContext, permission};
 use kernel::Error;
 use serde::{Deserialize, Serialize};
@@ -28,8 +27,9 @@ pub fn routes() -> Router<AppState> {
 
 #[derive(Debug, Deserialize)]
 pub struct TopologyQuery {
-    pub from: String, // RFC3339
-    pub to: String,
+    /// Epoch microseconds.
+    pub from: i64,
+    pub to: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -38,7 +38,8 @@ pub struct TopologyNode {
     pub id: String,
     pub name: String,
     pub error_rate: f64,
-    pub p95_ms: f64,
+    /// Microseconds.
+    pub p95_time: i64,
     pub rps: f64,
     pub span_count: i64,
 }
@@ -50,7 +51,8 @@ pub struct TopologyEdge {
     pub target: String,
     pub rps: f64,
     pub err_rate: f64,
-    pub p95_ms: f64,
+    /// Microseconds.
+    pub p95_time: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -59,20 +61,13 @@ pub struct TopologyResponse {
     pub edges: Vec<TopologyEdge>,
 }
 
-fn parse_ts(s: &str) -> Result<i64, Error> {
-    DateTime::parse_from_rfc3339(s)
-        .map(|dt| dt.timestamp_micros())
-        .map_err(|e| Error::invalid(format!("invalid timestamp {s}: {e}")))
-}
-
 #[permission(any("traces.read", "sys.telemetry.read"))]
 async fn topology(
     State(state): State<AppState>,
     Extension(ctx): Extension<IamContext>,
     Query(q): Query<TopologyQuery>,
 ) -> Result<Json<TopologyResponse>, Error> {
-    let from = parse_ts(&q.from)?;
-    let to = parse_ts(&q.to)?;
+    let (from, to) = (q.from, q.to);
 
     if to < from {
         return Err(Error::invalid("`to` must be >= `from`"));
@@ -144,7 +139,7 @@ fn aggregate(snapshots: &[EdgeSnapshot], window_micros: i64) -> TopologyResponse
             } else {
                 (acc.error_count as f64) / (acc.request_count as f64)
             },
-            p95_ms: (acc.p95_us_max as f64) / 1_000.0,
+            p95_time: acc.p95_us_max,
             rps: (acc.request_count as f64) / window_secs,
             span_count: acc.request_count as i64,
         })
@@ -163,7 +158,7 @@ fn aggregate(snapshots: &[EdgeSnapshot], window_micros: i64) -> TopologyResponse
             } else {
                 (acc.error_count as f64) / (acc.request_count as f64)
             },
-            p95_ms: (acc.p95_us_max as f64) / 1_000.0,
+            p95_time: acc.p95_us_max,
         })
         .collect();
 
@@ -213,7 +208,7 @@ mod tests {
         let we = r.edges.iter().find(|e| e.source == "web").unwrap();
         assert_eq!(we.target, "api");
         assert!((we.err_rate - 12.0 / 150.0).abs() < 1e-9);
-        assert!((we.p95_ms - 8.0).abs() < 1e-9);
+        assert_eq!(we.p95_time, 8_000);
         // window=60s → rps = 150/60 = 2.5
         assert!((we.rps - 2.5).abs() < 1e-9);
     }

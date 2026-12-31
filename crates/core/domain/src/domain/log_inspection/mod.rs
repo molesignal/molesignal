@@ -145,8 +145,8 @@ pub struct LogInspection {
     pub stream: String,
     /// 保存时页面上的查询语句；空表示巡检该数据流的全部日志。
     pub statement: String,
-    /// 每次巡检覆盖执行时刻之前多长时间（秒）。
-    pub window_secs: i64,
+    /// 每次巡检覆盖执行时刻之前多长时间（微秒）。
+    pub window: i64,
     /// 巡检要求：要关注什么、什么算预期之内。可以为空。
     pub requirements: String,
     pub schedule: InspectionSchedule,

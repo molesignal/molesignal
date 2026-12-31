@@ -107,7 +107,7 @@ async fn insights_aggregate_seeded_incidents() {
     let resp = s
         .client
         .get(format!(
-            "{}/api/v1/incidents/insights?windowSecs=86400",
+            "{}/api/v1/incidents/insights?window=86400000000",
             s.base_url
         ))
         .header(hk, &hv)
@@ -140,10 +140,10 @@ async fn insights_aggregate_seeded_incidents() {
     assert_eq!(v["bySeverity"]["critical"], 1);
     assert_eq!(v["bySeverity"]["warning"], 1);
     assert_eq!(v["bySeverity"]["error"], 1);
-    // mttr is the mean of 30s and 3600s = 1815s
+    // mttr is the mean of 30s and 3600s = 1815s, in microseconds
     assert!(
-        (v["mttrSecs"].as_f64().unwrap() - 1815.0).abs() < 1.0,
-        "mttrSecs ~ 1815; got {}",
-        v["mttrSecs"]
+        (v["mttr"].as_i64().unwrap() - 1_815_000_000).abs() < 1_000_000,
+        "mttr ~ 1815 s; got {}",
+        v["mttr"]
     );
 }

@@ -16,6 +16,8 @@ import { expectExplorerResults, serveExplorerResults } from '../fixtures/mockExp
 const LOADED = { timeout: 15_000 };
 
 const START_NS = (Date.parse(FROZEN_NOW_ISO) - 10 * 60 * 1000) * 1_000_000;
+/** The same moment in the microseconds the API gives, exact where the nanoseconds are not. */
+const START_MICROS = (Date.parse(FROZEN_NOW_ISO) - 10 * 60 * 1000) * 1_000;
 
 type Shape = Array<[id: string, parent: string | null, service: string, operation: string, fromMs: number, toMs: number, attributes?: Record<string, unknown>]>;
 
@@ -58,9 +60,9 @@ function trace(traceId: string, shape: Shape, rootAttributes: Record<string, unk
         ...(parentId ? { parentSpanId: parentId } : {}),
         service,
         operation,
-        startNs: START_NS + from * 1_000_000,
-        endNs: START_NS + to * 1_000_000,
-        durationNs: (to - from) * 1_000_000,
+        startTime: START_MICROS + from * 1_000,
+        endTime: START_MICROS + to * 1_000,
+        duration: (to - from) * 1_000,
         kind: index === 0 ? 2 : 3,
         status: 'OK',
         resource: { attributes: { 'service.name': service }, droppedAttributesCount: 0 },
@@ -82,7 +84,7 @@ async function serveTraces(page: Page, rootAttributes: Record<string, unknown> =
 }
 
 function profile(id: string, traceId: string, spanId: string) {
-  return { id, service: 'inventory', profileType: 'cpu', timestamp: START_NS / 1_000, totalValue: 100, sampleCount: 420, durationNanos: 10_000_000_000, unsymbolized: false, traceId: traceId, spanId: spanId };
+  return { id, service: 'inventory', profileType: 'cpu', timestamp: START_NS / 1_000, totalValue: 100, sampleCount: 420, duration: 10_000_000, unsymbolized: false, traceId: traceId, spanId: spanId };
 }
 
 const FLAMEBEARER = {

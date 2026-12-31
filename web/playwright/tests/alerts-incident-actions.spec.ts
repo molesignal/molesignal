@@ -99,7 +99,7 @@ test('an incident is reassigned, escalated, snoozed, re-rated and merged from it
   await more.click();
   await page.getByRole('menuitem', { name: 'Snooze' }).click();
   await page.getByRole('menuitem', { name: '1 hour', exact: true }).click();
-  await expect.poll(() => sent.snooze).toEqual({ durationSecs: 3600 });
+  await expect.poll(() => sent.snooze).toEqual({ duration: 3_600_000_000 });
   await done('Snoozed');
 
   // Raised to critical.
@@ -427,7 +427,7 @@ test('an escalation policy notifies again when an acknowledged incident stays un
   await retrigger.click();
   await page.getByRole('option', { name: '1 hour', exact: true }).click();
   await drawer.getByRole('button', { name: 'Save policy' }).click();
-  await expect.poll(() => saved).toMatchObject({ name: 'Payments', ackRetriggerSecs: 3600 });
+  await expect.poll(() => saved).toMatchObject({ name: 'Payments', ackRetriggerTime: 3_600_000_000 });
 });
 
 test('an escalation policy sets urgency by support hours and raises it when they begin', async ({

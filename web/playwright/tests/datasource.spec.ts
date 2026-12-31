@@ -7,7 +7,7 @@ const NOW = Date.parse(FROZEN_NOW_ISO) * 1_000;
 /** A workspace whose logs are arriving. */
 const RECEIVING_LOGS = {
   generatedAt: NOW,
-  window: { startTime: NOW - 3_600_000_000, endTime: NOW, windowSecs: 3_600 },
+  window: { startTime: NOW - 3_600_000_000, endTime: NOW, duration: 3_600_000_000 },
   intakeStatus: 'healthy',
   probeReason: null,
   intakeBytes: 9_400_000,

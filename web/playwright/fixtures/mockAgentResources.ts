@@ -297,7 +297,7 @@ export function registerAgentResourceRoutes(
         allowedCidrs: [],
         followRedirects: false,
         tlsVerify: true,
-        timeoutMs: 10_000,
+        timeout: 10_000_000,
         maxResponseBytes: 1_048_576,
         enabled: true,
         status: 'unavailable',

@@ -1,4 +1,4 @@
-import { formatTraceDurationNs } from '@/viz/trace/duration';
+import { formatTraceDurationMicros } from '@/viz/trace/duration';
 
 import type { RateUnit } from './model';
 
@@ -39,12 +39,15 @@ export function formatErrorRate(rate: number | null): string {
   return `${(rate * 100).toFixed(rate >= 0.1 ? 1 : 2)}%`;
 }
 
-/** A duration as a reader takes it in: a second and longer in seconds, shorter as a trace says it. */
-export function formatDuration(ns: number | null | undefined): string {
-  if (ns === null || ns === undefined || !Number.isFinite(ns)) return '—';
-  if (Math.abs(ns) >= 1e9) return `${Number((ns / 1e9).toFixed(ns >= 1e10 ? 1 : 2))} s`;
+/**
+ * A duration the API gives in microseconds, as a reader takes it in: a second and longer in
+ * seconds, shorter as a trace says it.
+ */
+export function formatDuration(micros: number | null | undefined): string {
+  if (micros === null || micros === undefined || !Number.isFinite(micros)) return '—';
+  if (Math.abs(micros) >= 1e6) return `${Number((micros / 1e6).toFixed(micros >= 1e7 ? 1 : 2))} s`;
 
-  return formatTraceDurationNs(ns);
+  return formatTraceDurationMicros(micros);
 }
 
 /** An edge of the duration axis, as short as it reads: 1 µs, 10 ms, 1 s. */

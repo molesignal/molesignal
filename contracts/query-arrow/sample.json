@@ -6,5 +6,5 @@
     [1764900000000002, -3, "日志", null, null, { "n": 1 }, null]
   ],
   "scannedRows": 1200,
-  "tookMs": 8
+  "duration": 8000
 }

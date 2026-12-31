@@ -59,7 +59,8 @@ pub struct QueryResult {
     pub columns: Vec<String>,
     pub rows: Vec<Vec<serde_json::Value>>,
     pub scanned_rows: u64,
-    pub took_ms: u64,
+    /// 执行耗时（微秒）。
+    pub duration: u64,
     /// 联邦查询元信息（spec federated-search）。
     ///
     /// 仅当查询真正扇出到 ≥1 个远端集群时为 `Some`；普通本地查询为 `None`，
@@ -94,8 +95,10 @@ pub struct SlowQuery {
     pub statement: String,
     pub scanned_rows: i64,
     pub returned_rows: i64,
-    pub took_ms: i64,
-    pub time_range_secs: Option<i64>,
+    /// 最近一次执行耗时（微秒）。
+    pub duration: i64,
+    /// 查询时间窗长度（微秒）。
+    pub time_range: Option<i64>,
     /// 命中次数（同 fingerprint 重复出现累加）。
     pub hit_count: i64,
     pub first_seen: TimestampMicros,

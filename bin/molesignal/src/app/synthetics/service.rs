@@ -166,7 +166,7 @@ impl SyntheticService {
         org_id: &Id,
         actor_id: &Id,
         location_id: &Id,
-        ttl_minutes: u32,
+        ttl: i64,
     ) -> Result<domain::synthetics::ProbeRegisterInstructions> {
         use base64::Engine as _;
         use sha2::{Digest, Sha256};
@@ -189,13 +189,10 @@ impl SyntheticService {
             ));
         }
 
-        let ttl_minutes = ttl_minutes.clamp(5, 60);
+        // From five minutes to an hour.
+        let ttl = ttl.clamp(5 * 60_000_000, 60 * 60_000_000);
         let now = TimestampMicros::now();
-
-        let expires_at = TimestampMicros(
-            now.0
-                .saturating_add(i64::from(ttl_minutes) * 60 * 1_000_000),
-        );
+        let expires_at = TimestampMicros(now.0.saturating_add(ttl));
 
         let plaintext = postgres::repositories::api_tokens::generate_token();
         let hash = Sha256::digest(plaintext.as_bytes()).to_vec();

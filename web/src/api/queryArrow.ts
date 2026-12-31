@@ -12,7 +12,8 @@ import type { QueryResult } from '@/types/query';
  *
  * What is known of the query besides its rows is JSON under `molesignal.query`:
  * in the schema's metadata, and, for a query sent as it runs, in the custom
- * metadata of an empty record batch just before the end, which adds `tookMs`.
+ * metadata of an empty record batch just before the end, which adds `duration`
+ * (microseconds).
  */
 
 export const ARROW_STREAM = 'application/vnd.apache.arrow.stream';
@@ -199,7 +200,7 @@ export function decodeQueryArrow(bytes: ArrayBuffer): QueryResult {
   const view = new DataView(bytes);
   const rows: unknown[][] = [];
   let columns: Column[] | null = null;
-  let metadata: { scannedRows?: number; tookMs?: number } = {};
+  let metadata: { scannedRows?: number; duration?: number } = {};
   let position = 0;
 
   while (position + 4 <= view.byteLength) {
@@ -239,6 +240,6 @@ export function decodeQueryArrow(bytes: ArrayBuffer): QueryResult {
     columns: columns.map((column) => column.name),
     rows,
     scannedRows: metadata.scannedRows ?? 0,
-    tookMs: metadata.tookMs ?? 0,
+    duration: metadata.duration ?? 0,
   };
 }

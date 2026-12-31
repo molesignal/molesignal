@@ -70,7 +70,7 @@ impl StatusPageService {
                 component_ids,
                 started_at: Some(incident.started_at),
                 auto_start: None,
-                reminder_minutes: None,
+                reminder_lead_time: None,
                 next_update_at: None,
                 notify_subscribers: true,
             },

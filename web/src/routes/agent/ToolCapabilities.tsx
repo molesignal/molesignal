@@ -25,6 +25,7 @@ import { useTranslation } from 'react-i18next';
 
 import * as agentApi from '@/api/agent';
 import { writeClipboardText } from '@/lib/clipboard';
+import { formatDurationMicros, fromMicros, toMicros } from '@/lib/duration';
 import { CopyIconButton } from '@/shell/CopyIconButton';
 import {
   FormDrawer,
@@ -1003,9 +1004,9 @@ function ToolDetailDrawer({
               <MiniStat
                 label={t('settings.tools.stats.p95')}
                 value={
-                  tool.statistics.p95Ms == null
+                  tool.statistics.p95Time == null
                     ? '—'
-                    : `${tool.statistics.p95Ms}ms`
+                    : formatDurationMicros(tool.statistics.p95Time)
                 }
               />
               <MiniStat
@@ -1045,7 +1046,7 @@ function ToolDetailDrawer({
               rows={[
                 [
                   t('settings.tools.fields.timeout'),
-                  `${Math.round(tool.limits.timeoutMs / 1000)}s`,
+                  formatDurationMicros(tool.limits.timeout),
                 ],
                 [
                   t('settings.tools.fields.max_calls'),
@@ -1161,7 +1162,7 @@ function ToolPolicyDrawer({
     if (!tool) return;
     setRisk(tool.risk);
     setExecutionMode(tool.executionMode);
-    setTimeoutMs(String(tool.limits.timeoutMs));
+    setTimeoutMs(String(fromMicros(tool.limits.timeout, 'ms')));
     setMaxCalls(String(tool.limits.maxCallsPerRun));
     setMaxResponse(String(tool.limits.maxResponseBytes));
     setEnvironmentModes({
@@ -1180,7 +1181,7 @@ function ToolPolicyDrawer({
         risk,
         executionMode: executionMode,
         environmentOverrides: environment_overrides,
-        timeoutMs: Number(timeoutMs),
+        timeout: toMicros(Number(timeoutMs), 'ms'),
         maxCallsPerRun: Number(maxCalls),
         maxResponseBytes: Number(maxResponse),
       });
@@ -1539,9 +1540,9 @@ function TestResult({ result }: { result: agentApi.ToolTestResult }) {
                 : 'settings.tools.test.failed',
             )}
           </span>
-          {result.durationMs != null && (
+          {result.duration != null && (
             <Badge variant="outline" className="ml-auto font-mono">
-              {result.durationMs}ms
+              {formatDurationMicros(result.duration)}
             </Badge>
           )}
         </div>
@@ -1964,7 +1965,7 @@ function CallRecord({ call }: { call: agentApi.ToolCallRecord }) {
         </span>
         <RiskBadge risk={call.risk} />
         <span className="font-mono text-xs tabular-nums text-tx-3">
-          {call.durationMs}ms
+          {formatDurationMicros(call.duration)}
         </span>
         <span className="font-mono text-type-micro text-tx-3">
           {formatTimestamp(call.createdAt)}
@@ -2132,7 +2133,7 @@ function normalizeTool(
       streaming: false,
     },
     limits: raw.limits ?? {
-      timeoutMs: 30000,
+      timeout: 30_000_000,
       maxCallsPerRun: 32,
       maxResponseBytes: 1048576,
     },

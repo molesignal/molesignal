@@ -41,10 +41,10 @@ export const MOCK_INSPECTION_RUN = {
 } as const;
 
 export const MOCK_INSPECTION_LIMITS: InspectionLimits = {
-  minIntervalSecs: 3_600,
+  minInterval: 3_600 * SECOND,
   maxPerOrg: 20,
-  runTimeoutSecs: 300,
-  reportRetentionDays: 30,
+  runTimeout: 300 * SECOND,
+  reportRetention: 30 * 86_400 * SECOND,
 };
 
 const DANA = { id: 'u1', displayName: 'Dana Reyes', email: 'sre@example.com' };
@@ -232,7 +232,7 @@ function inspection(nowMicros: number, overrides: Partial<LogInspection>): LogIn
     name: 'Inspection',
     stream: 'application_logs',
     statement: '',
-    windowSecs: 3_600,
+    window: 3_600 * SECOND,
     requirements: '',
     schedule: { type: 'interval', everyMinutes: 60 },
     timezone: 'UTC',
@@ -261,7 +261,7 @@ export function seedInspections(nowMicros: number): LogInspection[] {
       id: MOCK_INSPECTION.audit,
       name: 'Daily audit of application logs',
       schedule: { type: 'daily', hour: 9, minute: 0 },
-      windowSecs: 86_400,
+      window: 86_400 * SECOND,
       notifyWhen: 'always',
       notifyRoutes: [{ connectorId: 'lark-ops', targetType: 'fixed_group', target: 'oc_audit_7f' }],
       nextRunAt: nowMicros + 23 * HOUR,
@@ -296,7 +296,7 @@ export function seedInspections(nowMicros: number): LogInspection[] {
       name: 'Weekly gateway review',
       stream: 'access_logs',
       schedule: { type: 'weekly', weekday: 1, hour: 8, minute: 30 },
-      windowSecs: 7 * 86_400,
+      window: 7 * 86_400 * SECOND,
       providerId: 'compatible-qwen',
       notifyWhen: 'attention',
       notifyRoutes: [{ connectorId: 'lark-ops', targetType: 'fixed_group', target: 'oc_ops_7f' }],
@@ -427,7 +427,7 @@ export function registerLogInspectionRoutes(app: Express, nowIso: string): void 
       trigger: 'manual',
       status: 'queued',
       level: null,
-      windowStart: nowMicros - item.windowSecs * SECOND,
+      windowStart: nowMicros - item.window,
       windowEnd: nowMicros,
       requestedBy: DANA.id,
       requestedByUser: DANA,

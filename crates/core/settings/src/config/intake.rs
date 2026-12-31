@@ -3,6 +3,8 @@
 
 //! `[intake]` 与 `[compactor]` —— 写入缓冲 flush 与后台压缩/保留/降采样。
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -11,8 +13,8 @@ pub struct IntakeSettings {
     pub buffer_max_size: u32,
     #[serde(default = "default_max_buffer_memory")]
     pub max_buffer_memory_size: u32,
-    #[serde(default = "default_flush_interval")]
-    pub flush_interval_secs: u32,
+    #[serde(default = "default_flush_interval", with = "crate::config::duration")]
+    pub flush_interval: Duration,
     #[serde(default = "default_flush_parallel")]
     pub flush_parallelism: u32,
     #[serde(default)]
@@ -29,8 +31,8 @@ fn default_max_buffer_memory() -> u32 {
     1024
 }
 
-fn default_flush_interval() -> u32 {
-    30
+fn default_flush_interval() -> Duration {
+    Duration::from_secs(30)
 }
 
 fn default_flush_parallel() -> u32 {
@@ -42,7 +44,7 @@ impl Default for IntakeSettings {
         Self {
             buffer_max_size: default_buffer_max(),
             max_buffer_memory_size: default_max_buffer_memory(),
-            flush_interval_secs: default_flush_interval(),
+            flush_interval: default_flush_interval(),
             flush_parallelism: default_flush_parallel(),
             rotation: ParquetRotationSettings::default(),
             prometheus: PrometheusIntakeSettings::default(),
@@ -55,12 +57,15 @@ impl IntakeSettings {
         for (name, value) in [
             ("buffer_max_size", self.buffer_max_size),
             ("max_buffer_memory_size", self.max_buffer_memory_size),
-            ("flush_interval_secs", self.flush_interval_secs),
             ("flush_parallelism", self.flush_parallelism),
         ] {
             if value == 0 {
                 anyhow::bail!("intake.{name} must be greater than zero");
             }
+        }
+
+        if self.flush_interval.is_zero() {
+            anyhow::bail!("intake.flush_interval must be greater than zero");
         }
 
         self.rotation.validate(self.buffer_max_size)?;
@@ -200,8 +205,8 @@ pub struct PrometheusCardinalitySettings {
     pub max_active_series_per_process: usize,
     #[serde(default = "default_max_new_series_minute")]
     pub max_new_series_per_minute: usize,
-    #[serde(default = "default_series_idle_ttl")]
-    pub idle_ttl_secs: u64,
+    #[serde(default = "default_series_idle_ttl", with = "crate::config::duration")]
+    pub idle_ttl: Duration,
 }
 
 fn default_max_active_series_process() -> usize {
@@ -212,11 +217,11 @@ fn default_max_new_series_minute() -> usize {
     20_000
 }
 
-fn default_series_idle_ttl() -> u64 {
-    900
+fn default_series_idle_ttl() -> Duration {
+    Duration::from_secs(900)
 }
 
-const MAX_SERIES_IDLE_TTL_SECS: u64 = 365 * 24 * 60 * 60;
+const MAX_SERIES_IDLE_TTL: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 
 impl Default for PrometheusCardinalitySettings {
     fn default() -> Self {
@@ -224,7 +229,7 @@ impl Default for PrometheusCardinalitySettings {
             enabled: default_true(),
             max_active_series_per_process: default_max_active_series_process(),
             max_new_series_per_minute: default_max_new_series_minute(),
-            idle_ttl_secs: default_series_idle_ttl(),
+            idle_ttl: default_series_idle_ttl(),
         }
     }
 }
@@ -247,9 +252,9 @@ impl PrometheusCardinalitySettings {
             }
         }
 
-        if self.idle_ttl_secs == 0 || self.idle_ttl_secs > MAX_SERIES_IDLE_TTL_SECS {
+        if self.idle_ttl.is_zero() || self.idle_ttl > MAX_SERIES_IDLE_TTL {
             anyhow::bail!(
-                "intake.prometheus.cardinality.idle_ttl_secs must be in 1..={MAX_SERIES_IDLE_TTL_SECS}"
+                "intake.prometheus.cardinality.idle_ttl must be greater than zero and at most 365d"
             );
         }
 
@@ -259,8 +264,8 @@ impl PrometheusCardinalitySettings {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompactorSettings {
-    #[serde(default = "default_compact_interval")]
-    pub interval_secs: u32,
+    #[serde(default = "default_compact_interval", with = "crate::config::duration")]
+    pub interval: Duration,
     /// 一次合并的输入文件总大小上限，单位 MiB。
     #[serde(default = "default_compact_size")]
     pub target_size: u32,
@@ -268,8 +273,8 @@ pub struct CompactorSettings {
     pub max_concurrent_groups: u32,
 }
 
-fn default_compact_interval() -> u32 {
-    300
+fn default_compact_interval() -> Duration {
+    Duration::from_secs(300)
 }
 
 fn default_compact_size() -> u32 {
@@ -283,7 +288,7 @@ fn default_compact_concurrency() -> u32 {
 impl Default for CompactorSettings {
     fn default() -> Self {
         Self {
-            interval_secs: default_compact_interval(),
+            interval: default_compact_interval(),
             target_size: default_compact_size(),
             max_concurrent_groups: default_compact_concurrency(),
         }

@@ -41,9 +41,9 @@ describe('span facts', () => {
   it('reads the exceptions a span recorded', () => {
     const failed = span('a', null, 'x', 'a', 0, 1, {
       events: [
-        { tsNs: 5, name: 'retry', attributes: {}, droppedAttributesCount: 0 },
+        { time: 5, name: 'retry', attributes: {}, droppedAttributesCount: 0 },
         {
-          tsNs: 9,
+          time: 9,
           name: 'exception',
           attributes: { 'exception.type': 'Timeout', 'exception.message': 'gave up', 'exception.stacktrace': 'at f()' },
           droppedAttributesCount: 0,
@@ -51,7 +51,7 @@ describe('span facts', () => {
       ],
     });
 
-    expect(spanExceptions(failed)).toEqual([{ type: 'Timeout', message: 'gave up', stacktrace: 'at f()', tsNs: 9 }]);
+    expect(spanExceptions(failed)).toEqual([{ type: 'Timeout', message: 'gave up', stacktrace: 'at f()', time: 9 }]);
   });
 
   it('says a resource’s tag once, under the resource', () => {

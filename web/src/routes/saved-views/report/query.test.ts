@@ -34,7 +34,7 @@ function view(overrides: Partial<SavedView> = {}): SavedView {
     name: 'Yesterday errors',
     language: 'sql',
     statement: 'SELECT service, count(*) AS errors FROM "app_logs" GROUP BY service',
-    timeRangeSecs: 6 * 3_600,
+    timeRange: 6 * 3_600_000_000,
     stream: 'app_logs',
     tags: [],
     pinned: false,
@@ -49,7 +49,7 @@ function stream(name: string, type: string, queryable = true) {
 }
 
 beforeEach(() => {
-  mocks.runQuery.mockResolvedValue({ columns: ['service'], rows: [['api']], scannedRows: 1, tookMs: 1 });
+  mocks.runQuery.mockResolvedValue({ columns: ['service'], rows: [['api']], scannedRows: 1, duration: 1000 });
   mocks.listStreams.mockResolvedValue([]);
 });
 
@@ -78,7 +78,7 @@ describe('reportRange', () => {
   });
 
   it("is the view's own look-back when the report states none", () => {
-    expect(reportRange(view({ timeRangeSecs: 6 * 3_600 }), undefined, NOW)).toEqual({
+    expect(reportRange(view({ timeRange: 6 * 3_600_000_000 }), undefined, NOW)).toEqual({
       start: NOW_MICROS - 6 * HOUR_MICROS,
       end: NOW_MICROS,
     });
@@ -109,7 +109,7 @@ describe('runSavedView', () => {
 
   it('prints no more than the row limit and says the statement returns more', async () => {
     const rows = Array.from({ length: REPORT_ROW_LIMIT + 1 }, (_, index) => [`svc-${index}`]);
-    mocks.runQuery.mockResolvedValue({ columns: ['service'], rows, scannedRows: 0, tookMs: 0 });
+    mocks.runQuery.mockResolvedValue({ columns: ['service'], rows, scannedRows: 0, duration: 0 });
 
     const result = await runSavedView(view(), 'org-1', RANGE);
 
@@ -120,7 +120,7 @@ describe('runSavedView', () => {
 
   it('does not call a result that fits exactly truncated', async () => {
     const rows = Array.from({ length: REPORT_ROW_LIMIT }, (_, index) => [`svc-${index}`]);
-    mocks.runQuery.mockResolvedValue({ columns: ['service'], rows, scannedRows: 0, tookMs: 0 });
+    mocks.runQuery.mockResolvedValue({ columns: ['service'], rows, scannedRows: 0, duration: 0 });
 
     const result = await runSavedView(view(), 'org-1', RANGE);
 
@@ -157,7 +157,7 @@ describe('runSavedView', () => {
       columns: ['_timestamp', 'value', 'status'],
       rows: [[NOW_MICROS, 12.5, '500']],
       scannedRows: 1,
-      tookMs: 1,
+      duration: 1000,
     });
 
     const result = await runSavedView(

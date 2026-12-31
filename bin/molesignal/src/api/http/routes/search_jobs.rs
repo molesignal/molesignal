@@ -43,8 +43,9 @@ pub fn routes() -> Router<AppState> {
 pub struct SubmitReq {
     #[serde(flatten)]
     pub request: QueryRequest,
+    /// 结果保留时长（微秒）；缺省用服务端默认值。
     #[serde(default)]
-    pub ttl_secs: Option<i64>,
+    pub ttl: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -182,7 +183,7 @@ async fn submit(
             ctx.user_id.clone(),
             ctx.organization_role_key().to_string(),
             req.request,
-            req.ttl_secs,
+            req.ttl.map(|ttl| ttl / 1_000_000),
         )
         .await?;
 

@@ -88,8 +88,10 @@ pub struct SpanListItem {
     pub parent_span_id: Option<String>,
     pub service: String,
     pub operation: String,
-    pub start_ns: i64,
-    pub duration_ns: i64,
+    /// When the Span began, in epoch microseconds.
+    pub start_time: i64,
+    /// How long the Span took, in microseconds.
+    pub duration: i64,
     /// `OK`, `ERROR` or `UNSET`.
     pub status: String,
     /// The kind as OTLP numbers it: 1 internal, 2 server, 3 client, 4 producer, 5 consumer.
@@ -97,6 +99,28 @@ pub struct SpanListItem {
     pub kind: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub http_status_code: Option<i64>,
+}
+
+/// A Span of the list with the start and duration it is sorted and paged by,
+/// in nanoseconds as the Span keeps them: finer than the answer shows them.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct SpanListRow {
+    item: SpanListItem,
+    start_ns: i64,
+    duration_ns: i64,
+}
+
+impl SpanListRow {
+    fn new(mut item: SpanListItem, start_ns: i64, duration_ns: i64) -> Self {
+        item.start_time = start_ns.div_euclid(1_000);
+        item.duration = duration_ns / 1_000;
+
+        Self {
+            item,
+            start_ns,
+            duration_ns,
+        }
+    }
 }
 
 /// The query a page is of, and where the page begins.
@@ -171,8 +195,8 @@ pub(super) async fn list_spans(
     let page = trim_cursor_page(rows, context.page_size, direction);
     let iam = state.iam.service.as_ref();
 
-    let encode = |direction: CursorDirection, item: &SpanListItem| {
-        cursor::encode(iam, &ctx.org_id, &context, direction, item)
+    let encode = |direction: CursorDirection, row: &SpanListRow| {
+        cursor::encode(iam, &ctx.org_id, &context, direction, row)
     };
 
     let previous_cursor = match page.items.first() {
@@ -186,7 +210,7 @@ pub(super) async fn list_spans(
     };
 
     Ok(Json(CursorPage {
-        items: page.items,
+        items: page.items.into_iter().map(|row| row.item).collect(),
         has_more: next_cursor.is_some(),
         next_cursor,
         previous_cursor,
@@ -260,7 +284,7 @@ fn resolve_context(
 
 /// The Spans of a result, in the order it returned them. A row without a
 /// trace or Span id, which masking can leave, is no Span to open.
-fn items(result: &QueryResult) -> Vec<SpanListItem> {
+fn items(result: &QueryResult) -> Vec<SpanListRow> {
     let position = |name: &str| result.columns.iter().position(|column| column == name);
     let columns = statement::ResultColumns::locate(&position);
 
@@ -277,14 +301,12 @@ fn items(result: &QueryResult) -> Vec<SpanListItem> {
             let number =
                 |index: Option<usize>| index.and_then(|index| row.get(index)).and_then(whole);
 
-            Some(SpanListItem {
+            let item = SpanListItem {
                 trace_id: text(columns.trace_id).filter(|id| !id.is_empty())?,
                 span_id: text(columns.span_id).filter(|id| !id.is_empty())?,
                 parent_span_id: text(columns.parent_span_id).filter(|id| !id.is_empty()),
                 service: text(columns.service).unwrap_or_default(),
                 operation: text(columns.operation).unwrap_or_default(),
-                start_ns: number(columns.start).unwrap_or_default(),
-                duration_ns: number(columns.duration).unwrap_or_default().max(0),
                 status: text(columns.status).unwrap_or_default(),
                 kind: columns
                     .kind
@@ -295,7 +317,14 @@ fn items(result: &QueryResult) -> Vec<SpanListItem> {
                     .iter()
                     .find_map(|index| row.get(*index).and_then(whole))
                     .filter(|status| (100..600).contains(status)),
-            })
+                ..Default::default()
+            };
+
+            Some(SpanListRow::new(
+                item,
+                number(columns.start).unwrap_or_default(),
+                number(columns.duration).unwrap_or_default().max(0),
+            ))
         })
         .collect()
 }
@@ -346,7 +375,7 @@ mod tests {
             columns: columns.iter().map(|column| column.to_string()).collect(),
             rows,
             scanned_rows: 0,
-            took_ms: 0,
+            duration: 0,
             federation: None,
         }
     }
@@ -373,8 +402,8 @@ mod tests {
                     json!(""),
                     json!("checkout"),
                     json!("POST /charge"),
-                    json!(1_000),
-                    json!(250),
+                    json!(1_000_000),
+                    json!(250_000),
                     json!("ERROR"),
                     json!("SPAN_KIND_SERVER"),
                     json!(503),
@@ -385,17 +414,21 @@ mod tests {
 
         assert_eq!(
             items(&result),
-            vec![SpanListItem {
-                trace_id: "t1".into(),
-                span_id: "s1".into(),
-                parent_span_id: None,
-                service: "checkout".into(),
-                operation: "POST /charge".into(),
-                start_ns: 1_000,
-                duration_ns: 250,
-                status: "ERROR".into(),
-                kind: Some(2),
-                http_status_code: Some(503),
+            vec![SpanListRow {
+                item: SpanListItem {
+                    trace_id: "t1".into(),
+                    span_id: "s1".into(),
+                    parent_span_id: None,
+                    service: "checkout".into(),
+                    operation: "POST /charge".into(),
+                    start_time: 1_000,
+                    duration: 250,
+                    status: "ERROR".into(),
+                    kind: Some(2),
+                    http_status_code: Some(503),
+                },
+                start_ns: 1_000_000,
+                duration_ns: 250_000,
             }]
         );
     }

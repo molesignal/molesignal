@@ -34,7 +34,7 @@ test('a RUM page opens the rule editor on its figure, which previews and is save
   // The preview is the server's, for the rule's window.
   await expect.poll(() => captured.previews.length).toBe(1);
   expect(captured.previews[0]).toMatchObject({
-    periodSecs: 3_600,
+    period: 3_600_000_000,
     query: { applicationId: 'storefront', environment: 'prod', page: '/checkout', metric: 'lcp_p75' },
   });
   await expect(page.locator('[data-alert-query-preview]')).toContainText('Current value');

@@ -38,29 +38,29 @@ data:
     range_threshold_size = 16
     range_chunk_size = 8
     max_concurrency = 8
-    op_timeout_secs = 30
-    health_probe_interval_secs = 30
+    op_timeout = "30s"
+    health_probe_interval = "30s"
 
     [object_store.retry]
     max_attempts = 4
-    base_backoff_ms = 100
-    max_backoff_ms = 5000
+    base_backoff = "100ms"
+    max_backoff = "5s"
     jitter_ratio = 0.2
 
     # WAL 写在对象存储里，确认前已持久化；节点不需要本地盘。
     [wal]
-    lease_secs = 15
+    lease = "15s"
     max_group_size = 8
-    put_timeout_secs = 10
+    put_timeout = "10s"
     put_attempts = 3
-    takeover_interval_secs = 5
+    takeover_interval = "5s"
     encrypt = false
     max_takeover_size = 512
 
     [intake]
     buffer_max_size = 256
     max_buffer_memory_size = 1024
-    flush_interval_secs = 30
+    flush_interval = "30s"
     flush_parallelism = 4
 
     [intake.rotation]
@@ -79,7 +79,7 @@ data:
     enabled = true
     max_active_series_per_process = 1000000
     max_new_series_per_minute = 20000
-    idle_ttl_secs = 900
+    idle_ttl = "15m"
 
     [querier]
     concurrency = 0
@@ -88,19 +88,19 @@ data:
     estimate_throughput_per_sec = 1000
 
     [compactor]
-    interval_secs = 300
+    interval = "5m"
     target_size = 1024
     max_concurrent_groups = 4
 
     [alert]
-    eval_interval_secs = 30
-    dispatch_interval_secs = 10
-    eval_timeout_secs = 10
+    eval_interval = "30s"
+    dispatch_interval = "10s"
+    eval_timeout = "10s"
 
     [scheduled_reports.renderer]
     base_url = "http://web"
     concurrent_renders = 2
-    render_timeout_secs = 30
+    render_timeout = "30s"
     viewport_width = 1280
     viewport_height = 800
 
@@ -109,11 +109,11 @@ data:
 
     [cache.index_handle]
     capacity = 10000
-    ttl_secs = 600
+    ttl = "10m"
 
     [cache.query_result]
     capacity = 1000
-    ttl_secs = 60
+    ttl = "1m"
 
     [cache.object]
     enabled = true
@@ -125,43 +125,43 @@ data:
     max_concurrent_fetches_per_object = 4
 
     [storage.catalog]
-    seal_after_hours = 48
+    seal_after = "48h"
     manifest_cache_size = 256
-    interval_secs = 300
+    interval = "5m"
     batch_size = 64
 
     [storage.index]
     enabled = true
-    interval_secs = 30
+    interval = "30s"
     batch_size = 64
     max_concurrency = 2
-    retry_after_secs = 300
+    retry_after = "5m"
 
     [storage.gc]
     enabled = true
-    interval_secs = 30
-    grace_period_secs = 3600
-    lease_secs = 900
+    interval = "30s"
+    grace_period = "1h"
+    lease = "15m"
     batch_size = 128
     max_concurrency = 4
 
     [storage.reconciler]
     enabled = true
-    interval_secs = 300
+    interval = "5m"
     batch_size = 256
-    orphan_grace_secs = 86400
+    orphan_grace = "24h"
     verify_checksums = true
 
     [auth]
-    session_ttl_secs = 86400
+    session_ttl = "24h"
     # jwt secret 默认由 DB 自动 bootstrap；显式锁定时从 Secret 注入 MS_AUTH_JWT_SECRET_OVERRIDE
 
     # OIDC / SAML / LDAP provider 配置存于 sso_providers 表，
     # 通过 IAM → SSO 管理页或 /api/v1/sso/providers API 维护。
 
     [cluster]
-    heartbeat_interval_secs = 5
-    peer_timeout_secs = 15
+    heartbeat_interval = "5s"
+    peer_timeout = "15s"
     # 节点发现结果由进程缓存 2 秒，并发刷新只查询一次 PostgreSQL。
     # advertise_addr 由各 role Deployment 的 env 注入（POD_IP）
 

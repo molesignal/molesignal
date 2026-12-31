@@ -216,30 +216,26 @@ fn collect_batch(
                 .to_string()
         };
 
-        let candidate = TraceListRow {
-            item: super::TraceListItem {
-                trace_id: trace_id.to_string(),
-                service: text("service.name"),
-                operation: text("name"),
-                start_ns,
-                duration_ms: duration_ns as f64 / 1_000_000.0,
-                span_count: integer_at(batch, TRACE_SUMMARY_SPAN_COUNT_FIELD, row_index)
-                    .unwrap_or_default(),
-                error_count: integer_at(batch, TRACE_SUMMARY_ERROR_COUNT_FIELD, row_index)
-                    .unwrap_or_default(),
-                status: text("status_code"),
-                http_status_code: HTTP_STATUS_FIELDS
-                    .iter()
-                    .find_map(|name| {
-                        integer_at(batch, name, row_index)
-                            .or_else(|| string_at(batch, name, row_index)?.trim().parse().ok())
-                    })
-                    .filter(|status| (100..600).contains(status)),
-                ..Default::default()
-            },
-            duration_ns,
-            root_span_id: text("span_id"),
+        let item = super::TraceListItem {
+            trace_id: trace_id.to_string(),
+            service: text("service.name"),
+            operation: text("name"),
+            span_count: integer_at(batch, TRACE_SUMMARY_SPAN_COUNT_FIELD, row_index)
+                .unwrap_or_default(),
+            error_count: integer_at(batch, TRACE_SUMMARY_ERROR_COUNT_FIELD, row_index)
+                .unwrap_or_default(),
+            status: text("status_code"),
+            http_status_code: HTTP_STATUS_FIELDS
+                .iter()
+                .find_map(|name| {
+                    integer_at(batch, name, row_index)
+                        .or_else(|| string_at(batch, name, row_index)?.trim().parse().ok())
+                })
+                .filter(|status| (100..600).contains(status)),
+            ..Default::default()
         };
+
+        let candidate = TraceListRow::new(item, start_ns, duration_ns, text("span_id"));
 
         if matches_query(batch, row_index, query) && matches_cursor(&candidate, context) {
             top.offer(candidate.clone());
@@ -270,8 +266,8 @@ fn physical_order_matches_effective(context: &TraceListContext) -> bool {
 
 fn canonical_cmp(left: &TraceListRow, right: &TraceListRow, sort: TraceListSort) -> Ordering {
     let primary = match sort {
-        TraceListSort::Latest => right.item.start_ns.cmp(&left.item.start_ns),
-        TraceListSort::Earliest => left.item.start_ns.cmp(&right.item.start_ns),
+        TraceListSort::Latest => right.start_ns.cmp(&left.start_ns),
+        TraceListSort::Earliest => left.start_ns.cmp(&right.start_ns),
         TraceListSort::DurationDesc => right.duration_ns.cmp(&left.duration_ns),
         TraceListSort::DurationAsc => left.duration_ns.cmp(&right.duration_ns),
         TraceListSort::SpanCountDesc => right.item.span_count.cmp(&left.item.span_count),
@@ -286,9 +282,8 @@ fn canonical_cmp(left: &TraceListRow, right: &TraceListRow, sort: TraceListSort)
         TraceListSort::Latest => right.item.trace_id.cmp(&left.item.trace_id),
         TraceListSort::Earliest => left.item.trace_id.cmp(&right.item.trace_id),
         _ => right
-            .item
             .start_ns
-            .cmp(&left.item.start_ns)
+            .cmp(&left.start_ns)
             .then_with(|| right.item.trace_id.cmp(&left.item.trace_id)),
     }
 }
@@ -317,7 +312,6 @@ fn matches_cursor(row: &TraceListRow, context: &TraceListContext) -> bool {
     let edge = TraceListRow {
         item: super::TraceListItem {
             trace_id: position.trace_id.clone(),
-            start_ns: position.start_ns,
             span_count: if context.sort == TraceListSort::SpanCountDesc {
                 position.primary
             } else {
@@ -330,6 +324,7 @@ fn matches_cursor(row: &TraceListRow, context: &TraceListContext) -> bool {
             },
             ..Default::default()
         },
+        start_ns: position.start_ns,
         duration_ns: if matches!(
             context.sort,
             TraceListSort::DurationDesc | TraceListSort::DurationAsc
@@ -480,20 +475,16 @@ mod tests {
         span_count: i64,
         error_count: i64,
     ) -> TraceListRow {
-        TraceListRow {
-            item: super::super::TraceListItem {
-                trace_id: trace_id.to_string(),
-                service: "api".to_string(),
-                operation: "GET /".to_string(),
-                start_ns,
-                duration_ms: duration_ns as f64 / 1_000_000.0,
-                span_count,
-                error_count,
-                ..Default::default()
-            },
-            duration_ns,
-            root_span_id: format!("{trace_id}-root"),
-        }
+        let item = super::super::TraceListItem {
+            trace_id: trace_id.to_string(),
+            service: "api".to_string(),
+            operation: "GET /".to_string(),
+            span_count,
+            error_count,
+            ..Default::default()
+        };
+
+        TraceListRow::new(item, start_ns, duration_ns, format!("{trace_id}-root"))
     }
 
     fn ids(rows: &[TraceListRow]) -> Vec<&str> {
@@ -535,7 +526,7 @@ mod tests {
         top.offer(row("same", 20, 2, 2, 1));
         let top = top.into_sorted();
         assert_eq!(top.len(), 1);
-        assert_eq!(top[0].item.start_ns, 20);
+        assert_eq!(top[0].start_ns, 20);
     }
 
     #[test]

@@ -151,7 +151,7 @@ export async function fetchSqlQueryCapabilities(): Promise<SqlQueryCapabilities>
 
 /**
  * Advisory query-optimization tips for a query profile. Stateless — it does
- * not re-run the query; pass the stats (`scanned_rows` / `took_ms` / row
+ * not re-run the query; pass the stats (`scannedRows` / `duration` / row
  * count / time range) from the previous query response.
  */
 export async function recommendations(

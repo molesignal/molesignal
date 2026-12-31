@@ -327,7 +327,7 @@ test.describe('Metrics time-range zoom', () => {
             [end, 2, instanceId],
           ],
           scannedRows: 2,
-          tookMs: 1,
+          duration: 1000,
         },
       });
     });
@@ -418,7 +418,7 @@ test.describe('Metrics time-range zoom', () => {
             [end, 0, '200'],
           ],
           scannedRows: 3,
-          tookMs: 2,
+          duration: 2000,
         },
       });
     });

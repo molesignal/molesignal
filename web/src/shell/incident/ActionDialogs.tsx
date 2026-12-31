@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import * as escalationsApi from '@/api/escalations';
 import * as incidentsApi from '@/api/incidents';
+import { toMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { ChromeButton } from '@/shell/chrome';
 import { uiLabelClass } from '@/shell/chrome';
@@ -383,15 +384,15 @@ export function SnoozeDialog({ incidentIds, open, onOpenChange }: DialogProps & 
 
   const snooze = useMutation({
     mutationFn: async () => {
-      const secs = minutes * 60;
+      const duration = toMicros(minutes, 'min');
 
       if (incidentIds.length > 1) {
-        reportBulk(t, await incidentsApi.bulk(incidentIds, { action: 'snooze', durationSecs: secs }));
+        reportBulk(t, await incidentsApi.bulk(incidentIds, { action: 'snooze', duration }));
         return;
       }
 
       const [id] = incidentIds;
-      if (id) await incidentsApi.snooze(id, secs);
+      if (id) await incidentsApi.snooze(id, duration);
       toast.success(t('incident_actions.toasts.snoozed'));
     },
     onSuccess: async () => {

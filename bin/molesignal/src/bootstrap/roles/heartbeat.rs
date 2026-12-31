@@ -3,11 +3,11 @@
 
 //! 节点在 `cluster_nodes` 表里的登记。
 //!
-//! - [`HeartbeatTask`]：每 `[cluster].heartbeat_interval_secs` 把 (node_id, roles, advertise_addr)
+//! - [`HeartbeatTask`]：每 `[cluster].heartbeat_interval` 把 (node_id, roles, advertise_addr)
 //!   upsert 到 `cluster_nodes`，其余节点据此发现本节点。
 //! - 离开集群时删除自己的行：关停一开始由 [`Heartbeat::leave`] 立即注销；管理接口触发的退役
 //!   在下一次心跳时注销，进程继续运行。其余节点在节点发现缓存过期（2 秒）后就不再把本节点
-//!   当作成员，不必等 `[cluster].peer_timeout_secs` 超时。
+//!   当作成员，不必等 `[cluster].peer_timeout` 超时。
 //! - [`spawn_sweeper`]：清理静默超过 5 分钟的行。
 
 use std::{sync::Arc, time::Duration};
@@ -65,14 +65,14 @@ impl HeartbeatTask {
         node_id: String,
         roles: Vec<PeerRole>,
         advertise_addr: String,
-        interval_secs: u32,
+        interval: Duration,
     ) -> Self {
         Self {
             repo,
             node_id,
             roles,
             advertise_addr,
-            interval: Duration::from_secs(interval_secs.max(1) as u64),
+            interval: interval.max(Duration::from_secs(1)),
             drain: None,
         }
     }
@@ -236,14 +236,14 @@ mod tests {
     fn start(
         repo: &Arc<Registrations>,
         drain: &Arc<DrainController>,
-        interval_secs: u32,
+        interval: Duration,
     ) -> Arc<Heartbeat> {
         HeartbeatTask::new(
             repo.clone(),
             "compactor-0".into(),
             vec![PeerRole::Compactor],
             "127.0.0.1:5082".into(),
-            interval_secs,
+            interval,
         )
         .with_drain(drain.clone())
         .spawn()
@@ -254,7 +254,7 @@ mod tests {
         let repo = Arc::new(Registrations::default());
         let drain = Arc::new(DrainController::new());
         // 心跳间隔远长于测试：注销不能等下一次心跳。
-        let heartbeat = start(&repo, &drain, 3600);
+        let heartbeat = start(&repo, &drain, Duration::from_secs(3600));
         repo.wait_for(1).await;
 
         tokio::time::timeout(Duration::from_secs(1), heartbeat.leave())
@@ -270,7 +270,7 @@ mod tests {
     async fn an_admin_drain_deregisters_on_the_next_heartbeat_and_stops_beating() {
         let repo = Arc::new(Registrations::default());
         let drain = Arc::new(DrainController::new());
-        let heartbeat = start(&repo, &drain, 1);
+        let heartbeat = start(&repo, &drain, Duration::from_secs(1));
         repo.wait_for(1).await;
 
         drain.begin_drain();

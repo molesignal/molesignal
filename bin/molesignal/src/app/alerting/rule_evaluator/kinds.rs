@@ -51,7 +51,7 @@ fn empty_result() -> QueryResult {
         columns: Vec::new(),
         rows: Vec::new(),
         scanned_rows: 0,
-        took_ms: 0,
+        duration: 0,
         federation: None,
     }
 }

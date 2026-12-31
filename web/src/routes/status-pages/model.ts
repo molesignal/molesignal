@@ -9,6 +9,7 @@ import type {
   StatusPageIncident,
 } from '@/api/statusPages';
 import { LOCALE_LABELS, SUPPORTED_LOCALES } from '@/i18n/locales';
+import { fromMicros } from '@/lib/duration';
 import type { PillTone } from '@/shell/chrome';
 
 export const COMPONENT_STATUSES: ComponentStatus[] = [
@@ -28,8 +29,12 @@ export const DEFAULT_STATUS_PAGE_HISTORY_DAYS = 90;
 export const MAX_STATUS_PAGE_HISTORY_DAYS = 365;
 const DAY_MICROS = 24 * 60 * 60 * 1_000_000;
 
-export function statusPageHistoryDays(page: { historyDays?: number }): number {
-  const days = page.historyDays ?? DEFAULT_STATUS_PAGE_HISTORY_DAYS;
+/** The page's history window (microseconds in the API) in whole days, bounded. */
+export function statusPageHistoryDays(page: { historyWindow?: number }): number {
+  const days =
+    page.historyWindow === undefined
+      ? DEFAULT_STATUS_PAGE_HISTORY_DAYS
+      : fromMicros(page.historyWindow, 'd');
   return Number.isInteger(days) && days >= 1 && days <= MAX_STATUS_PAGE_HISTORY_DAYS
     ? days
     : DEFAULT_STATUS_PAGE_HISTORY_DAYS;

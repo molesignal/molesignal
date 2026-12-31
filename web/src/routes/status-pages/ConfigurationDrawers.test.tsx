@@ -18,9 +18,9 @@ const page: StatusPage = {
   timezone: 'UTC',
   language: 'en-us',
   languages: ['en-us'],
-  historyDays: 90,
-  deliveryRetentionDays: 90,
-  privateSessionDays: 7,
+  historyWindow: 90 * 86_400_000_000,
+  deliveryRetention: 90 * 86_400_000_000,
+  privateSessionLifetime: 7 * 86_400_000_000,
   visibility: 'public',
   lifecycle: 'active',
   archivedAt: null,
@@ -58,7 +58,7 @@ describe('PageFormDrawer', () => {
 
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({
-        input: expect.objectContaining({ historyDays: 45 }),
+        input: expect.objectContaining({ historyWindow: 45 * 86_400_000_000 }),
       }),
     );
   });

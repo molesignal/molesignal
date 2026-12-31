@@ -2,13 +2,13 @@ import { useTranslation } from 'react-i18next';
 
 import { DataTable, type DataTableColumn } from '@/admin';
 import type { ProfileEntry } from '@/api/profiles';
+import { formatDurationMicros } from '@/lib/duration';
 import { formatMicrosActive } from '@/lib/time';
 import { SignalReference } from '@/shell/SignalReference';
 import { Checkbox } from '@/shell/ui/checkbox';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/shell/ui/sheet';
 import {
   formatCount,
-  formatDuration,
   formatValue,
   unitForProfileType,
 } from '@/viz/profiles/flamebearer';
@@ -94,7 +94,7 @@ export function ProfileSelectionDrawer({
     {
       key: 'duration',
       header: <span title={t('list.tooltip.duration')}>{t('list.columns.duration')}</span>,
-      cell: (row) => formatDuration(row.durationNanos),
+      cell: (row) => formatDurationMicros(row.duration),
       width: 90,
     },
     {

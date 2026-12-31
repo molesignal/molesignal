@@ -35,7 +35,7 @@ function inspection(overrides: Partial<LogInspection> = {}): LogInspection {
     name: 'Payment errors',
     stream: 'app_logs',
     statement: "level = 'ERROR'",
-    windowSecs: 3_600,
+    window: 3_600_000_000,
     requirements: 'Treat USER_CANCEL as expected.',
     schedule: { type: 'interval', everyMinutes: 60 },
     timezone: 'Asia/Shanghai',
@@ -58,7 +58,7 @@ function inspection(overrides: Partial<LogInspection> = {}): LogInspection {
 }
 
 const HOURLY: InspectionLimits = DEFAULT_LIMITS;
-const QUARTER_HOURLY: InspectionLimits = { ...DEFAULT_LIMITS, minIntervalSecs: 900 };
+const QUARTER_HOURLY: InspectionLimits = { ...DEFAULT_LIMITS, minInterval: 900_000_000 };
 
 beforeEach(async () => {
   await i18n.changeLanguage('en-us');
@@ -69,7 +69,7 @@ describe('schedules', () => {
     expect(intervalOptions(HOURLY)).toEqual([60, 120, 180, 240, 360, 480, 720]);
     expect(intervalOptions(QUARTER_HOURLY)[0]).toBe(15);
     // An instance that allows one run a day has no interval to offer at all.
-    expect(intervalOptions({ ...DEFAULT_LIMITS, minIntervalSecs: 86_400 })).toEqual([]);
+    expect(intervalOptions({ ...DEFAULT_LIMITS, minInterval: 86_400_000_000 })).toEqual([]);
   });
 
   it('says a schedule in words', () => {
@@ -137,7 +137,7 @@ describe('drafts', () => {
   });
 
   it('falls back to a daily schedule where no interval is allowed', () => {
-    const draft = newDraft({ ...DEFAULT_LIMITS, minIntervalSecs: 86_400 });
+    const draft = newDraft({ ...DEFAULT_LIMITS, minInterval: 86_400_000_000 });
 
     expect(draft.scheduleKind).toBe('daily');
     expect(draft.windowSecs).toBe(86_400);
@@ -146,7 +146,7 @@ describe('drafts', () => {
   it('reads an inspection back into the form and out again unchanged', () => {
     const weekly = inspection({
       schedule: { type: 'weekly', weekday: 3, hour: 7, minute: 45 },
-      windowSecs: 7 * 86_400,
+      window: 7 * 86_400_000_000,
       notifyWhen: 'attention',
     });
     const draft = draftFromInspection(weekly);
@@ -156,7 +156,7 @@ describe('drafts', () => {
       name: 'Payment errors',
       stream: 'app_logs',
       statement: "level = 'ERROR'",
-      windowSecs: 7 * 86_400,
+      window: 7 * 86_400_000_000,
       requirements: 'Treat USER_CANCEL as expected.',
       schedule: { type: 'weekly', weekday: 3, hour: 7, minute: 45 },
       timezone: 'Asia/Shanghai',

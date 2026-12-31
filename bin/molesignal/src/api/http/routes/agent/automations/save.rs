@@ -30,8 +30,9 @@ pub(super) struct AutomationInput {
     pub(super) trigger: AutomationTrigger,
     #[serde(default)]
     pub(super) outputs: AutomationOutputs,
+    /// 微秒。
     #[serde(default)]
-    pub(super) timeout_secs: Option<u32>,
+    pub(super) timeout: Option<i64>,
     /// 新建时：`org`、`team`（带 `team_id`）或 `personal`。修改时不能换作用域。
     #[serde(default)]
     pub(super) scope: Option<String>,
@@ -87,7 +88,7 @@ struct Checked {
     prompt: String,
     trigger: AutomationTrigger,
     outputs: AutomationOutputs,
-    timeout_secs: u32,
+    timeout: i64,
 }
 
 async fn check(state: &AppState, ctx: &IamContext, input: &AutomationInput) -> Result<Checked> {
@@ -125,7 +126,7 @@ async fn check(state: &AppState, ctx: &IamContext, input: &AutomationInput) -> R
         prompt: validate::prompt(&input.prompt)?,
         trigger,
         outputs,
-        timeout_secs: validate::timeout(input.timeout_secs)?,
+        timeout: validate::timeout(input.timeout)?,
     })
 }
 
@@ -168,7 +169,7 @@ pub(super) async fn create(
         outputs: checked.outputs,
         run_as_user_id: run_as,
         language: interface_language(state, ctx).await?,
-        timeout_secs: checked.timeout_secs,
+        timeout: checked.timeout,
         template: input.template,
         api_token_prefix: None,
         last_run: None,
@@ -217,7 +218,7 @@ pub(super) async fn update(
         outputs: checked.outputs,
         run_as_user_id: run_as,
         language: interface_language(state, ctx).await?,
-        timeout_secs: checked.timeout_secs,
+        timeout: checked.timeout,
         updated_by: ctx.user_id.clone(),
         updated_at: now,
         ..existing

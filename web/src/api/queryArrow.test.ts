@@ -22,7 +22,7 @@ describe('decodeQueryArrow', () => {
     expect(decodeQueryArrow(bytes('sample.arrows'))).toEqual(sample);
   });
 
-  // A query sent as it runs: the engine's own column types, and `tookMs` at the
+  // A query sent as it runs: the engine's own column types, and `duration` at the
   // end. `batches.json` is the JSON answer for the same rows.
   it('reads a stream of record batches into what the JSON answer has', () => {
     expect(decodeQueryArrow(bytes('batches.arrows'))).toEqual(batchSample);

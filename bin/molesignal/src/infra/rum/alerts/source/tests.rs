@@ -51,7 +51,7 @@ impl QueryEngine for Engine {
                 columns: result.columns.clone(),
                 rows: result.rows.clone(),
                 scanned_rows: result.scanned_rows,
-                took_ms: result.took_ms,
+                duration: result.duration,
                 federation: None,
             }),
             Some(Err(error)) => Err(Error::forbidden(error.to_string())),
@@ -238,7 +238,7 @@ fn aggregate(values: Vec<Value>) -> QueryResult {
             .collect(),
         rows: vec![values],
         scanned_rows: 1,
-        took_ms: 1,
+        duration: 1,
         federation: None,
     }
 }
@@ -557,7 +557,7 @@ async fn a_series_has_a_point_for_every_bar_and_a_count_of_zero_where_nothing_ha
         columns: vec!["__bar".into(), "__m0".into()],
         rows: vec![vec![json!(1), json!(4)]],
         scanned_rows: 1,
-        took_ms: 1,
+        duration: 1,
         federation: None,
     });
     let source = alerts(engine, Some(RumPlatform::Browser), Issues::default());
@@ -590,7 +590,7 @@ async fn a_series_of_a_share_has_no_value_in_a_bar_without_rows() {
         .to_vec(),
         rows: vec![[json!(0)].into_iter().chain(views(200, 20)).collect()],
         scanned_rows: 1,
-        took_ms: 1,
+        duration: 1,
         federation: None,
     });
     let source = alerts(engine, Some(RumPlatform::Browser), Issues::default());
@@ -628,7 +628,7 @@ async fn the_sessions_an_incident_is_told_by_come_from_the_worst_views() {
             vec![json!("s-2"), json!(6_400_000_000.0), Value::Null, json!(20)],
         ],
         scanned_rows: 2,
-        took_ms: 1,
+        duration: 1,
         federation: None,
     });
     let source = alerts(
@@ -664,7 +664,7 @@ fn answer(columns: &[&str], rows: Vec<Vec<Value>>) -> QueryResult {
         columns: columns.iter().map(|name| (*name).to_string()).collect(),
         rows,
         scanned_rows: 1,
-        took_ms: 1,
+        duration: 1,
         federation: None,
     }
 }
@@ -894,7 +894,7 @@ async fn a_rule_from_the_explorer_is_told_by_the_sessions_of_the_rows_it_matched
             vec![json!("s2"), json!(1)],
         ],
         scanned_rows: 3,
-        took_ms: 1,
+        duration: 1,
         federation: None,
     });
     let source = alerts(

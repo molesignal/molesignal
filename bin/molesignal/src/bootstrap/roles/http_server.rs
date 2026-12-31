@@ -85,8 +85,8 @@ async fn serve_tls(
         acme_client,
         state.platform.domains.clone(),
         resolver.clone(),
-        tls.issue_poll_secs,
-        tls.renewal_retry_secs,
+        tls.issue_poll,
+        tls.renewal_retry,
     ));
 
     let _runner_handles = runner.spawn();

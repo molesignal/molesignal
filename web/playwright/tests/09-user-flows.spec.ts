@@ -137,7 +137,7 @@ test.describe('Author a dashboard', () => {
             [base + 120_000_000, 'checkout', 8.6],
           ],
           scannedRows: 6,
-          tookMs: 2,
+          duration: 2000,
         },
       });
     });

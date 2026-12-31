@@ -709,7 +709,7 @@ mod tests {
             organizations.clone(),
             Arc::new(UnusedMemberships),
             AuthSettings {
-                session_ttl_secs: 3_600,
+                session_ttl: std::time::Duration::from_secs(3_600),
                 root_email: String::new(),
                 root_password: String::new(),
             },

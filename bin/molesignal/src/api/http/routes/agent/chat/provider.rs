@@ -81,7 +81,7 @@ pub(super) async fn resolve_provider(
             provider,
             p.base_url.clone(),
             key,
-            TransportOptions::from_timeout_ms(p.timeout_ms),
+            TransportOptions::from_timeout(p.timeout),
         )?;
 
         let model = explicit_model

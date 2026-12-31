@@ -22,7 +22,7 @@ const RESULT: QueryResult = {
   columns: ['message'],
   rows: [['first'], ['second']],
   scannedRows: 24,
-  tookMs: 18,
+  duration: 18_000,
 };
 
 beforeEach(async () => {
@@ -44,7 +44,7 @@ function renderRecommendation() {
         result={RESULT}
         statement="SELECT * FROM app_logs"
         language="sql"
-        timeRangeSecs={43_200}
+        timeRange={43_200_000_000}
         variant="inline"
       />
     </QueryClientProvider>,

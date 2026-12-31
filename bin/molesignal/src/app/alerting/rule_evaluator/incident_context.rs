@@ -268,7 +268,7 @@ mod tests {
                 ],
             ],
             scanned_rows: 2,
-            took_ms: 1,
+            duration: 1,
             federation: None,
         };
         let ctx = derive_incident_context(&rule, &q);
@@ -295,7 +295,7 @@ mod tests {
             columns: vec!["trace_id".into(), "value".into()],
             rows,
             scanned_rows: 30,
-            took_ms: 1,
+            duration: 1,
             federation: None,
         };
         let ctx = derive_incident_context(&rule, &q);

@@ -14,8 +14,8 @@
 //! - 并入别的事件的两边都不算；有人手动开的、有人说了照常通知的不当目标。
 //! - 互相压的（A 压 B、B 压 A）按严重度、先后留下一个不压。
 //!
-//! 时间上的两个缓冲都写在规则上：`wait_secs` 目标事件先等多久（症状常常比根因先报出来），
-//! `linger_secs` 源事件恢复后再压多久（根因恢复时症状也快恢复了，不必再叫一遍人）。
+//! 时间上的两个缓冲都写在规则上：`wait` 目标事件先等多久（症状常常比根因先报出来），
+//! `linger` 源事件恢复后再压多久（根因恢复时症状也快恢复了，不必再叫一遍人）。
 
 use std::collections::BTreeMap;
 
@@ -41,27 +41,27 @@ pub const MAX_RULE_NAME_CHARS: usize = 255;
 pub const MAX_MATCHERS: usize = 32;
 /// `equal` 最多几个标签。
 pub const MAX_EQUAL_LABELS: usize = 16;
-/// 目标事件默认先等多久：规则大多一分钟评估一次，根因可能比症状晚一轮报出来。
-pub const DEFAULT_WAIT_SECS: u32 = 60;
-/// 目标事件最多先等多久。
-pub const MAX_WAIT_SECS: u32 = 600;
-/// 源事件恢复后默认再压多久。
-pub const DEFAULT_LINGER_SECS: u32 = 120;
-/// 源事件恢复后最多再压多久。
-pub const MAX_LINGER_SECS: u32 = 3600;
+/// 目标事件默认先等多久（微秒）：规则大多一分钟评估一次，根因可能比症状晚一轮报出来。
+pub const DEFAULT_WAIT: i64 = 60 * 1_000_000;
+/// 目标事件最多先等多久：10 分钟。
+pub const MAX_WAIT: i64 = 600 * 1_000_000;
+/// 源事件恢复后默认再压多久：2 分钟。
+pub const DEFAULT_LINGER: i64 = 120 * 1_000_000;
+/// 源事件恢复后最多再压多久：1 小时。
+pub const MAX_LINGER: i64 = 3600 * 1_000_000;
 /// 目标事件最短也等这么久：抑制由升级派发的下一轮（默认 10 秒）判定，第一条通知不能抢在它前面。
-pub const SETTLE_SECS: u32 = 15;
+pub const SETTLE: i64 = 15 * 1_000_000;
 
 fn more_severe_only_by_default() -> bool {
     true
 }
 
-fn default_wait_secs() -> u32 {
-    DEFAULT_WAIT_SECS
+fn default_wait() -> i64 {
+    DEFAULT_WAIT
 }
 
-fn default_linger_secs() -> u32 {
-    DEFAULT_LINGER_SECS
+fn default_linger() -> i64 {
+    DEFAULT_LINGER
 }
 
 /// 哪些事件能压别的。
@@ -105,12 +105,12 @@ pub struct InhibitRule {
     /// 源事件必须严格比目标事件严重。
     #[serde(default = "more_severe_only_by_default")]
     pub more_severe_only: bool,
-    /// 目标事件的通知先等多久，看源事件会不会来。
-    #[serde(default = "default_wait_secs")]
-    pub wait_secs: u32,
-    /// 源事件恢复后再压多久。
-    #[serde(default = "default_linger_secs")]
-    pub linger_secs: u32,
+    /// 目标事件的通知先等多久（微秒），看源事件会不会来。
+    #[serde(default = "default_wait")]
+    pub wait: i64,
+    /// 源事件恢复后再压多久（微秒）。
+    #[serde(default = "default_linger")]
+    pub linger: i64,
     #[serde(default)]
     pub comment: String,
     #[serde(default)]
@@ -159,16 +159,12 @@ impl InhibitRule {
             ));
         }
 
-        if self.wait_secs > MAX_WAIT_SECS {
-            return Err(Error::invalid(format!(
-                "wait_secs is at most {MAX_WAIT_SECS}"
-            )));
+        if !(0..=MAX_WAIT).contains(&self.wait) {
+            return Err(Error::invalid("wait is between 0 and 10 minutes"));
         }
 
-        if self.linger_secs > MAX_LINGER_SECS {
-            return Err(Error::invalid(format!(
-                "linger_secs is at most {MAX_LINGER_SECS}"
-            )));
+        if !(0..=MAX_LINGER).contains(&self.linger) {
+            return Err(Error::invalid("linger is between 0 and 1 hour"));
         }
 
         Ok(())
@@ -246,8 +242,8 @@ fn may_be_target(incident: &Incident) -> bool {
         && incident.labels.get(SOURCE_LABEL).map(String::as_str) != Some(MANUAL_SOURCE)
 }
 
-/// 新开的事件要先等到什么时候：它符合某条启用规则的目标条件、又可能被压时，等规则的 `wait_secs`，
-/// 最短 [`SETTLE_SECS`]。不会被任何规则压的事件不等。
+/// 新开的事件要先等到什么时候：它符合某条启用规则的目标条件、又可能被压时，等规则的 `wait`，
+/// 最短 [`SETTLE`]。不会被任何规则压的事件不等。
 pub fn wait_until(rules: &[InhibitRule], incident: &Incident) -> Option<TimestampMicros> {
     if !may_be_target(incident) {
         return None;
@@ -270,15 +266,10 @@ pub fn wait_until(rules: &[InhibitRule], incident: &Incident) -> Option<Timestam
                     .is_none_or(|ceiling| incident.severity <= ceiling)
                 && rule.target.matchers.iter().all(|m| m.matches(&view))
         })
-        .map(|rule| rule.wait_secs.max(SETTLE_SECS))
+        .map(|rule| rule.wait.max(SETTLE))
         .max()?;
 
-    Some(TimestampMicros(
-        incident
-            .created_at
-            .0
-            .saturating_add(i64::from(wait) * 1_000_000),
-    ))
+    Some(TimestampMicros(incident.created_at.0.saturating_add(wait)))
 }
 
 #[async_trait]

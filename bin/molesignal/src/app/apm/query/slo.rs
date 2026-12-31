@@ -189,7 +189,7 @@ impl ApmQueryService {
         now: TimestampMicros,
         with_history: bool,
     ) -> Result<(SloStatus, Vec<SloDay>)> {
-        let window = TimeRange::new(TimestampMicros(now.0 - slo.window_micros()), now);
+        let window = TimeRange::new(TimestampMicros(now.0 - slo.window), now);
         let recent = TimeRange::new(TimestampMicros(now.0 - DAY_MICROS), now);
         let (hourly, minutes) = tokio::try_join!(
             self.slo_buckets(org_id, &slo, window, QueryResolution::Hour),
@@ -411,7 +411,7 @@ mod tests {
             kind: SloKind::Availability,
             latency_threshold: None,
             objective: 0.99,
-            window_days: 30,
+            window: 30 * domain::apm::SLO_DAY,
             created_by: Id::from_string("u"),
             created_at: TimestampMicros(0),
             updated_by: Id::from_string("u"),

@@ -16,7 +16,8 @@ export interface RumAlertPreview {
   unit: 'count' | 'percent' | 'milliseconds' | 'score' | 'bytes' | 'none';
   /** How many rows the figure needs in a window before it has a value. */
   minSamples: number;
-  periodSecs: number;
+  /** How long a window is, in microseconds. */
+  period: number;
   from: number;
   to: number;
   points: RumAlertPoint[];
@@ -27,8 +28,8 @@ export interface RumAlertPreview {
 
 export interface RumAlertPreviewParams {
   query: RumAlertQuery;
-  /** The window the rule is evaluated over, which is how long a point is. */
-  periodSecs: number;
+  /** The window the rule is evaluated over, which is how long a point is: whole seconds, in microseconds. */
+  period: number;
   /** Microseconds; the last stretch of time ending now when left out. */
   from?: number;
   to?: number;

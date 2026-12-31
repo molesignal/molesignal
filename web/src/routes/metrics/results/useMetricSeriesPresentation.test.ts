@@ -15,7 +15,7 @@ const RESULT: QueryResult = {
     [2_000_000, 2, '502'],
   ],
   scannedRows: 4,
-  tookMs: 1,
+  duration: 1000,
 };
 
 function present(legend: string | undefined) {

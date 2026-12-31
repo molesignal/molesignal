@@ -468,7 +468,7 @@ fn candidate_input(
         component_ids: candidate.component_ids.clone(),
         started_at: Some(candidate.created_at),
         auto_start: None,
-        reminder_minutes: None,
+        reminder_lead_time: None,
         next_update_at: None,
         notify_subscribers: true,
     }
@@ -486,7 +486,7 @@ fn draft_input(incident: &StatusPageIncident) -> StatusPageIncidentInput {
         component_ids: incident.component_ids.clone(),
         started_at: Some(incident.started_at),
         auto_start: Some(incident.auto_start),
-        reminder_minutes: Some(incident.reminder_minutes),
+        reminder_lead_time: Some(incident.reminder_lead_time),
         next_update_at: None,
         notify_subscribers: true,
     }

@@ -14,7 +14,7 @@
 
 use std::time::{Duration, Instant};
 
-use kernel::{Error, Result};
+use kernel::{Error, Result, time::duration_micros};
 use serde::Serialize;
 
 use super::{
@@ -57,7 +57,8 @@ pub struct CheckOutcome {
     pub ok: bool,
     pub code: CheckCode,
     pub detail: Option<String>,
-    pub elapsed_ms: u64,
+    /// How long the check took, in microseconds.
+    pub elapsed_time: i64,
 }
 
 pub async fn check(connector: &Connector) -> CheckOutcome {
@@ -71,20 +72,20 @@ pub async fn check(connector: &Connector) -> CheckOutcome {
         ))),
     };
 
-    let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let elapsed_time = duration_micros(started.elapsed());
 
     match result {
         Ok(()) => CheckOutcome {
             ok: true,
             code: CheckCode::Ok,
             detail: None,
-            elapsed_ms,
+            elapsed_time,
         },
         Err(error) => CheckOutcome {
             ok: false,
             code: code(&error),
             detail: Some(detail(&error)),
-            elapsed_ms,
+            elapsed_time,
         },
     }
 }

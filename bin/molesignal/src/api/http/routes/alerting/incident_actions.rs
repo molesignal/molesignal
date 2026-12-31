@@ -72,7 +72,8 @@ struct EscalateReq {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SnoozeReq {
-    duration_secs: u32,
+    /// 微秒。
+    duration: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -188,7 +189,7 @@ async fn snooze(
     let incident = state
         .alerting
         .actions
-        .snooze(&actor(&ctx), &incident.id, req.duration_secs)
+        .snooze(&actor(&ctx), &incident.id, req.duration)
         .await?;
 
     Ok(incident_json(incident))
@@ -384,14 +385,14 @@ mod tests {
         let snooze: BulkReq = serde_json::from_value(json!({
             "ids": ["inc-1"],
             "action": "snooze",
-            "durationSecs": 3600,
+            "duration": 3_600_000_000_i64,
         }))
         .expect("snooze");
 
         assert_eq!(
             snooze.action,
             BulkAction::Snooze {
-                duration_secs: 3600
+                duration: 3_600_000_000
             }
         );
 

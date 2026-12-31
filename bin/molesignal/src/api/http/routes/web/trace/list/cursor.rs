@@ -85,7 +85,7 @@ pub(super) fn encode(
 
 fn position_for(row: &TraceListRow, sort: TraceListSort) -> TraceCursorPosition {
     let primary = match sort {
-        TraceListSort::Latest | TraceListSort::Earliest => row.item.start_ns,
+        TraceListSort::Latest | TraceListSort::Earliest => row.start_ns,
         TraceListSort::DurationDesc | TraceListSort::DurationAsc => row.duration_ns,
         TraceListSort::SpanCountDesc => row.item.span_count,
         TraceListSort::ErrorsDesc => row.item.error_count,
@@ -93,7 +93,7 @@ fn position_for(row: &TraceListRow, sort: TraceListSort) -> TraceCursorPosition 
 
     TraceCursorPosition {
         primary,
-        start_ns: row.item.start_ns,
+        start_ns: row.start_ns,
         trace_id: row.item.trace_id.clone(),
     }
 }
@@ -104,20 +104,15 @@ mod tests {
 
     #[test]
     fn cursor_position_contains_primary_time_and_unique_key() {
-        let row = TraceListRow {
-            item: super::super::TraceListItem {
-                trace_id: "trace-z".to_string(),
-                service: "api".to_string(),
-                operation: "GET /".to_string(),
-                start_ns: 88,
-                duration_ms: 0.000_099,
-                span_count: 7,
-                error_count: 1,
-                ..Default::default()
-            },
-            duration_ns: 99,
-            root_span_id: "root".to_string(),
+        let item = super::super::TraceListItem {
+            trace_id: "trace-z".to_string(),
+            service: "api".to_string(),
+            operation: "GET /".to_string(),
+            span_count: 7,
+            error_count: 1,
+            ..Default::default()
         };
+        let row = TraceListRow::new(item, 88, 99, "root".to_string());
         let position = position_for(&row, TraceListSort::DurationDesc);
         assert_eq!(position.primary, 99);
         assert_eq!(position.start_ns, 88);

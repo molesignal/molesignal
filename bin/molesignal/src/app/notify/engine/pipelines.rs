@@ -156,7 +156,7 @@ impl NotifyEngine {
                 status: DeliveryStatus::Sending,
                 error_code: None,
                 error_message: None,
-                latency_ms: None,
+                latency: None,
                 sent_at: Some(now),
                 delivered_at: None,
                 acknowledged_at: None,
@@ -176,7 +176,7 @@ impl NotifyEngine {
                             status: DeliveryStatus::Skipped,
                             error_code: Some(DROPPED_BY_PIPELINE.into()),
                             error_message: Some(truncate_error(reason)),
-                            latency_ms: None,
+                            latency: None,
                             delivered_at: None,
                         },
                     )

@@ -86,10 +86,7 @@ export function useTraceHistogram({
   const points = React.useMemo(
     () =>
       traces.map((trace) => ({
-        micros:
-          Number.isFinite(trace.startNs) && trace.startNs > 0
-            ? Math.floor(trace.startNs / 1_000)
-            : null,
+        micros: Number.isFinite(trace.startTime) && trace.startTime > 0 ? Math.floor(trace.startTime) : null,
         error: trace.errors > 0,
       })),
     [traces],

@@ -192,7 +192,5 @@ fn transport(cfg: &SmtpSettings) -> Result<SmtpTransportBuilder> {
         }
     };
 
-    Ok(builder.timeout(Some(std::time::Duration::from_secs(
-        cfg.timeout_secs.max(1) as u64,
-    ))))
+    Ok(builder.timeout(Some(cfg.timeout.max(std::time::Duration::from_secs(1)))))
 }

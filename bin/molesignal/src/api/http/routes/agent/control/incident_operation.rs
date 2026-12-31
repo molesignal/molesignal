@@ -184,7 +184,9 @@ pub(super) async fn execute(
         }
         "snooze_alert" => {
             let SnoozeParams { duration_secs } = params(approval)?;
-            actions.snooze(&actor, id, duration_secs).await?;
+            actions
+                .snooze(&actor, id, i64::from(duration_secs) * 1_000_000)
+                .await?;
             "alert snoozed"
         }
         "set_alert_severity" => {

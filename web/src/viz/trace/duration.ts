@@ -55,3 +55,11 @@ function formatLong(seconds: number): string {
 export function formatTraceDurationMs(milliseconds: number): string {
   return formatTraceDurationNs(milliseconds * 1_000_000);
 }
+
+/** The trace views lay spans out in nanoseconds; the API gives microseconds. */
+export const NANOS_PER_MICRO = 1_000;
+
+/** A duration the API gives in microseconds, written as the trace views write theirs. */
+export function formatTraceDurationMicros(micros: number): string {
+  return formatTraceDurationNs(micros * NANOS_PER_MICRO);
+}

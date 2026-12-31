@@ -87,7 +87,7 @@ fn row_to_inspection(row: PgRow) -> Result<LogInspection> {
         name: row.try_get("name").map_err(sqlx_err)?,
         stream: row.try_get("stream").map_err(sqlx_err)?,
         statement: row.try_get("statement").map_err(sqlx_err)?,
-        window_secs: row.try_get("window_secs").map_err(sqlx_err)?,
+        window: row.try_get::<i64, _>("window_secs").map_err(sqlx_err)? * 1_000_000,
         requirements: row.try_get("requirements").map_err(sqlx_err)?,
         schedule: schedule.0,
         timezone: row.try_get("timezone").map_err(sqlx_err)?,
@@ -133,7 +133,7 @@ impl LogInspectionRepository for PgLogInspectionRepository {
             .bind(&inspection.name)
             .bind(&inspection.stream)
             .bind(&inspection.statement)
-            .bind(inspection.window_secs)
+            .bind(inspection.window / 1_000_000)
             .bind(&inspection.requirements)
             .bind(Json(&inspection.schedule))
             .bind(&inspection.timezone)
@@ -172,7 +172,7 @@ impl LogInspectionRepository for PgLogInspectionRepository {
             .bind(&inspection.name)
             .bind(&inspection.stream)
             .bind(&inspection.statement)
-            .bind(inspection.window_secs)
+            .bind(inspection.window / 1_000_000)
             .bind(&inspection.requirements)
             .bind(Json(&inspection.schedule))
             .bind(&inspection.timezone)

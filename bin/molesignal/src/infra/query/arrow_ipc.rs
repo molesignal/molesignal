@@ -17,10 +17,10 @@
 //! | anything else: decimals, lists, structs, maps, masked values, a mix of kinds | `Utf8` holding each value's JSON text, the field marked `molesignal.json = "true"` |
 //!
 //! A result already in JSON rows ([`encode`]) takes each column's type from its values, and its
-//! schema's `molesignal.query` metadata holds `scannedRows`, `tookMs` and, for a federated query,
+//! schema's `molesignal.query` metadata holds `scannedRows`, `duration` and, for a federated query,
 //! `federation`. The batches of a running query ([`encode_batches`]) take the type from the Arrow
 //! type the rules of [`super::arrow_json`] give; the schema metadata holds `scannedRows`, and a
-//! batch of no rows just before the end of the stream says `tookMs` in its message's custom
+//! batch of no rows just before the end of the stream says `duration` in its message's custom
 //! metadata under the same key.
 
 mod batches;

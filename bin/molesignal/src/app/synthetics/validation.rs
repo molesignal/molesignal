@@ -16,7 +16,7 @@ mod network;
 use assertions::{validate_assertions, validate_extractions};
 
 pub fn validate_revision(revision: &MonitorRevision) -> Result<()> {
-    if revision.timeout_millis < 100 || revision.timeout_millis > 300_000 {
+    if !(100_000..=300_000_000).contains(&revision.timeout) {
         return Err(Error::invalid(
             "Monitor timeout must be between 100 ms and 5 minutes",
         ));
@@ -32,7 +32,7 @@ pub fn validate_revision(revision: &MonitorRevision) -> Result<()> {
         ));
     }
 
-    validate_schedule(&revision.schedule, &revision.spec, revision.timeout_millis)?;
+    validate_schedule(&revision.schedule, &revision.spec, revision.timeout)?;
 
     match &revision.location_policy {
         MultiLocationPolicy::Quorum { required }
@@ -71,7 +71,7 @@ pub fn validate_revision(revision: &MonitorRevision) -> Result<()> {
         }
         MonitorSpec::Tcp(spec) => validate_assertions(MonitorKind::Tcp, &spec.assertions)?,
         MonitorSpec::Dns(spec) => network::validate_dns(spec)?,
-        MonitorSpec::Icmp(spec) => network::validate_icmp(spec, revision.timeout_millis)?,
+        MonitorSpec::Icmp(spec) => network::validate_icmp(spec, revision.timeout)?,
         MonitorSpec::Browser(spec) => {
             if spec.steps.is_empty() || spec.steps.len() > 100 {
                 return Err(Error::invalid("Browser journeys require 1 to 100 steps"));
@@ -254,11 +254,7 @@ pub fn validate_revision(revision: &MonitorRevision) -> Result<()> {
     Ok(())
 }
 
-fn validate_schedule(
-    schedule: &MonitorSchedule,
-    spec: &MonitorSpec,
-    timeout_millis: u32,
-) -> Result<()> {
+fn validate_schedule(schedule: &MonitorSchedule, spec: &MonitorSpec, timeout: i64) -> Result<()> {
     match schedule {
         MonitorSchedule::Interval { every_seconds } => {
             let minimum = if matches!(spec, MonitorSpec::Browser(_)) {
@@ -273,7 +269,7 @@ fn validate_schedule(
                 )));
             }
 
-            if u64::from(timeout_millis) >= u64::from(*every_seconds) * 1000 {
+            if timeout >= i64::from(*every_seconds) * 1_000_000 {
                 return Err(Error::invalid(
                     "Monitor timeout must be shorter than its interval",
                 ));
@@ -424,7 +420,7 @@ mod tests {
                 },
             },
             "schedule": { "kind": "interval", "everySeconds": 60 },
-            "timeoutMillis": 10_000,
+            "timeout": 10_000_000,
         }))
         .expect("the input of the check editor");
 

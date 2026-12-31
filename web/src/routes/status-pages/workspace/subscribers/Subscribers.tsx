@@ -7,6 +7,7 @@ import { useSearchParams } from 'react-router-dom';
 import { ConfirmDialog, DataTable } from '@/admin';
 import * as statusPagesApi from '@/api/statusPages';
 import type { StatusPageSubscriber } from '@/api/statusPages';
+import { fromMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { formatMicrosActive } from '@/lib/time';
 import { ChromeButton, IconButton, Pill } from '@/shell/chrome';
@@ -85,7 +86,7 @@ export function StatusPageSubscribers({ view }: { view: 'list' | 'deliveries' })
               {/* How long the records below are kept is a fact about the deliveries, not the subscribers. */}
               {view === 'deliveries' && (
                 <p className="ml-auto text-xs text-tx-2">
-                  {t('subscribers.retention_hint', { count: snapshot.page.deliveryRetentionDays })}
+                  {t('subscribers.retention_hint', { count: fromMicros(snapshot.page.deliveryRetention, 'd') })}
                 </p>
               )}
             </>

@@ -85,7 +85,7 @@ test.describe('Logs asked for from elsewhere', () => {
             'node-3:9100',
           ]),
           scannedRows: 10,
-          tookMs: 3,
+          duration: 3000,
         },
       });
     });

@@ -18,7 +18,7 @@ fn result(columns: &[&str], rows: Vec<Vec<Value>>) -> QueryResult {
         columns: columns.iter().map(|column| column.to_string()).collect(),
         rows,
         scanned_rows: 42,
-        took_ms: 7,
+        duration: 7,
         federation: None,
     }
 }
@@ -106,7 +106,7 @@ fn the_schema_says_what_the_query_scanned_and_took() {
     let (schema, _) = read(&messages(result(&["a"], vec![vec![json!(1)]])));
     let metadata: Value = serde_json::from_str(&schema.metadata()[QUERY_METADATA]).unwrap();
 
-    assert_eq!(metadata, json!({"scannedRows": 42, "tookMs": 7}));
+    assert_eq!(metadata, json!({"scannedRows": 42, "duration": 7}));
 }
 
 #[test]

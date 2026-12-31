@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { apmApi, apmQueryKeys, type TransactionIdentity } from '@/api/apm';
 import { type ServiceLevelObjective, SLO_WINDOW_DAYS, sloApi, type SloKind, sloQueryKeys, type SloWrite } from '@/api/apmSlo';
+import { fromMicros, toMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { useActionAccess } from '@/product/actionAccess';
 import { Button } from '@/shell/ui/button';
@@ -67,7 +68,7 @@ function SloForm({ target, onDone }: { target: SloFormTarget | null; onDone: () 
   const [kind, setKind] = React.useState<SloKind>(preset?.kind ?? 'availability');
   const [thresholdMs, setThresholdMs] = React.useState(String(preset?.latencyThreshold ? preset.latencyThreshold / 1_000 : 300));
   const [objective, setObjective] = React.useState(String(preset ? +(preset.objective * 100).toFixed(4) : 99.9));
-  const [windowDays, setWindowDays] = React.useState(String(preset?.windowDays ?? 30));
+  const [windowDays, setWindowDays] = React.useState(String(preset ? fromMicros(preset.window, 'd') : 30));
 
   const servicesParams = { ...range, limit: 200, sort: 'request_count', direction: 'desc' as const };
   const services = useQuery({
@@ -120,7 +121,7 @@ function SloForm({ target, onDone }: { target: SloFormTarget | null; onDone: () 
         kind,
         latencyThreshold: kind === 'latency' ? thresholdMicros : null,
         objective: objectiveValue,
-        windowDays: Number(windowDays),
+        window: toMicros(Number(windowDays), 'd'),
       };
       return existing ? sloApi.update(existing.id, write) : sloApi.create(write);
     },

@@ -24,7 +24,7 @@ fn result(tag: &str) -> QueryResult {
         columns: vec![tag.to_owned()],
         rows: vec![vec![serde_json::json!(1)]],
         scanned_rows: 1,
-        took_ms: 0,
+        duration: 0,
         federation: None,
     }
 }

@@ -4,7 +4,7 @@ import type { EscalationPolicy } from '@/types/alerting';
 /** Write payload — the backend derives `id`/`orgId` from the path/context. */
 export type EscalationPolicyInput = Pick<
   EscalationPolicy,
-  'name' | 'steps' | 'repeat' | 'maxLoops' | 'ackRetriggerSecs' | 'urgencyRule' | 'escalateLowUrgency'
+  'name' | 'steps' | 'repeat' | 'maxLoops' | 'ackRetriggerTime' | 'urgencyRule' | 'escalateLowUrgency'
 >;
 
 export async function list(): Promise<EscalationPolicy[]> {

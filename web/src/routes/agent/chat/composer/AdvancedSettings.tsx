@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 
 import type * as agentApi from '@/api/agent';
 import type * as promptsApi from '@/api/agent/prompts';
+import { fromMicros } from '@/lib/duration';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -71,7 +72,7 @@ export function AgentSettingsMenu({
   const limits = selectedAgentProfile
     ? [
         `${t('advanced.investigation_limit')} ${t('advanced.minutes', {
-          count: Math.max(1, Math.round(selectedAgentProfile.maxInvestigationSecs / 60)),
+          count: Math.max(1, Math.round(fromMicros(selectedAgentProfile.maxInvestigationTime, 'min'))),
         })}`,
         `${t('advanced.tool_limit')} ${t('advanced.calls', {
           count: selectedAgentProfile.maxToolCalls,

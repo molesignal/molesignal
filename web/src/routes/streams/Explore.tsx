@@ -31,6 +31,7 @@ import * as pipelinesApi from '@/api/pipelines';
 import * as savedViewsApi from '@/api/savedViews';
 import * as streamsApi from '@/api/streams';
 import { writeClipboardText } from '@/lib/clipboard';
+import { fromMicros, MICROS_PER_DAY } from '@/lib/duration';
 import { formatMicrosActive } from '@/lib/time';
 import {
   restrictActionAccess,
@@ -312,7 +313,7 @@ export function StreamExplore() {
   const runtimeQuery = useQuery({
     queryKey: ['streams', 'runtime', 24 * 60 * 60],
     queryFn: () =>
-      streamsApi.runtimeOverview({ windowSecs: 24 * 60 * 60, bucketCount: 24 }),
+      streamsApi.runtimeOverview({ window: MICROS_PER_DAY, bucketCount: 24 }),
     refetchInterval: 60_000,
   });
   const stream = streamQuery.data;
@@ -632,7 +633,7 @@ export function StreamExplore() {
               <OverviewPanel
                 stream={stream}
                 runtime={runtime}
-                runtimeWindowSecs={runtimeQuery.data?.windowSecs ?? 24 * 60 * 60}
+                runtimeWindowSecs={fromMicros(runtimeQuery.data?.window ?? MICROS_PER_DAY, 's')}
                 runtimeError={runtimeQuery.isError}
                 locale={i18n.language}
                 onStatsRefresh={() => void runtimeQuery.refetch()}

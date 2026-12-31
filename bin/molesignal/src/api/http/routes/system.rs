@@ -385,7 +385,8 @@ async fn list_trace_debug_tokens(
 struct IssueTraceDebugTokenRequest {
     organization_id: Option<String>,
     route_pattern: Option<String>,
-    ttl_seconds: u64,
+    /// How long the token works, in microseconds: one second to one hour.
+    ttl: i64,
     #[serde(default = "default_debug_token_max_uses")]
     max_uses: u64,
 }
@@ -408,9 +409,9 @@ async fn issue_trace_debug_token(
     Extension(context): Extension<IamContext>,
     Json(request): Json<IssueTraceDebugTokenRequest>,
 ) -> Result<(StatusCode, Json<IssuedTraceDebugTokenView>)> {
-    if !(1..=3_600).contains(&request.ttl_seconds) {
+    if !(1_000_000..=3_600_000_000).contains(&request.ttl) {
         return Err(Error::invalid(
-            "Trace debug token ttl_seconds must be between 1 and 3600",
+            "Trace debug token ttl must be between 1000000 and 3600000000 microseconds",
         ));
     }
 
@@ -438,10 +439,7 @@ async fn issue_trace_debug_token(
         token_hash: blake3::hash(plaintext.as_bytes()).to_hex().to_string(),
         organization_id: request.organization_id.map(Id),
         route_pattern: request.route_pattern,
-        expires_at: TimestampMicros(
-            now.0
-                .saturating_add((request.ttl_seconds as i64).saturating_mul(1_000_000)),
-        ),
+        expires_at: TimestampMicros(now.0.saturating_add(request.ttl)),
         max_uses: request.max_uses,
         used_count: 0,
         revoked_at: None,

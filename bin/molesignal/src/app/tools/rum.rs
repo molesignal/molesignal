@@ -98,7 +98,7 @@ struct Read<'a> {
 struct Listed {
     items: Vec<Value>,
     scanned_rows: u64,
-    took_ms: u64,
+    duration: u64,
 }
 
 /// The rows of a stream that meet the conditions, newest first or oldest first; `None` when
@@ -137,7 +137,7 @@ async fn list_rows(
         return Ok(None);
     };
 
-    let (scanned_rows, took_ms) = (result.scanned_rows, result.took_ms);
+    let (scanned_rows, duration) = (result.scanned_rows, result.duration);
 
     Ok(Some(Listed {
         items: rows(stream, result)
@@ -145,7 +145,7 @@ async fn list_rows(
             .map(|row| Value::Object(row.into_item()))
             .collect(),
         scanned_rows,
-        took_ms,
+        duration,
     }))
 }
 
@@ -282,7 +282,7 @@ async fn list(
 
     Ok(ToolResult::json(json!({
         (result_key): listed.items, "type": stream.collection(), "streamAvailable": true,
-        "scannedRows": listed.scanned_rows, "tookMs": listed.took_ms,
+        "scannedRows": listed.scanned_rows, "tookMs": listed.duration / 1_000,
     })))
 }
 

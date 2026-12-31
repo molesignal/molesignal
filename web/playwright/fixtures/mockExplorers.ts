@@ -187,8 +187,8 @@ const TRACES: Held[] = TRACES_PER_HOUR.flatMap((count, hoursAgo) => spread(count
       row: {
         traceId: traceId(index),
         ...TRACE_ROOTS[index % TRACE_ROOTS.length]!,
-        startNs: micros * 1_000,
-        durationMs: TRACE_DURATIONS_MS[index % TRACE_DURATIONS_MS.length]!,
+        startTime: micros,
+        duration: TRACE_DURATIONS_MS[index % TRACE_DURATIONS_MS.length]! * 1_000,
         spanCount: 3 + ((index * 5) % 11),
         errorCount: errors,
       },

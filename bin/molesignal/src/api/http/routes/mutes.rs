@@ -67,21 +67,23 @@ fn rule_view(rule: &MuteRule, now: TimestampMicros) -> Value {
     body
 }
 
-const DEFAULT_INCIDENT_SILENCE_SECS: u64 = 60 * 60;
-const MIN_INCIDENT_SILENCE_SECS: u64 = 60;
-const MAX_INCIDENT_SILENCE_SECS: u64 = 30 * 24 * 60 * 60;
+const MINUTE: i64 = 60 * 1_000_000;
+const DEFAULT_INCIDENT_SILENCE: i64 = 60 * MINUTE;
+const MIN_INCIDENT_SILENCE: i64 = MINUTE;
+const MAX_INCIDENT_SILENCE: i64 = 30 * 24 * 60 * MINUTE;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SilenceIncidentReq {
-    #[serde(default = "default_incident_silence_secs")]
-    duration_secs: u64,
+    /// How long the silence lasts, in microseconds.
+    #[serde(default = "default_incident_silence")]
+    duration: i64,
     #[serde(default)]
     comment: String,
 }
 
-fn default_incident_silence_secs() -> u64 {
-    DEFAULT_INCIDENT_SILENCE_SECS
+fn default_incident_silence() -> i64 {
+    DEFAULT_INCIDENT_SILENCE
 }
 
 #[permission("incidents.silence")]
@@ -91,10 +93,10 @@ async fn silence_incident(
     Path(id): Path<String>,
     Json(req): Json<SilenceIncidentReq>,
 ) -> Result<Json<Value>> {
-    if !(MIN_INCIDENT_SILENCE_SECS..=MAX_INCIDENT_SILENCE_SECS).contains(&req.duration_secs) {
-        return Err(Error::invalid(format!(
-            "duration_secs must be between {MIN_INCIDENT_SILENCE_SECS} and {MAX_INCIDENT_SILENCE_SECS}"
-        )));
+    if !(MIN_INCIDENT_SILENCE..=MAX_INCIDENT_SILENCE).contains(&req.duration) {
+        return Err(Error::invalid(
+            "duration must be between 1 minute and 30 days",
+        ));
     }
 
     let incident = state
@@ -115,7 +117,6 @@ async fn silence_incident(
     }
 
     let now = TimestampMicros::now();
-    let duration_micros = (req.duration_secs as i64).saturating_mul(1_000_000);
 
     let rule = MuteRule {
         id: Id::new(),
@@ -129,7 +130,7 @@ async fn silence_incident(
         }],
         window: MuteWindow::Fixed {
             start: now,
-            end: TimestampMicros(now.0.saturating_add(duration_micros)),
+            end: TimestampMicros(now.0.saturating_add(req.duration)),
         },
         comment: if req.comment.trim().is_empty() {
             format!("Silenced from incident: {}", incident.summary)

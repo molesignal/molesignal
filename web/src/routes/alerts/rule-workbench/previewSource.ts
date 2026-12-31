@@ -1,5 +1,6 @@
 import { apmApi } from '@/api/apm';
 import * as rumApi from '@/api/rum';
+import { toMicros } from '@/lib/duration';
 import type { QueryResult } from '@/types/query';
 
 import { apmNewErrorsPreview, apmPreviewResult } from './apmSource';
@@ -27,10 +28,10 @@ export async function previewSource(source: TypedSource, periodSecs: number): Pr
   const started = Date.now();
 
   if (source.kind === 'rum') {
-    const preview = await rumApi.previewAlert({ query: fitted(source.query), periodSecs: periodSecs });
+    const preview = await rumApi.previewAlert({ query: fitted(source.query), period: toMicros(periodSecs, 's') });
 
     return {
-      result: rumPreviewResult(preview, Date.now() - started),
+      result: rumPreviewResult(preview, toMicros(Date.now() - started, 'ms')),
       from: preview.from,
       to: preview.to,
       ...(preview.unavailable ? { unavailable: preview.unavailable } : {}),
@@ -52,8 +53,8 @@ export async function previewSource(source: TypedSource, periodSecs: number): Pr
   const bucketSeconds = detail.meta.resolution === 'hour' ? 3_600 : 60;
   const result =
     draft.metric === 'new_error_groups'
-      ? apmNewErrorsPreview(detail.trend, detail.errors, bucketSeconds, Date.now() - started)
-      : apmPreviewResult(detail.trend, draft.metric, bucketSeconds, Date.now() - started);
+      ? apmNewErrorsPreview(detail.trend, detail.errors, bucketSeconds, toMicros(Date.now() - started, 'ms'))
+      : apmPreviewResult(detail.trend, draft.metric, bucketSeconds, toMicros(Date.now() - started, 'ms'));
 
   return { result, from, to };
 }

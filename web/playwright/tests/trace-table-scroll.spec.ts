@@ -14,7 +14,8 @@ import { expectExplorerResults, serveExplorerResults } from '../fixtures/mockExp
 // Scrollbars drawn as a person's browser draws them: the app's own take room beside the rows.
 test.use({ viewport: { width: 1280, height: 720 }, launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
-const NOW_NS = Date.parse(FROZEN_NOW_ISO) * 1_000_000;
+/** Epoch microseconds. */
+const NOW_MICROS = Date.parse(FROZEN_NOW_ISO) * 1_000;
 const ROOT_FIELDS = { 'http.route': '/api/orders/{order_id}/items', 'http.request.method': 'POST', kind: 'server' };
 
 /** Forty traces, each with the fields of its root span a reader can add as columns. */
@@ -26,8 +27,8 @@ async function serveTraces(page: Page) {
           traceId: (nth + 1).toString(16).padStart(32, '0'),
           operation: 'POST /api/orders',
           service: 'checkout-api',
-          startNs: NOW_NS - nth * 60_000_000_000,
-          durationMs: 40 + nth,
+          startTime: NOW_MICROS - nth * 60_000_000,
+          duration: (40 + nth) * 1_000,
           spanCount: 6,
           errorCount: 0,
           httpStatusCode: 201,
@@ -51,8 +52,8 @@ async function serveSpans(page: Page) {
           spanId: `span-${nth}`,
           service: 'querier',
           operation: 'SELECT physical_datasets',
-          startNs: NOW_NS - nth * 60_000_000_000,
-          durationNs: (nth + 1) * 7_000_000,
+          startTime: NOW_MICROS - nth * 60_000_000,
+          duration: (nth + 1) * 7_000,
           status: 'OK',
           kind: 3,
         })),

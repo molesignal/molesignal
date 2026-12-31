@@ -337,7 +337,7 @@ impl QueryEngine for SlowEngine {
             columns: vec!["x".into()],
             rows: Vec::new(),
             scanned_rows: 0,
-            took_ms: 0,
+            duration: 0,
             federation: None,
         })
     }
@@ -535,7 +535,7 @@ async fn start_server(engine_override: Option<Arc<dyn QueryEngine>>) -> TestServ
         enabled: true,
         bind: "127.0.0.1".into(),
         port: 0,
-        default_lookback_hours: 24,
+        default_lookback: std::time::Duration::from_secs(24 * 3600),
         max_message_size: 32,
     };
     let svc = FlightSqlGrpc::new(

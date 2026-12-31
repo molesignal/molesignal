@@ -180,7 +180,7 @@ test.describe('Home', () => {
     await page.goto('/home');
     await expect(page.getByTestId('home-intake').locator('[data-home-signal]')).toHaveCount(4);
 
-    const intake = page.waitForRequest((request) => request.url().includes('/api/v1/home/overview') && request.url().includes('windowSecs=86400'));
+    const intake = page.waitForRequest((request) => request.url().includes('/api/v1/home/overview') && request.url().includes('window=86400000000'));
     await page.getByTestId('home-window').click();
     await page.getByRole('option', { name: 'Last 24 hours' }).click();
     await intake;

@@ -84,7 +84,7 @@ describe('a span an older or partial answer left short', () => {
     const tree = buildTraceTree({
       traceId: 'short',
       rootSpanId: 'root',
-      spans: [{ spanId: 'root', service: 'web', operation: 'GET /', startNs: 1_000, endNs: 5_000, status: 'OK' } as unknown as Span],
+      spans: [{ spanId: 'root', service: 'web', operation: 'GET /', startTime: 1, endTime: 5, status: 'OK' } as unknown as Span],
     } as unknown as TraceResponse)!;
 
     const root = tree.root;

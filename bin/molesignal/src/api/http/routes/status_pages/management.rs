@@ -11,8 +11,8 @@ use domain::{
     iam::{IamContext, permission},
     status_page::{
         ComponentDependency, ComponentKind, ComponentLifecycle, ComponentStatus,
-        ComponentVisibility, DependencyMode, StatusPage, StatusPageComponent, StatusPageLifecycle,
-        StatusPageSnapshot, StatusPageVisibility,
+        ComponentVisibility, DependencyMode, MICROS_PER_DAY, StatusPage, StatusPageComponent,
+        StatusPageLifecycle, StatusPageSnapshot, StatusPageVisibility,
     },
 };
 use kernel::{Result, ids::Id};
@@ -60,12 +60,15 @@ struct PageWriteRequest {
     language: String,
     #[serde(default)]
     languages: Vec<String>,
-    #[serde(default = "default_history_days")]
-    history_days: i32,
-    #[serde(default = "default_delivery_retention_days")]
-    delivery_retention_days: i32,
-    #[serde(default = "default_private_session_days")]
-    private_session_days: i32,
+    /// Microseconds, whole days.
+    #[serde(default = "default_history_window")]
+    history_window: i64,
+    /// Microseconds, whole days.
+    #[serde(default = "default_delivery_retention")]
+    delivery_retention: i64,
+    /// Microseconds, whole days.
+    #[serde(default = "default_private_session_lifetime")]
+    private_session_lifetime: i64,
     #[serde(default = "default_visibility")]
     visibility: StatusPageVisibility,
 }
@@ -81,9 +84,9 @@ impl From<PageWriteRequest> for StatusPageInput {
             timezone: value.timezone,
             language: value.language,
             languages: value.languages,
-            history_days: value.history_days,
-            delivery_retention_days: value.delivery_retention_days,
-            private_session_days: value.private_session_days,
+            history_window: value.history_window,
+            delivery_retention: value.delivery_retention,
+            private_session_lifetime: value.private_session_lifetime,
             visibility: value.visibility,
         }
     }
@@ -231,9 +234,10 @@ async fn update_page(
         page_id.as_str(),
         serde_json::json!({
             "visibility": updated.visibility,
-            "historyDays": updated.history_days,
-            "deliveryRetentionDays": updated.delivery_retention_days,
-            "privateSessionDays": updated.private_session_days,
+            // Audit payloads are stored as they were written: these keys keep days.
+            "historyDays": updated.history_window / MICROS_PER_DAY,
+            "deliveryRetentionDays": updated.delivery_retention / MICROS_PER_DAY,
+            "privateSessionDays": updated.private_session_lifetime / MICROS_PER_DAY,
         }),
     )
     .await;
@@ -424,16 +428,16 @@ fn default_language() -> String {
     "en-us".into()
 }
 
-fn default_history_days() -> i32 {
-    crate::app::status_page::DEFAULT_STATUS_PAGE_HISTORY_DAYS
+fn default_history_window() -> i64 {
+    crate::app::status_page::DEFAULT_STATUS_PAGE_HISTORY_WINDOW
 }
 
-fn default_delivery_retention_days() -> i32 {
-    crate::app::status_page::DEFAULT_STATUS_PAGE_DELIVERY_RETENTION_DAYS
+fn default_delivery_retention() -> i64 {
+    crate::app::status_page::DEFAULT_STATUS_PAGE_DELIVERY_RETENTION
 }
 
-fn default_private_session_days() -> i32 {
-    crate::app::status_page::DEFAULT_STATUS_PAGE_PRIVATE_SESSION_DAYS
+fn default_private_session_lifetime() -> i64 {
+    crate::app::status_page::DEFAULT_STATUS_PAGE_PRIVATE_SESSION_LIFETIME
 }
 
 fn default_visibility() -> StatusPageVisibility {

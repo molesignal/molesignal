@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/admin';
 import * as notifyApi from '@/api/notify';
 import type { NotifyTemplate } from '@/api/notify/templates';
+import { fromMicros, toMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { ReadOnlyValue } from '@/routes/settings/_atoms';
 import { ChromeButton, uiLabelClass } from '@/shell/chrome';
@@ -86,10 +87,8 @@ function initialDraft(
     teamDefaults: policy?.fallbackConfig.useTeamDefaults ?? true,
     organizationDefaults:
       policy?.fallbackConfig.useOrganizationDefaults ?? true,
-    ackTimeout: policy?.ackTimeoutSeconds
-      ? String(policy.ackTimeoutSeconds)
-      : '',
-    mergeWindow: policy?.mergeWindowSecs ? String(policy.mergeWindowSecs) : '',
+    ackTimeout: policy?.ackTimeout ? String(fromMicros(policy.ackTimeout, 's')) : '',
+    mergeWindow: policy?.mergeWindow ? String(fromMicros(policy.mergeWindow, 's')) : '',
     time: policy?.time ?? null,
     escalationResolver:
       escalation?.recipientResolver ?? resolvers[0] ?? 'fixed_users',
@@ -142,7 +141,7 @@ function policyInput(draft: DraftState): notifyApi.NotifyPolicyInput {
     useOrganizationDefaults: draft.organizationDefaults,
   };
   const ackTimeout = draft.ackTimeout.trim()
-    ? Number(draft.ackTimeout)
+    ? toMicros(Number(draft.ackTimeout), 's')
     : null;
   return {
     name: draft.name.trim(),
@@ -162,10 +161,10 @@ function policyInput(draft: DraftState): notifyApi.NotifyPolicyInput {
       Object.entries(draft.channelTemplates).filter(([, id]) => id),
     ),
     fallbackConfig: fallback,
-    ackTimeoutSeconds: ackTimeout,
-    mergeWindowSecs:
+    ackTimeout,
+    mergeWindow:
       draft.mergeWindow && MERGING_CATEGORIES.includes(draft.category)
-        ? Number(draft.mergeWindow)
+        ? toMicros(Number(draft.mergeWindow), 's')
         : null,
     time: draft.time,
     escalationConfig:

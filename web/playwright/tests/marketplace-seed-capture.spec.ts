@@ -26,7 +26,7 @@ for (const resource of resources) {
         if (/probe_duration/.test(query)) baseline = 0.18;
         if (/failures_total|accepted.*handled/.test(query)) baseline = 0;
         const constant = /probe_success|probe_http_status_code/.test(query) || baseline === 0;
-        return route.fulfill({ json: { columns: ['_timestamp', 'value'], rows: Array.from({length: 61}, (_, i) => [start + (end-start)*i/60, constant ? baseline : baseline * (1 + Math.sin(i/5)*0.12)]), scannedRows: 61, tookMs: 5 } });
+        return route.fulfill({ json: { columns: ['_timestamp', 'value'], rows: Array.from({length: 61}, (_, i) => [start + (end-start)*i/60, constant ? baseline : baseline * (1 + Math.sin(i/5)*0.12)]), scannedRows: 61, duration: 5000 } });
       });
       await page.goto('/dashboards/d1?reportRender=1');
       await expect(page.locator('html')).toHaveAttribute('data-report-render-state', 'ready', { timeout: 20000 });

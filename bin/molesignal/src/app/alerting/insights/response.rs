@@ -49,7 +49,7 @@ pub struct FirstResponse {
     pub via: String,
 }
 
-/// 一组事件的响应。时长都是秒。
+/// 一组事件的响应。时长都是微秒。
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResponseSummary {
@@ -66,9 +66,9 @@ pub struct ResponseSummary {
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Durations {
-    pub mean_secs: f64,
-    pub p50_secs: f64,
-    pub p90_secs: f64,
+    pub mean_time: i64,
+    pub p50_time: i64,
+    pub p90_time: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -85,8 +85,8 @@ pub struct StepRate {
 pub struct BreakdownRow {
     pub key: String,
     pub incidents: usize,
-    pub mtta_secs: f64,
-    pub mttr_secs: f64,
+    pub mtta: i64,
+    pub mttr: i64,
     pub escalation_rate: f64,
 }
 
@@ -264,8 +264,8 @@ pub fn breakdown(facts: &[IncidentFacts], dimension: Dimension) -> Vec<Breakdown
             BreakdownRow {
                 key,
                 incidents: members.len(),
-                mtta_secs: durations(responses).mean_secs,
-                mttr_secs: durations(recoveries).mean_secs,
+                mtta: durations(responses).mean_time,
+                mttr: durations(recoveries).mean_time,
                 escalation_rate: share(
                     members.iter().filter(|fact| fact.escalated).count(),
                     members.len(),
@@ -283,7 +283,7 @@ pub fn breakdown(facts: &[IncidentFacts], dimension: Dimension) -> Vec<Breakdown
     rows
 }
 
-/// 均值和按最近秩取的 P50、P90，微秒换成秒。
+/// 均值和按最近秩取的 P50、P90，微秒。
 fn durations(mut values: Vec<i64>) -> Durations {
     if values.is_empty() {
         return Durations::default();
@@ -291,16 +291,15 @@ fn durations(mut values: Vec<i64>) -> Durations {
 
     values.sort_unstable();
 
-    let secs = |micros: i64| micros as f64 / 1_000_000.0;
     let rank = |q: f64| {
         let index = ((q * values.len() as f64).ceil() as usize).clamp(1, values.len()) - 1;
-        secs(values[index])
+        values[index]
     };
 
     Durations {
-        mean_secs: secs(values.iter().sum::<i64>()) / values.len() as f64,
-        p50_secs: rank(0.5),
-        p90_secs: rank(0.9),
+        mean_time: values.iter().sum::<i64>() / values.len() as i64,
+        p50_time: rank(0.5),
+        p90_time: rank(0.9),
     }
 }
 

@@ -44,15 +44,16 @@ const TRACE_STREAM = {
   updatedAt: 1,
 };
 
-const START_NS = 1_786_704_600_000_000_000;
+/** Epoch microseconds. */
+const START_MICROS = 1_786_704_600_000_000;
 const TRACE_ID = 'trace-menus';
 
 const LISTED = {
   traceId: TRACE_ID,
   service: 'checkout-api',
   operation: 'POST /api/orders',
-  startNs: START_NS,
-  durationMs: 48,
+  startTime: START_MICROS,
+  duration: 48_000,
   spanCount: 4,
   errorCount: 0,
 };
@@ -69,8 +70,8 @@ const span = (
   parentSpanId: parentSpanId,
   service,
   operation,
-  startNs: START_NS + fromMs * 1_000_000,
-  endNs: START_NS + toMs * 1_000_000,
+  startTime: START_MICROS + fromMs * 1_000,
+  endTime: START_MICROS + toMs * 1_000,
   status: 'OK',
   resource: { attributes: {} },
   attributes: {},

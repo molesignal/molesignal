@@ -502,7 +502,7 @@ fn retrigger_due(
         return (until.0 <= now.0).then_some(EscalationReason::SnoozeEnded);
     }
 
-    let wait = i64::from(policy?.ack_retrigger_secs?).saturating_mul(1_000_000);
+    let wait = policy?.ack_retrigger_time?;
     let acknowledged = incident.acknowledged_at?;
 
     (acknowledged.0.saturating_add(wait) <= now.0).then_some(EscalationReason::AckTimeout)
@@ -673,7 +673,7 @@ mod tests {
         assert_eq!(advanced[0].rule_id, Id::from_string("rule-3"));
     }
 
-    fn policy_waiting(secs: Option<u32>) -> EscalationPolicy {
+    fn policy_waiting(secs: Option<i64>) -> EscalationPolicy {
         EscalationPolicy {
             id: Id::from_string("pol-1"),
             org_id: Id::from_string("org-a"),
@@ -681,7 +681,7 @@ mod tests {
             steps: Vec::new(),
             repeat: false,
             max_loops: 1,
-            ack_retrigger_secs: secs,
+            ack_retrigger_time: secs.map(|secs| secs * 1_000_000),
             urgency_rule: Default::default(),
             escalate_low_urgency: false,
         }

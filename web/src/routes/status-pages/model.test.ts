@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { StatusPageIncident } from '@/api/statusPages';
+import { toMicros } from '@/lib/duration';
 
 import {
   affectedComponentNames,
@@ -44,9 +45,10 @@ describe('status page model', () => {
 
   it('defaults and bounds the configurable event history window', () => {
     expect(statusPageHistoryDays({})).toBe(90);
-    expect(statusPageHistoryDays({ historyDays: 30 })).toBe(30);
-    expect(statusPageHistoryDays({ historyDays: 0 })).toBe(90);
-    expect(statusPageHistoryDays({ historyDays: 366 })).toBe(90);
+    expect(statusPageHistoryDays({ historyWindow: toMicros(30, 'd') })).toBe(30);
+    expect(statusPageHistoryDays({ historyWindow: 0 })).toBe(90);
+    expect(statusPageHistoryDays({ historyWindow: toMicros(366, 'd') })).toBe(90);
+    expect(statusPageHistoryDays({ historyWindow: toMicros(30, 'd') + 1 })).toBe(90);
   });
 
   it('uses the resolved time when filtering historical incidents', () => {

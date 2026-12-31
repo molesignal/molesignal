@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { PageHeader } from '@/admin';
 import * as instanceApi from '@/api/instance';
+import { fromMicros, toMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { useActionAccess } from '@/product/actionAccess';
 import { ChromeButton } from '@/shell/chrome';
@@ -44,7 +45,7 @@ function toDraft(limits: instanceApi.SigninLimitSettings): Draft {
     source: String(limits.sourceFailures),
     account: String(limits.accountFailures),
     interval: String(limits.accountIntervalSecs),
-    lock: String(limits.lockMinutes),
+    lock: String(fromMicros(limits.lockTime, 'min')),
   };
 }
 
@@ -78,7 +79,7 @@ export function parseSigninLimits(draft: Draft): instanceApi.SigninLimitSettings
     sourceFailures: source,
     accountFailures: account,
     accountIntervalSecs: interval,
-    lockMinutes: lock,
+    lockTime: toMicros(lock, 'min'),
   };
 }
 

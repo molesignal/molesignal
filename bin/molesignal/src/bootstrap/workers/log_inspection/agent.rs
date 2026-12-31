@@ -103,7 +103,7 @@ impl ModelAgent {
             provider,
             row.base_url.clone(),
             key,
-            TransportOptions::from_timeout_ms(row.timeout_ms),
+            TransportOptions::from_timeout(row.timeout),
         )
         .map_err(|error| AgentFailure::Model(error.to_string()))?;
 

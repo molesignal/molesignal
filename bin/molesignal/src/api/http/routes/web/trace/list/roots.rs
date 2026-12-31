@@ -87,7 +87,7 @@ pub(super) async fn attach(
     };
 
     // A root begins when its trace does: the page's range is that of its starts.
-    let starts = rows.iter().map(|row| row.item.start_ns.div_euclid(1_000));
+    let starts = rows.iter().map(|row| row.item.start_time);
     let from = starts.clone().min().unwrap_or_default();
     let to = starts.max().unwrap_or_default().saturating_add(1);
 
@@ -224,15 +224,12 @@ mod tests {
     }
 
     fn row(trace_id: &str, root_span_id: &str) -> TraceListRow {
-        TraceListRow {
-            item: TraceListItem {
-                trace_id: trace_id.into(),
-                start_ns: 1_000_000,
-                ..Default::default()
-            },
-            duration_ns: 0,
-            root_span_id: root_span_id.into(),
-        }
+        let item = TraceListItem {
+            trace_id: trace_id.into(),
+            ..Default::default()
+        };
+
+        TraceListRow::new(item, 1_000_000, 0, root_span_id.into())
     }
 
     #[test]

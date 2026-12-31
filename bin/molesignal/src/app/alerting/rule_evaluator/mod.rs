@@ -6,7 +6,7 @@
 //! `tick(now)` 遍历 `rules.list_enabled()`，对本节点拥有的每条规则（多个 alert 节点按 `rule_id`
 //! 分担，见 [`WorkOwnership`]）：
 //! 1. 在 `[now - period, now]` 上执行规则查询（SQL 与 PromQL 各走自己的引擎），
-//!    包 `tokio::time::timeout(eval_timeout_secs)`。
+//!    包 `tokio::time::timeout(eval_timeout)`。
 //! 2. 把结果首行首列与阈值比较（单档 / 多档 / anomaly）得到一轮结论 `Decision`，并推进
 //!    `eval_state` 的连续命中、恢复与没有值的计数（见 `round`）。按列拆分的规则每组各比各的、
 //!    各记各的（见 `groups`）。
@@ -88,7 +88,7 @@ pub struct RuleEvaluator {
     incidents: Arc<dyn IncidentRepository>,
     eval_state: Arc<dyn AlertRuleEvalStateRepository>,
     query_engine: Arc<dyn QueryEngine>,
-    eval_timeout_secs: u32,
+    eval_timeout: Duration,
     /// incident grouping（可选）：仅当 [`with_grouping`](Self::with_grouping) 接上时启用。
     incident_groups: Option<Arc<dyn IncidentGroupRepository>>,
     semantic_groups: Option<Arc<dyn SemanticGroupRepository>>,
@@ -128,14 +128,14 @@ impl RuleEvaluator {
         incidents: Arc<dyn IncidentRepository>,
         eval_state: Arc<dyn AlertRuleEvalStateRepository>,
         query_engine: Arc<dyn QueryEngine>,
-        eval_timeout_secs: u32,
+        eval_timeout: Duration,
     ) -> Self {
         Self {
             rules,
             incidents,
             eval_state,
             query_engine,
-            eval_timeout_secs,
+            eval_timeout,
             incident_groups: None,
             semantic_groups: None,
             notify_engine: None,

@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import * as escalationsApi from '@/api/escalations';
 import * as schedulesApi from '@/api/schedules';
 import * as teamsApi from '@/api/teams';
+import { fromMicros, toMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { useActionAccess } from '@/product/actionAccess';
 import {
@@ -70,7 +71,8 @@ export function EscalationDrawer({
     setName(editing?.name ?? '');
     setRepeat(editing?.repeat ?? false);
     setMaxLoops(editing?.maxLoops ?? 1);
-    setAckRetrigger(editing?.ackRetriggerSecs ? String(editing.ackRetriggerSecs) : '');
+    // The select holds seconds; the policy carries microseconds.
+    setAckRetrigger(editing?.ackRetriggerTime ? String(fromMicros(editing.ackRetriggerTime, 's')) : '');
     setSteps(editing?.steps?.length ? editing.steps.map((s) => ({ ...s })) : [emptyStep()]);
     setUrgencyRule(editing?.urgencyRule ?? { mode: 'by_severity' });
     setEscalateLow(editing?.escalateLowUrgency ?? false);
@@ -116,7 +118,7 @@ export function EscalationDrawer({
         steps: cleanSteps,
         repeat,
         maxLoops: repeat ? Math.max(1, Math.floor(maxLoops) || 1) : 1,
-        ackRetriggerSecs: ackRetrigger ? Number(ackRetrigger) : null,
+        ackRetriggerTime: ackRetrigger ? toMicros(Number(ackRetrigger), 's') : null,
         urgencyRule: urgencyRule,
         escalateLowUrgency: escalateLow,
       };

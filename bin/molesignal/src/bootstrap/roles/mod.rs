@@ -78,7 +78,7 @@ pub fn plan_servers(roles: &[Role]) -> ServerPlan {
 /// 起前台 server 集合，任一退出/出错即 fail-loud 结束进程。
 pub async fn run(state: AppState, settings: &Settings) -> anyhow::Result<()> {
     let plan = plan_servers(&settings.node.roles);
-    let alive_window = settings.cluster.peer_timeout_secs as i64;
+    let alive_window = i64::try_from(settings.cluster.peer_timeout.as_secs()).unwrap_or(i64::MAX);
     let _sweeper = heartbeat::spawn_sweeper(state.cluster.repository.clone());
 
     // 开始服务时登记到集群成员表，退出前注销。
@@ -87,7 +87,7 @@ pub async fn run(state: AppState, settings: &Settings) -> anyhow::Result<()> {
         state.cluster.node_id.clone(),
         heartbeat::peer_roles(&settings.node.roles),
         settings.cluster.advertise_addr.clone(),
-        settings.cluster.heartbeat_interval_secs,
+        settings.cluster.heartbeat_interval,
     )
     .with_drain(state.cluster.drain.clone())
     .spawn();
@@ -161,7 +161,7 @@ pub async fn run(state: AppState, settings: &Settings) -> anyhow::Result<()> {
     {
         let heartbeat = heartbeat.clone();
         let drain = state.cluster.drain.clone();
-        let timeout = Duration::from_secs(settings.node.drain_timeout_secs.max(1) as u64);
+        let timeout = settings.node.drain_timeout.max(Duration::from_secs(1));
 
         let work = ShutdownWork {
             self_telemetry: state.telemetry.self_telemetry_runtime.clone(),

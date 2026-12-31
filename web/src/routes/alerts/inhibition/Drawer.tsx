@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 
 import * as inhibitionsApi from '@/api/inhibitions';
+import { fromMicros, toMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { useActionAccess } from '@/product/actionAccess';
 import { ChromeButton } from '@/shell/chrome';
@@ -204,8 +205,8 @@ export function InhibitRuleDrawer({
                   type="number"
                   min={0}
                   max={600}
-                  value={input.waitSecs}
-                  onChange={(event) => change({ waitSecs: Number(event.target.value) })}
+                  value={fromMicros(input.wait, 's')}
+                  onChange={(event) => change({ wait: toMicros(Number(event.target.value), 's') })}
                 />
               </FormField>
               <FormField label={t('inhibitions.fields.linger_secs')} hint={t('inhibitions.fields.linger_hint')}>
@@ -213,8 +214,8 @@ export function InhibitRuleDrawer({
                   type="number"
                   min={0}
                   max={3600}
-                  value={input.lingerSecs}
-                  onChange={(event) => change({ lingerSecs: Number(event.target.value) })}
+                  value={fromMicros(input.linger, 's')}
+                  onChange={(event) => change({ linger: toMicros(Number(event.target.value), 's') })}
                 />
               </FormField>
             </div>

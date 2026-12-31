@@ -316,7 +316,7 @@ pub(crate) async fn start(
         regenerate: false,
         dashboard: None,
         asked_at: Some(question.created_at.0),
-        deadline_secs: Some(u64::from(automation.timeout_secs)),
+        deadline_secs: Some(u64::try_from(automation.timeout / 1_000_000).unwrap_or(0)),
     }));
 
     let request = serde_json::to_value(&request)

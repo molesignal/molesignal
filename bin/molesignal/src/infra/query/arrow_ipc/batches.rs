@@ -26,11 +26,11 @@ use crate::infra::query::batches::{BatchStream, QueryBatches};
 pub struct Finished {
     pub returned_rows: u64,
     pub scanned_rows: u64,
-    pub took_ms: u64,
+    pub duration: u64,
 }
 
 /// The query's batches as the messages of an Arrow IPC stream: the schema, each batch the engine
-/// produces, a batch of no rows whose custom metadata holds `scannedRows` and `tookMs`, and the end
+/// produces, a batch of no rows whose custom metadata holds `scannedRows` and `duration`, and the end
 /// of the stream. `on_finish` is called when the end is written, not when the stream is cut short.
 ///
 /// The first batch is waited for here: a query that fails as it starts answers with its error
@@ -189,8 +189,8 @@ impl Encoder {
 
     fn finish(&mut self) -> Result<Bytes> {
         let mut writer = self.writer.take().expect("checked by next");
-        let took_ms = self.started.elapsed().as_millis() as u64;
-        let stats = json!({ "scannedRows": self.scanned_rows, "tookMs": took_ms });
+        let duration = self.started.elapsed().as_micros() as u64;
+        let stats = json!({ "scannedRows": self.scanned_rows, "duration": duration });
 
         writer
             .get_mut()
@@ -201,7 +201,7 @@ impl Encoder {
             on_finish(Finished {
                 returned_rows: self.returned_rows,
                 scanned_rows: self.scanned_rows,
-                took_ms,
+                duration,
             });
         }
 

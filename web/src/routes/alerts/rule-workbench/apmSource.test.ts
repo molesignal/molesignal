@@ -88,7 +88,7 @@ describe('APM alert source', () => {
       7,
     );
 
-    expect(result).toEqual({ columns: ['_timestamp', 'value'], rows: [[1, 5]], scannedRows: 1, tookMs: 7 });
+    expect(result).toEqual({ columns: ['_timestamp', 'value'], rows: [[1, 5]], scannedRows: 1, duration: 7 });
   });
 
   it('counts the error groups first seen in each bucket, and pages on the first new one', () => {

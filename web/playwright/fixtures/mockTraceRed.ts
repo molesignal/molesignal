@@ -198,15 +198,16 @@ function percentile(sorted: number[], share: number): number | null {
   return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(share * sorted.length) - 1))]!;
 }
 
+/** The figures of some requests; the Spans keep nanoseconds, the answer gives microseconds. */
 function figures(spans: MockSpan[]) {
-  const durations = spans.map((span) => Number(span.fields.duration_ns)).sort((a, b) => a - b);
+  const durations = spans.map((span) => Number(span.fields.duration_ns) / 1_000).sort((a, b) => a - b);
 
   return {
     requests: spans.length,
     errors: spans.filter(failed).length,
-    p50Ns: percentile(durations, 0.5),
-    p95Ns: percentile(durations, 0.95),
-    p99Ns: percentile(durations, 0.99),
+    p50Time: percentile(durations, 0.5),
+    p95Time: percentile(durations, 0.95),
+    p99Time: percentile(durations, 0.99),
   };
 }
 
@@ -262,8 +263,8 @@ function overview(params: URLSearchParams) {
     latency: [...latency]
       .sort(([a], [b]) => a - b)
       .map(([index, held]) => ({
-        fromNs: index === 0 ? 0 : EDGES[index]!,
-        toNs: EDGES[index + 1] ?? null,
+        fromTime: index === 0 ? 0 : EDGES[index]! / 1_000,
+        toTime: EDGES[index + 1] === undefined ? null : EDGES[index + 1]! / 1_000,
         requests: held.length,
         errors: held.filter(failed).length,
       })),
@@ -292,9 +293,9 @@ function breakdown(params: URLSearchParams) {
       value,
       ...figures(spans),
       series: byBar(spans, bars).map(([start, held]) => {
-        const { requests, errors, p95Ns } = figures(held);
+        const { requests, errors, p95Time } = figures(held);
 
-        return { startTime: start, requests, errors, p95Ns: p95Ns };
+        return { startTime: start, requests, errors, p95Time };
       }),
     })),
     more: ranked.length > 50,
@@ -307,7 +308,8 @@ const COMPARED = ['service.name', 'name', 'http.route', 'http.request.method', '
 /** The failed requests, or those that took at least `minDuration`, against the rest, field by field. */
 function comparison(params: URLSearchParams) {
   const errors = params.get('errors') === 'true';
-  const min = params.has('minDuration') ? Number(params.get('minDuration')) : null;
+  // `minDuration` is in microseconds; the Spans keep nanoseconds.
+  const min = params.has('minDuration') ? Number(params.get('minDuration')) * 1_000 : null;
   const chosen = (span: MockSpan) => (!errors || failed(span)) && (min === null || Number(span.fields.duration_ns) >= min);
   const spans = requestsOf(params);
   const selected = spans.filter(chosen);

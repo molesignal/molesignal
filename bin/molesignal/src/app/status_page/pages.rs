@@ -59,9 +59,9 @@ impl StatusPageService {
                 timezone: input.timezone,
                 language: input.language,
                 languages: input.languages,
-                history_days: input.history_days,
-                delivery_retention_days: input.delivery_retention_days,
-                private_session_days: input.private_session_days,
+                history_window: input.history_window,
+                delivery_retention: input.delivery_retention,
+                private_session_lifetime: input.private_session_lifetime,
                 visibility: input.visibility,
                 lifecycle: StatusPageLifecycle::Active,
                 archived_at: None,
@@ -109,9 +109,9 @@ impl StatusPageService {
                 timezone: input.timezone,
                 language: input.language,
                 languages: input.languages,
-                history_days: input.history_days,
-                delivery_retention_days: input.delivery_retention_days,
-                private_session_days: input.private_session_days,
+                history_window: input.history_window,
+                delivery_retention: input.delivery_retention,
+                private_session_lifetime: input.private_session_lifetime,
                 visibility: input.visibility,
                 lifecycle: existing.lifecycle,
                 archived_at: existing.archived_at,
@@ -254,9 +254,8 @@ impl StatusPageService {
         public_view: bool,
     ) -> Result<StatusPageSnapshot> {
         let now = TimestampMicros::now();
-        let query_days = page.history_days.max(1);
-        let history_window_micros = i64::from(query_days).saturating_mul(MICROS_PER_DAY);
-        let since = TimestampMicros(now.0.saturating_sub(history_window_micros));
+        let history_window = page.history_window.max(MICROS_PER_DAY);
+        let since = TimestampMicros(now.0.saturating_sub(history_window));
 
         let components = self
             .repository

@@ -6,8 +6,8 @@ use std::collections::HashSet;
 use domain::{
     alerting::incident::IncidentStatus,
     status_page::{
-        ComponentLifecycle, StatusPageEventList, StatusPageEventView, StatusPageIncident,
-        StatusPageIncidentKind, StatusPageIncidentUpdate, StatusPageLifecycle,
+        ComponentLifecycle, MICROS_PER_MINUTE, StatusPageEventList, StatusPageEventView,
+        StatusPageIncident, StatusPageIncidentKind, StatusPageIncidentUpdate, StatusPageLifecycle,
         StatusPagePublicationState,
     },
 };
@@ -21,17 +21,17 @@ use super::{
 /// New maintenance starts by itself at its planned start and reminds
 /// subscribers an hour before it, unless the request says otherwise.
 const DEFAULT_MAINTENANCE_AUTO_START: bool = true;
-const DEFAULT_MAINTENANCE_REMINDER_MINUTES: i32 = 60;
+const DEFAULT_MAINTENANCE_REMINDER_LEAD_TIME: i64 = 60 * MICROS_PER_MINUTE;
 
-/// Whether an event starts by itself, and how many minutes ahead it reminds
+/// Whether an event starts by itself, and how long ahead (in microseconds) it reminds
 /// subscribers. An incident does neither.
-fn planned_options(input: &StatusPageIncidentInput) -> (bool, i32) {
+fn planned_options(input: &StatusPageIncidentInput) -> (bool, i64) {
     match input.kind {
         StatusPageIncidentKind::Maintenance => (
             input.auto_start.unwrap_or(DEFAULT_MAINTENANCE_AUTO_START),
             input
-                .reminder_minutes
-                .unwrap_or(DEFAULT_MAINTENANCE_REMINDER_MINUTES),
+                .reminder_lead_time
+                .unwrap_or(DEFAULT_MAINTENANCE_REMINDER_LEAD_TIME),
         ),
         StatusPageIncidentKind::Incident => (false, 0),
     }
@@ -234,7 +234,7 @@ impl StatusPageService {
         input: StatusPageIncidentInput,
     ) -> Result<StatusPageIncident> {
         validate_incident_input(&input)?;
-        let (auto_start, reminder_minutes) = planned_options(&input);
+        let (auto_start, reminder_lead_time) = planned_options(&input);
         let source_started_at = self.validate_source_incident(org_id, &input).await?;
 
         let component_ids = self
@@ -301,7 +301,7 @@ impl StatusPageService {
             started_at,
             ended_at: None,
             auto_start,
-            reminder_minutes,
+            reminder_lead_time,
             published_at: (input.publication_state == StatusPagePublicationState::Published)
                 .then_some(now),
             created_at,
@@ -418,13 +418,13 @@ mod tests {
             component_ids: Vec::new(),
             started_at: None,
             auto_start: None,
-            reminder_minutes: None,
+            reminder_lead_time: None,
             next_update_at: None,
             notify_subscribers: true,
         }
     }
 
-    fn maintenance(auto_start: bool, reminder_minutes: i32) -> StatusPageIncident {
+    fn maintenance(auto_start: bool, reminder_lead_time: i64) -> StatusPageIncident {
         StatusPageIncident {
             id: Id("maintenance".into()),
             org_id: Id("org".into()),
@@ -441,7 +441,7 @@ mod tests {
             started_at: TimestampMicros(10),
             ended_at: None,
             auto_start,
-            reminder_minutes,
+            reminder_lead_time,
             published_at: Some(TimestampMicros(1)),
             created_at: TimestampMicros(1),
             updated_at: TimestampMicros(1),
@@ -452,11 +452,14 @@ mod tests {
     #[test]
     fn new_maintenance_starts_by_itself_and_reminds_an_hour_ahead() {
         let named_nothing = input(StatusPageIncidentKind::Maintenance);
-        assert_eq!(planned_options(&named_nothing), (true, 60));
+        assert_eq!(
+            planned_options(&named_nothing),
+            (true, 60 * MICROS_PER_MINUTE)
+        );
 
         let mut opted_out = input(StatusPageIncidentKind::Maintenance);
         opted_out.auto_start = Some(false);
-        opted_out.reminder_minutes = Some(0);
+        opted_out.reminder_lead_time = Some(0);
         assert_eq!(planned_options(&opted_out), (false, 0));
     }
 
@@ -464,7 +467,7 @@ mod tests {
     fn an_incident_neither_starts_by_itself_nor_reminds() {
         let mut incident = input(StatusPageIncidentKind::Incident);
         incident.auto_start = Some(true);
-        incident.reminder_minutes = Some(120);
+        incident.reminder_lead_time = Some(120 * MICROS_PER_MINUTE);
 
         assert_eq!(planned_options(&incident), (false, 0));
     }
@@ -476,8 +479,8 @@ mod tests {
         assert_eq!(planned_options(&unnamed), (false, 0));
 
         let mut named = input(StatusPageIncidentKind::Maintenance);
-        named.reminder_minutes = Some(1_440);
+        named.reminder_lead_time = Some(1_440 * MICROS_PER_MINUTE);
         named.keep_planned_options_of(&maintenance(false, 0));
-        assert_eq!(planned_options(&named), (false, 1_440));
+        assert_eq!(planned_options(&named), (false, 1_440 * MICROS_PER_MINUTE));
     }
 }

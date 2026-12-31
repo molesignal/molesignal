@@ -31,11 +31,11 @@ pub(super) struct Figures {
     /// `None` where failures cannot be told: the stream keeps no status, or
     /// the status is masked.
     pub(super) errors: Option<u64>,
-    /// How long the requests took, in nanoseconds. `None` without a request,
-    /// and where durations are masked.
-    pub(super) p50_ns: Option<f64>,
-    pub(super) p95_ns: Option<f64>,
-    pub(super) p99_ns: Option<f64>,
+    /// How long the requests took, in microseconds: estimates, so they keep
+    /// their fraction. `None` without a request, and where durations are masked.
+    pub(super) p50_time: Option<f64>,
+    pub(super) p95_time: Option<f64>,
+    pub(super) p99_time: Option<f64>,
 }
 
 /// The figures of one bar of the range.
@@ -47,13 +47,14 @@ pub(super) struct Bucket {
     pub(super) figures: Figures,
 }
 
-/// How many requests took from `from_ns` up to `to_ns`.
+/// How many requests took from `from_time` up to `to_time`, in microseconds.
+/// The shortest bars begin at a fraction of one, so the edges keep theirs.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct LatencyBar {
-    pub(super) from_ns: i64,
+    pub(super) from_time: f64,
     /// `None` for the last bar, which holds every longer duration.
-    pub(super) to_ns: Option<i64>,
+    pub(super) to_time: Option<f64>,
     pub(super) requests: u64,
     pub(super) errors: Option<u64>,
 }
@@ -76,7 +77,7 @@ pub(super) struct Point {
     pub(super) start_time: i64,
     pub(super) requests: u64,
     pub(super) errors: Option<u64>,
-    pub(super) p95_ns: Option<f64>,
+    pub(super) p95_time: Option<f64>,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -179,9 +180,9 @@ fn figures(columns: &[String], row: &[Value]) -> Result<Figures> {
     Ok(Figures {
         requests,
         errors: failures(at(ERRORS), requests),
-        p50_ns: at(P50).and_then(duration),
-        p95_ns: at(P95).and_then(duration),
-        p99_ns: at(P99).and_then(duration),
+        p50_time: at(P50).and_then(duration),
+        p95_time: at(P95).and_then(duration),
+        p99_time: at(P99).and_then(duration),
     })
 }
 
@@ -237,14 +238,14 @@ fn latency(result: &QueryResult) -> Result<Vec<LatencyBar>> {
 
         bars.push(LatencyBar {
             // The first bar holds whatever is shorter than its end too.
-            from_ns: if index == 0 { 0 } else { from },
-            to_ns: edges.get(index + 1).copied(),
+            from_time: if index == 0 { 0.0 } else { micros(from) },
+            to_time: edges.get(index + 1).copied().map(micros),
             requests,
             errors: failures(errors_at.and_then(|at| row.get(at)), requests),
         });
     }
 
-    bars.sort_by_key(|bar| bar.from_ns);
+    bars.sort_by(|left, right| left.from_time.total_cmp(&right.from_time));
 
     Ok(bars)
 }
@@ -305,7 +306,7 @@ fn follow(groups: &mut [Group], result: &QueryResult, plan: &BucketPlan) -> Resu
             start_time: start_micros,
             requests,
             errors: failures(errors_at.and_then(|at| row.get(at)), requests),
-            p95_ns: slowest_at.and_then(|at| row.get(at)).and_then(duration),
+            p95_time: slowest_at.and_then(|at| row.get(at)).and_then(duration),
         });
     }
 
@@ -335,8 +336,17 @@ fn count(value: &Value) -> Option<u64> {
     })
 }
 
+/// A duration the statements read in nanoseconds, in microseconds.
 fn duration(value: &Value) -> Option<f64> {
-    value.as_f64().filter(|number| number.is_finite())
+    value
+        .as_f64()
+        .filter(|number| number.is_finite())
+        .map(|nanos| nanos / 1_000.0)
+}
+
+/// An edge of the duration bars, kept in nanoseconds, in microseconds.
+fn micros(nanos: i64) -> f64 {
+    nanos as f64 / 1_000.0
 }
 
 /// A value as a group names it. Text is itself; a number or a flag that

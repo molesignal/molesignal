@@ -104,7 +104,7 @@ pub(super) struct TraceRedQuery {
     scope: RedScope,
     /// The field a breakdown groups the requests by.
     by: Option<String>,
-    /// A comparison's chosen requests: those that took at least this many nanoseconds,
+    /// A comparison's chosen requests: those that took at least this many microseconds,
     min_duration: Option<i64>,
     /// less than this many,
     max_duration: Option<i64>,

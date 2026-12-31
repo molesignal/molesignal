@@ -27,6 +27,7 @@ import {
   refreshInterval,
   runAsName,
   scheduleLabel,
+  windowSeconds,
 } from './model';
 import { RunList } from './RunList';
 import { RunReport } from './RunReport';
@@ -267,7 +268,7 @@ function statement(t: TFunction<'logs'>, inspection: LogInspection): string {
   const parts = [
     scheduleLabel(t, inspection.schedule),
     inspection.stream,
-    t('inspections.cells.window', { duration: durationLabel(t, inspection.windowSecs) }),
+    t('inspections.cells.window', { duration: durationLabel(t, windowSeconds(inspection)) }),
     t('inspections.detail.run_as', { name: runAsName(inspection) }),
     inspection.enabled && inspection.nextRunAt
       ? t('inspections.detail.next_run', {

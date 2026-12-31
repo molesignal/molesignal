@@ -110,8 +110,8 @@ test.describe('Explorer page sizes', () => {
       traceId: `7c1f0e${String(index).padStart(6, '0')}a94b4d2e8f3a5b6c7d8e`,
       operation: index % 3 === 0 ? 'POST /api/v1/checkout' : 'GET /api/v1/cart',
       service: 'gateway',
-      startNs: (now - 5_000 - index * 100) * 1_000_000,
-      durationMs: 12 + (index % 400),
+      startTime: (now - 5_000 - index * 100) * 1_000,
+      duration: (12 + (index % 400)) * 1_000,
       spanCount: 3 + (index % 9),
       errorCount: index % 40 === 3 ? 1 : 0,
     }));

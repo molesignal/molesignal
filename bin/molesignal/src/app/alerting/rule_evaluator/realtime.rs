@@ -26,7 +26,7 @@ impl RuleEvaluator {
             columns: vec!["count".to_owned()],
             rows: vec![vec![json!(count)]],
             scanned_rows: count,
-            took_ms: 0,
+            duration: 0,
             federation: None,
         };
 

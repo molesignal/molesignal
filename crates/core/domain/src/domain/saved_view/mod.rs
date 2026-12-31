@@ -18,7 +18,8 @@ pub struct SavedView {
     pub name: String,
     pub language: QueryLanguage,
     pub statement: String,
-    pub time_range_secs: u32,
+    /// 回看时长（微秒）。
+    pub time_range: i64,
     pub stream: Option<String>,
     pub tags: Vec<String>,
     pub pinned: bool,

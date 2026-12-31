@@ -2,6 +2,7 @@ import { CalendarCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import type { ServiceLevelObjective, SloDay } from '@/api/apmSlo';
+import { fromMicros } from '@/lib/duration';
 import { DATE_PATTERNS, useTimeFormatter, zonedMoment } from '@/lib/time';
 
 import { formatSli } from './model';
@@ -27,8 +28,9 @@ export function SloDays({ slo, history, now }: { slo: ServiceLevelObjective; his
   const { dateFormat } = useTimeFormatter();
   const byDay = new Map(history.map((day) => [Math.floor(day.dayStart / DAY_MICROS), day]));
   const today = Math.floor(now / DAY_MICROS);
-  const days = Array.from({ length: slo.windowDays }, (_, index) => {
-    const day = today - slo.windowDays + 1 + index;
+  const windowDays = Math.round(fromMicros(slo.window, 'd'));
+  const days = Array.from({ length: windowDays }, (_, index) => {
+    const day = today - windowDays + 1 + index;
     const sli = byDay.get(day)?.sli ?? null;
     const state: DayState = sli === null ? 'no_data' : sli >= slo.objective ? 'met' : 'missed';
     return { start: day * DAY_MICROS, sli, state };

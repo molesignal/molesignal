@@ -19,7 +19,7 @@ const DNS_RESPONSE_CODES: &[&str] = &[
     "NOERROR", "FORMERR", "SERVFAIL", "NXDOMAIN", "NOTIMP", "REFUSED",
 ];
 
-pub(super) fn validate_icmp(spec: &IcmpSpec, timeout_millis: u32) -> Result<()> {
+pub(super) fn validate_icmp(spec: &IcmpSpec, timeout: i64) -> Result<()> {
     if spec.host.trim().is_empty() {
         return Err(Error::invalid("ICMP host is required"));
     }
@@ -43,7 +43,7 @@ pub(super) fn validate_icmp(spec: &IcmpSpec, timeout_millis: u32) -> Result<()> 
     // The pings go out one interval apart, and all of them within the timeout.
     let spread = u64::from(spec.count.saturating_sub(1)) * u64::from(spec.interval_millis);
 
-    if spread >= u64::from(timeout_millis) {
+    if spread.saturating_mul(1_000) >= u64::try_from(timeout).unwrap_or(0) {
         return Err(Error::invalid(
             "ICMP pings take longer than the timeout allows: send fewer, closer together, or raise the timeout",
         ));
@@ -102,10 +102,10 @@ mod tests {
 
     #[test]
     fn pings_fit_in_the_timeout() {
-        assert!(validate_icmp(&icmp(5, 1_000), 10_000).is_ok());
-        assert!(validate_icmp(&icmp(5, 3_000), 10_000).is_err());
-        assert!(validate_icmp(&icmp(0, 100), 10_000).is_err());
-        assert!(validate_icmp(&icmp(21, 100), 10_000).is_err());
+        assert!(validate_icmp(&icmp(5, 1_000), 10_000_000).is_ok());
+        assert!(validate_icmp(&icmp(5, 3_000), 10_000_000).is_err());
+        assert!(validate_icmp(&icmp(0, 100), 10_000_000).is_err());
+        assert!(validate_icmp(&icmp(21, 100), 10_000_000).is_err());
     }
 
     #[test]

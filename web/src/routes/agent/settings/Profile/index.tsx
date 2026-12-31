@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { AgentProfile } from '@/api/agent';
 import type { ModelProvider } from '@/api/agent/modelProviders';
+import { fromMicros } from '@/lib/duration';
 import { ProductState } from '@/product/states';
 import { cn } from '@/shell/lib/cn';
 import { Badge } from '@/shell/ui/badge';
@@ -181,7 +182,7 @@ export function ProfilesPanel({
                       label={t('settings.profiles.summary.runtime')}
                       value={t('settings.profiles.runtime_summary', {
                         minutes: Math.round(
-                          profile.maxInvestigationSecs / 60,
+                          fromMicros(profile.maxInvestigationTime, 'min'),
                         ),
                         calls: profile.maxToolCalls,
                       })}

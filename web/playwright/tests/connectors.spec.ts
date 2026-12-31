@@ -24,7 +24,7 @@ const SECRETS = [
   'hmacSecret',
 ];
 
-type Check = { ok: boolean; code: string; detail?: string; elapsedMs: number };
+type Check = { ok: boolean; code: string; detail?: string; elapsedTime: number };
 
 /** What the server works out from a configuration: where an HTTP destination points. */
 function withDerived(kind: string, config: Record<string, unknown>): Record<string, unknown> {
@@ -91,7 +91,7 @@ async function mountConnectors(page: Page, seed: Stored[] = [], checks: Check[] 
   // Registered after the route for one connector, so they answer first.
   await page.route('**/api/v1/connectors/test', (route) => {
     tests.push(route.request().postDataJSON() as Record<string, unknown>);
-    const check = checks[Math.min(tests.length, checks.length) - 1] ?? { ok: true, code: 'ok', elapsedMs: 1 };
+    const check = checks[Math.min(tests.length, checks.length) - 1] ?? { ok: true, code: 'ok', elapsedTime: 1_000 };
     return route.fulfill({ json: check });
   });
   await page.route('**/api/v1/connectors/aws-external-id', (route) =>
@@ -271,7 +271,7 @@ test.describe('Connectors', () => {
   });
 
   test('reads the new objects of a bucket, and tests it without writing there', async ({ page }) => {
-    const backend = await mountConnectors(page, [], [{ ok: true, code: 'ok', elapsedMs: 12 }]);
+    const backend = await mountConnectors(page, [], [{ ok: true, code: 'ok', elapsedTime: 12_000 }]);
     await page.goto('/pipelines/connectors');
 
     await page.getByRole('button', { name: 'Add a source' }).click();
@@ -324,8 +324,8 @@ test.describe('Connectors', () => {
 
   test('tests the settings before they are saved, and says what went wrong', async ({ page }) => {
     const backend = await mountConnectors(page, [], [
-      { ok: false, code: 'denied', detail: 's3 put: <Code>AccessDenied</Code> Access Denied', elapsedMs: 180 },
-      { ok: true, code: 'ok', elapsedMs: 95 },
+      { ok: false, code: 'denied', detail: 's3 put: <Code>AccessDenied</Code> Access Denied', elapsedTime: 180_000 },
+      { ok: true, code: 'ok', elapsedTime: 95_000 },
     ]);
     await page.goto('/pipelines/connectors');
 

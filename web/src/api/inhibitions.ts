@@ -4,7 +4,7 @@ import type { InhibitRule, Severity } from '@/types/alerting';
 /** Create/update payload — the backend sets `id`/`orgId`/`createdBy` and counts `inhibiting`. */
 export type InhibitRuleInput = Pick<
   InhibitRule,
-  'name' | 'enabled' | 'source' | 'target' | 'equal' | 'moreSevereOnly' | 'waitSecs' | 'lingerSecs' | 'comment'
+  'name' | 'enabled' | 'source' | 'target' | 'equal' | 'moreSevereOnly' | 'wait' | 'linger' | 'comment'
 >;
 
 /** One incident a rule would hold back now, and the one that would hold it back. */

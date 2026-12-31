@@ -179,7 +179,7 @@ describe('RUM alert source', () => {
       metric: 'lcp_p75' as RumAlertMetric,
       unit: 'milliseconds',
       minSamples: 50,
-      periodSecs: 900,
+      period: 900_000_000,
       from: 0,
       to: 3,
       points: [
@@ -197,7 +197,7 @@ describe('RUM alert source', () => {
         [2, 3_100],
       ],
       scannedRows: 2,
-      tookMs: 7,
+      duration: 7,
     });
   });
 });

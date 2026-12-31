@@ -4,6 +4,7 @@ import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 
 import * as mutesApi from '@/api/mutes';
+import { toMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { useActionAccess } from '@/product/actionAccess';
 import { ChromeButton } from '@/shell/chrome';
@@ -58,7 +59,7 @@ export function IncidentSilenceDialog({
   const silence = useMutation({
     mutationFn: () =>
       mutesApi.silenceIncident(incidentId!, {
-        durationSecs: Number(durationSecs),
+        duration: toMicros(Number(durationSecs), 's'),
         comment: comment.trim(),
       }),
     onSuccess: async () => {

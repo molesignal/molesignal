@@ -4,9 +4,10 @@
 use domain::status_page::{
     ComponentDependency, ComponentKind, ComponentLifecycle, ComponentStatus, ComponentVisibility,
     DependencyHealth, DependencyMode, DependencyStatus, HealthCause, IncidentImpact,
-    PublicIncidentStatus, StatusPage, StatusPageComponent, StatusPageComponentStatusEvent,
-    StatusPageIncident, StatusPageIncidentKind, StatusPageIncidentUpdate, StatusPageLifecycle,
-    StatusPagePostmortem, StatusPagePublicationState, StatusPageVisibility,
+    MICROS_PER_DAY, MICROS_PER_MINUTE, PublicIncidentStatus, StatusPage, StatusPageComponent,
+    StatusPageComponentStatusEvent, StatusPageIncident, StatusPageIncidentKind,
+    StatusPageIncidentUpdate, StatusPageLifecycle, StatusPagePostmortem,
+    StatusPagePublicationState, StatusPageVisibility,
 };
 use kernel::{Error, Result, ids::Id, time::TimestampMicros};
 use sqlx::{Row, types::Json};
@@ -37,6 +38,31 @@ pub(super) const INCIDENT_COLS: &str = "id, org_id, status_page_id, source_incid
 pub(super) const UPDATE_COLS: &str = "id, org_id, status_page_id, incident_id, status, message,
     created_at, next_update_at, notify_subscribers";
 
+/// A duration column kept in whole days, as microseconds.
+fn days_column(row: &sqlx::postgres::PgRow, column: &str) -> Result<i64> {
+    let days: i32 = row.try_get(column).map_err(super::sqlx_err)?;
+
+    Ok(i64::from(days) * MICROS_PER_DAY)
+}
+
+/// A duration column kept in whole minutes, as microseconds.
+fn minutes_column(row: &sqlx::postgres::PgRow, column: &str) -> Result<i64> {
+    let minutes: i32 = row.try_get(column).map_err(super::sqlx_err)?;
+
+    Ok(i64::from(minutes) * MICROS_PER_MINUTE)
+}
+
+/// Microseconds as the whole days a duration column keeps; validation allows only whole days.
+pub(super) fn days(micros: i64) -> i32 {
+    i32::try_from(micros / MICROS_PER_DAY).unwrap_or(i32::MAX)
+}
+
+/// Microseconds as the whole minutes a duration column keeps; validation allows only whole
+/// minutes.
+pub(super) fn minutes(micros: i64) -> i32 {
+    i32::try_from(micros / MICROS_PER_MINUTE).unwrap_or(i32::MAX)
+}
+
 pub(super) fn row_to_page(row: sqlx::postgres::PgRow) -> Result<StatusPage> {
     let visibility: String = row.try_get("visibility").map_err(super::sqlx_err)?;
     let lifecycle: String = row.try_get("lifecycle").map_err(super::sqlx_err)?;
@@ -54,13 +80,9 @@ pub(super) fn row_to_page(row: sqlx::postgres::PgRow) -> Result<StatusPage> {
         timezone: row.try_get("timezone").map_err(super::sqlx_err)?,
         language,
         languages,
-        history_days: row.try_get("history_days").map_err(super::sqlx_err)?,
-        delivery_retention_days: row
-            .try_get("delivery_retention_days")
-            .map_err(super::sqlx_err)?,
-        private_session_days: row
-            .try_get("private_session_days")
-            .map_err(super::sqlx_err)?,
+        history_window: days_column(&row, "history_days")?,
+        delivery_retention: days_column(&row, "delivery_retention_days")?,
+        private_session_lifetime: days_column(&row, "private_session_days")?,
         visibility: StatusPageVisibility::parse(&visibility).ok_or_else(|| {
             Error::internal(format!("unknown status page visibility: {visibility}"))
         })?,
@@ -225,7 +247,7 @@ pub(super) fn row_to_incident(row: sqlx::postgres::PgRow) -> Result<StatusPageIn
             .map_err(super::sqlx_err)?,
         ended_at: ended_at.map(TimestampMicros),
         auto_start: row.try_get("auto_start").map_err(super::sqlx_err)?,
-        reminder_minutes: row.try_get("reminder_minutes").map_err(super::sqlx_err)?,
+        reminder_lead_time: minutes_column(&row, "reminder_minutes")?,
         published_at: row
             .try_get::<Option<TimestampMicros>, _>("published_at")
             .map_err(super::sqlx_err)?,

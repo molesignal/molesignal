@@ -26,7 +26,7 @@ fn due(id: &str) -> LogInspection {
         name: id.into(),
         stream: "app_logs".into(),
         statement: String::new(),
-        window_secs: 3600,
+        window: 3_600_000_000,
         requirements: String::new(),
         schedule: InspectionSchedule::Interval { every_minutes: 60 },
         timezone: "UTC".into(),
@@ -66,7 +66,7 @@ fn fixture(inspections: Vec<LogInspection>, model: Model, concurrent_runs: usize
         InspectionLimits {
             concurrent_runs,
             run_timeout: Duration::from_millis(200),
-            ..InspectionLimits::new(3600, 20, 2, 300, 30)
+            ..InspectionLimits::from_settings(&settings::LogInspectionSettings::default())
         },
     ));
 

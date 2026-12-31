@@ -71,7 +71,7 @@ pub fn spawn_compactor_loop(
     let settings = compactor.settings();
     let max = settings.max_concurrent_groups.max(1) as usize;
     let sem = Arc::new(Semaphore::new(max));
-    let interval = Duration::from_secs(settings.interval_secs.max(1) as u64);
+    let interval = settings.interval.max(Duration::from_secs(1));
 
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(interval.min(CHANGED_SWEEP_INTERVAL));
@@ -314,7 +314,7 @@ mod tests {
             Arc::new(ParquetWriter::new(store.clone())),
             store,
             CompactorSettings::default(),
-            3600,
+            std::time::Duration::from_secs(3600),
         ))
     }
 

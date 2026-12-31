@@ -3,7 +3,7 @@
 
 //! `[cache]` —— 进程内缓存与远端 ObjectStore 的本地 range-block 缓存。
 
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
@@ -13,12 +13,13 @@ const MIB: u64 = 1024 * 1024;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CacheLayerSettings {
     pub capacity: u64,
-    pub ttl_secs: u64,
+    #[serde(with = "crate::config::duration")]
+    pub ttl: Duration,
 }
 
 impl CacheLayerSettings {
-    pub const fn new(capacity: u64, ttl_secs: u64) -> Self {
-        Self { capacity, ttl_secs }
+    pub const fn new(capacity: u64, ttl: Duration) -> Self {
+        Self { capacity, ttl }
     }
 }
 
@@ -50,11 +51,11 @@ pub struct CacheSettings {
 }
 
 fn default_index_handle_cache() -> CacheLayerSettings {
-    CacheLayerSettings::new(10_000, 600)
+    CacheLayerSettings::new(10_000, Duration::from_secs(600))
 }
 
 fn default_query_result_cache() -> CacheLayerSettings {
-    CacheLayerSettings::new(1_000, 60)
+    CacheLayerSettings::new(1_000, Duration::from_secs(60))
 }
 
 impl Default for CacheSettings {
@@ -137,23 +138,26 @@ impl TantivySearcherCacheSettings {
 pub struct TantivyResultCacheSettings {
     #[serde(default = "default_tantivy_result_capacity")]
     pub capacity: u64,
-    #[serde(default = "default_tantivy_result_ttl_secs")]
-    pub ttl_secs: u32,
+    #[serde(
+        default = "default_tantivy_result_ttl",
+        with = "crate::config::duration"
+    )]
+    pub ttl: Duration,
 }
 
 fn default_tantivy_result_capacity() -> u64 {
     1_000_000
 }
 
-fn default_tantivy_result_ttl_secs() -> u32 {
-    600
+fn default_tantivy_result_ttl() -> Duration {
+    Duration::from_secs(600)
 }
 
 impl Default for TantivyResultCacheSettings {
     fn default() -> Self {
         Self {
             capacity: default_tantivy_result_capacity(),
-            ttl_secs: default_tantivy_result_ttl_secs(),
+            ttl: default_tantivy_result_ttl(),
         }
     }
 }
@@ -166,8 +170,11 @@ impl Default for TantivyResultCacheSettings {
 pub struct TantivyFooterCacheSettings {
     #[serde(default = "default_tantivy_footer_capacity")]
     pub capacity: u64,
-    #[serde(default = "default_tantivy_footer_ttl_secs")]
-    pub ttl_secs: u32,
+    #[serde(
+        default = "default_tantivy_footer_ttl",
+        with = "crate::config::duration"
+    )]
+    pub ttl: Duration,
 }
 
 fn default_tantivy_footer_capacity() -> u64 {
@@ -176,15 +183,15 @@ fn default_tantivy_footer_capacity() -> u64 {
     100_000
 }
 
-fn default_tantivy_footer_ttl_secs() -> u32 {
-    3600
+fn default_tantivy_footer_ttl() -> Duration {
+    Duration::from_secs(3600)
 }
 
 impl Default for TantivyFooterCacheSettings {
     fn default() -> Self {
         Self {
             capacity: default_tantivy_footer_capacity(),
-            ttl_secs: default_tantivy_footer_ttl_secs(),
+            ttl: default_tantivy_footer_ttl(),
         }
     }
 }

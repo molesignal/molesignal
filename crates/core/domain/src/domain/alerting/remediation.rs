@@ -26,7 +26,8 @@ pub use preapproval::{PreapprovalRepository, PreapprovalState, RemediationPreapp
 pub const MAX_REMEDIATION_PARAMETERS: usize = 10;
 pub const MAX_REMEDIATION_TEXT_CHARS: usize = 2_000;
 pub const MAX_REMEDIATION_BODY_CHARS: usize = 16_384;
-pub const MAX_VERIFY_AFTER_SECS: u32 = 86_400;
+/// 执行后最晚多久验证：24 小时，微秒。
+pub const MAX_VERIFY_AFTER: i64 = 86_400 * 1_000_000;
 
 /// 一个参数的取值最多多少字。
 pub const MAX_PARAMETER_VALUE_CHARS: usize = 500;
@@ -184,9 +185,9 @@ pub struct RemediationAction {
     pub team_ids: Vec<Id>,
     #[serde(default)]
     pub risk: RemediationRisk,
-    /// 执行后多少秒验证；0 不验证。
+    /// 执行后多久验证（微秒）；0 不验证。
     #[serde(default)]
-    pub verify_after_secs: u32,
+    pub verify_after: i64,
     #[serde(default)]
     pub verify_by: VerifyBy,
     pub enabled: bool,
@@ -264,10 +265,8 @@ impl RemediationAction {
             keys.push(parameter.key.clone());
         }
 
-        if self.verify_after_secs > MAX_VERIFY_AFTER_SECS {
-            return Err(Error::invalid(format!(
-                "verify_after_secs is at most {MAX_VERIFY_AFTER_SECS}"
-            )));
+        if !(0..=MAX_VERIFY_AFTER).contains(&self.verify_after) {
+            return Err(Error::invalid("verifyAfter is between 0 and 24 hours"));
         }
 
         match &mut self.target {
@@ -600,7 +599,7 @@ mod tests {
             services: vec!["checkout".into()],
             team_ids: Vec::new(),
             risk: RemediationRisk::L2,
-            verify_after_secs: 300,
+            verify_after: 300_000_000,
             verify_by: VerifyBy::IncidentResolved,
             enabled: true,
             secrets_set: Vec::new(),

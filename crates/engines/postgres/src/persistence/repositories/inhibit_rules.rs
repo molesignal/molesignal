@@ -39,8 +39,8 @@ fn row_to(row: sqlx::postgres::PgRow) -> Result<InhibitRule> {
         target: target.0,
         equal: equal.0,
         more_severe_only: row.try_get("more_severe_only").map_err(sqlx_err)?,
-        wait_secs: u32::try_from(wait_secs).unwrap_or_default(),
-        linger_secs: u32::try_from(linger_secs).unwrap_or_default(),
+        wait: i64::from(wait_secs.max(0)) * 1_000_000,
+        linger: i64::from(linger_secs.max(0)) * 1_000_000,
         comment: row.try_get("comment").map_err(sqlx_err)?,
         created_by: row
             .try_get::<Option<String>, _>("created_by")
@@ -53,6 +53,11 @@ fn row_to(row: sqlx::postgres::PgRow) -> Result<InhibitRule> {
             .try_get::<TimestampMicros, _>("updated_at")
             .map_err(sqlx_err)?,
     })
+}
+
+/// 列里存秒，规则里是微秒。
+fn column_secs(micros: i64) -> i32 {
+    i32::try_from(micros / 1_000_000).unwrap_or(i32::MAX)
 }
 
 #[async_trait]
@@ -72,8 +77,8 @@ impl InhibitRuleRepository for PgInhibitRuleRepository {
         .bind(Json(&rule.target))
         .bind(Json(&rule.equal))
         .bind(rule.more_severe_only)
-        .bind(i32::try_from(rule.wait_secs).unwrap_or(i32::MAX))
-        .bind(i32::try_from(rule.linger_secs).unwrap_or(i32::MAX))
+        .bind(column_secs(rule.wait))
+        .bind(column_secs(rule.linger))
         .bind(&rule.comment)
         .bind(rule.created_by.as_ref().map(|id| id.0.clone()))
         .bind(rule.created_at)
@@ -100,8 +105,8 @@ impl InhibitRuleRepository for PgInhibitRuleRepository {
         .bind(Json(&rule.target))
         .bind(Json(&rule.equal))
         .bind(rule.more_severe_only)
-        .bind(i32::try_from(rule.wait_secs).unwrap_or(i32::MAX))
-        .bind(i32::try_from(rule.linger_secs).unwrap_or(i32::MAX))
+        .bind(column_secs(rule.wait))
+        .bind(column_secs(rule.linger))
         .bind(&rule.comment)
         .bind(rule.updated_at)
         .bind(&rule.org_id.0)

@@ -4,7 +4,7 @@
 //! 暂缓：先放一放，到点退回未确认、重新通知负责人（由调度器做，见 [`super::super::dispatcher`]）。
 
 use domain::alerting::{
-    handling::{MAX_SNOOZE_SECS, MIN_SNOOZE_SECS},
+    handling::{MAX_SNOOZE, MIN_SNOOZE},
     incident::{Incident, IncidentStatus},
     timeline::TimelineKind,
 };
@@ -14,17 +14,10 @@ use serde_json::json;
 use super::{Actor, IncidentActions, check_actionable};
 
 impl IncidentActions {
-    /// 暂缓 `duration_secs` 秒。未确认的事件先由暂缓的人确认。
-    pub async fn snooze(
-        &self,
-        actor: &Actor,
-        incident_id: &Id,
-        duration_secs: u32,
-    ) -> Result<Incident> {
-        if !(MIN_SNOOZE_SECS..=MAX_SNOOZE_SECS).contains(&duration_secs) {
-            return Err(Error::invalid(format!(
-                "a snooze lasts between {MIN_SNOOZE_SECS} and {MAX_SNOOZE_SECS} seconds"
-            )));
+    /// 暂缓 `duration` 微秒。未确认的事件先由暂缓的人确认。
+    pub async fn snooze(&self, actor: &Actor, incident_id: &Id, duration: i64) -> Result<Incident> {
+        if !(MIN_SNOOZE..=MAX_SNOOZE).contains(&duration) {
+            return Err(Error::invalid("a snooze lasts between 1 minute and 7 days"));
         }
 
         let current = self.get(actor, incident_id).await?;
@@ -36,12 +29,7 @@ impl IncidentActions {
                 .await?;
         }
 
-        let until = TimestampMicros(
-            actor
-                .at
-                .0
-                .saturating_add(i64::from(duration_secs) * 1_000_000),
-        );
+        let until = TimestampMicros(actor.at.0.saturating_add(duration));
 
         let incident = self
             .modify(actor, incident_id, |incident| {
@@ -63,7 +51,7 @@ impl IncidentActions {
             actor,
             &incident,
             TimelineKind::Snoozed,
-            json!({ "until": until, "durationSecs": duration_secs }),
+            json!({ "until": until, "durationSecs": duration / 1_000_000 }),
         )
         .await;
 

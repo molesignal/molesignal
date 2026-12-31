@@ -64,8 +64,8 @@ export interface LogInspection {
   stream: string;
   /** The query as it was written on the Logs page; empty for every log of the stream. */
   statement: string;
-  /** How much time before the run each run looks over. */
-  windowSecs: number;
+  /** How much time before the run each run looks over, in microseconds. */
+  window: number;
   requirements: string;
   schedule: InspectionSchedule;
   /** IANA name of the time zone the schedule and the notifications are written in. */
@@ -96,7 +96,8 @@ export interface LogInspectionInput {
   name: string;
   stream: string;
   statement: string;
-  windowSecs: number;
+  /** Microseconds. */
+  window: number;
   requirements: string;
   schedule: InspectionSchedule;
   timezone: string;
@@ -152,10 +153,13 @@ export interface LogInspectionRun {
 
 /** What the instance allows scheduled inspections to use. */
 export interface InspectionLimits {
-  minIntervalSecs: number;
+  /** The shortest period between runs, in microseconds. */
+  minInterval: number;
   maxPerOrg: number;
-  runTimeoutSecs: number;
-  reportRetentionDays: number;
+  /** Microseconds. */
+  runTimeout: number;
+  /** How long reports are kept, in microseconds. */
+  reportRetention: number;
 }
 
 const BASE = '/logs/inspections';

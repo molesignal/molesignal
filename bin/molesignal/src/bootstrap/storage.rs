@@ -186,12 +186,15 @@ impl StorageRuntime {
                 core.registry.clone(),
                 core.node_id.clone(),
                 PeerRole::Intake,
-                Duration::from_secs(u64::from(settings.cluster.peer_timeout_secs.max(1))),
+                settings.cluster.peer_timeout.max(Duration::from_secs(1)),
             );
 
-            let _watch = ownership.spawn_watch(Duration::from_secs(u64::from(
-                settings.cluster.heartbeat_interval_secs.max(1),
-            )));
+            let _watch = ownership.spawn_watch(
+                settings
+                    .cluster
+                    .heartbeat_interval
+                    .max(Duration::from_secs(1)),
+            );
 
             let _takeover_handle =
                 worker.spawn_takeover_loop(ownership, settings.wal.takeover_interval());
@@ -200,7 +203,7 @@ impl StorageRuntime {
         let _probe_handle = crate::bootstrap::roles::health_probe::spawn_probe(
             core.store.clone(),
             probe.clone(),
-            settings.object_store.health_probe_interval_secs,
+            settings.object_store.health_probe_interval,
         );
 
         let vrl_executor = Arc::new(function_runtime::VrlFunctionExecutor::new());
@@ -326,7 +329,7 @@ impl StorageRuntime {
             parquet_writer,
             core.store.clone(),
             settings.compactor.clone(),
-            settings.storage.gc.grace_period_secs,
+            settings.storage.gc.grace_period,
         ));
 
         let investigation_blobs: Arc<
@@ -343,12 +346,15 @@ impl StorageRuntime {
                 core.registry.clone(),
                 core.node_id.clone(),
                 PeerRole::Compactor,
-                Duration::from_secs(u64::from(settings.cluster.peer_timeout_secs.max(1))),
+                settings.cluster.peer_timeout.max(Duration::from_secs(1)),
             );
 
-            let _watch = ownership.spawn_watch(Duration::from_secs(u64::from(
-                settings.cluster.heartbeat_interval_secs.max(1),
-            )));
+            let _watch = ownership.spawn_watch(
+                settings
+                    .cluster
+                    .heartbeat_interval
+                    .max(Duration::from_secs(1)),
+            );
 
             ownership
         });

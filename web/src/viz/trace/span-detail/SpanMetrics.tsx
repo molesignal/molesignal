@@ -8,7 +8,7 @@ import { quoteTraceValue } from '@/routes/traces/urlState';
 import { cn } from '@/shell/lib/cn';
 import { Sparkline } from '@/shell/readout/Sparkline';
 
-import { formatTraceDurationNs } from '../duration';
+import { formatTraceDurationMicros } from '../duration';
 
 /** How far either side of the span the figures are read. */
 const AROUND_MICROS = 15 * 60 * 1_000_000;
@@ -147,8 +147,8 @@ function Figures({ data, bars, origin }: { data: TraceRedResponse; bars: number;
     },
     {
       key: 'p95',
-      value: data.total.p95Ns === null ? '—' : formatTraceDurationNs(data.total.p95Ns),
-      values: series((bucket) => bucket.p95Ns),
+      value: data.total.p95Time === null ? '—' : formatTraceDurationMicros(data.total.p95Time),
+      values: series((bucket) => bucket.p95Time),
       variant: 'line' as const,
       tone: 'text-[var(--purple-ink)]',
     },

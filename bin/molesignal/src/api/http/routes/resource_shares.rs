@@ -199,8 +199,9 @@ struct CreateRequest {
     share_mode: ResourceShareMode,
     #[serde(default)]
     resource_version_id: Option<String>,
+    /// How long the share lasts, in microseconds.
     #[serde(default)]
-    expires_in_secs: Option<i64>,
+    expires_in: Option<i64>,
     #[serde(default)]
     password: Option<String>,
     #[serde(default)]
@@ -930,30 +931,30 @@ fn expiration_for(
     policy: &ResourceSharePolicy,
     now: TimestampMicros,
 ) -> Result<Option<TimestampMicros>> {
-    if request.share_mode == ResourceShareMode::PublicLink {
-        let seconds = request
-            .expires_in_secs
-            .unwrap_or(policy.max_public_expiry_secs);
+    const MICROS_PER_SECOND: i64 = 1_000_000;
 
-        if seconds < 3600 || seconds > policy.max_public_expiry_secs {
+    if request.share_mode == ResourceShareMode::PublicLink {
+        // The policy keeps its limit in seconds (stored in the `resource_sharing` section).
+        let max = policy
+            .max_public_expiry_secs
+            .saturating_mul(MICROS_PER_SECOND);
+        let min = 3600 * MICROS_PER_SECOND;
+        let expires_in = request.expires_in.unwrap_or(max);
+
+        if expires_in < min || expires_in > max {
             return Err(Error::invalid(format!(
-                "public link expiry must be between 3600 and {} seconds",
-                policy.max_public_expiry_secs
+                "public link expiresIn must be between {min} and {max} microseconds"
             )));
         }
 
-        return Ok(Some(TimestampMicros(
-            now.0.saturating_add(seconds.saturating_mul(1_000_000)),
-        )));
+        return Ok(Some(TimestampMicros(now.0.saturating_add(expires_in))));
     }
 
-    match request.expires_in_secs {
-        Some(seconds) if seconds <= 0 => {
-            Err(Error::invalid("expiresInSecs must be greater than zero"))
+    match request.expires_in {
+        Some(expires_in) if expires_in <= 0 => {
+            Err(Error::invalid("expiresIn must be greater than zero"))
         }
-        Some(seconds) => Ok(Some(TimestampMicros(
-            now.0.saturating_add(seconds.saturating_mul(1_000_000)),
-        ))),
+        Some(expires_in) => Ok(Some(TimestampMicros(now.0.saturating_add(expires_in)))),
         None => Ok(None),
     }
 }

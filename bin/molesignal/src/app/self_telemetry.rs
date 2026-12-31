@@ -404,7 +404,7 @@ impl SelfTelemetryRuntime {
                 SignalWorkerSettings {
                     signal: SelfTelemetrySignal::Traces,
                     max_events: settings.batch_max_events,
-                    max_delay: Duration::from_millis(settings.batch_max_delay_ms),
+                    max_delay: settings.batch_max_delay,
                 },
                 receiver,
                 stop_rx.clone(),
@@ -415,7 +415,7 @@ impl SelfTelemetryRuntime {
             handles.push(tokio::spawn(with_suppression(run_metrics_worker(
                 worker_context.clone(),
                 settings.batch_max_events,
-                Duration::from_secs(settings.metrics_interval_secs),
+                settings.metrics_interval,
                 stop_rx.clone(),
             ))));
         }
@@ -429,8 +429,9 @@ impl SelfTelemetryRuntime {
                 ProfilesWorkerSettings {
                     profile_context: context,
                     kinds: settings.profile_kinds.clone(),
-                    interval: Duration::from_secs(settings.profile_interval_secs),
-                    cpu_duration_secs: settings.profile_duration_secs as u32,
+                    interval: settings.profile_interval,
+                    cpu_duration_secs: u32::try_from(settings.profile_duration.as_secs())
+                        .unwrap_or(u32::MAX),
                 },
                 stop_rx,
             ))));
@@ -444,7 +445,7 @@ impl SelfTelemetryRuntime {
             stop_tx,
             handles: Mutex::new(Some(handles)),
             stopped: AtomicBool::new(false),
-            flush_timeout: Duration::from_secs(settings.flush_timeout_secs),
+            flush_timeout: settings.flush_timeout,
         })
     }
 
@@ -859,8 +860,8 @@ mod tests {
             metrics_enabled: false,
             queue_capacity: 8,
             batch_max_events: 2,
-            batch_max_delay_ms: 10,
-            flush_timeout_secs: 1,
+            batch_max_delay: Duration::from_millis(10),
+            flush_timeout: Duration::from_secs(1),
             ..SelfCollectSettings::default()
         }
     }

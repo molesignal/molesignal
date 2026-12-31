@@ -19,7 +19,8 @@ export interface QueryResult {
   columns: string[];
   rows: unknown[][];
   scannedRows: number;
-  tookMs: number;
+  /** How long the query ran, in microseconds. */
+  duration: number;
 }
 
 export type RecommendationSeverity = 'info' | 'warning' | 'critical';
@@ -34,12 +35,14 @@ export interface QueryRecommendation {
 }
 
 /** Query profile sent to the recommendations endpoint. Stats come from the
- * previous query response (`scanned_rows` / `took_ms` / row count). */
+ * previous query response (`scannedRows` / `duration` / row count). */
 export interface QueryProfile {
   language: QueryLanguage;
   statement: string;
   scannedRows?: number;
   returnedRows?: number;
-  tookMs?: number;
-  timeRangeSecs?: number;
+  /** Microseconds. */
+  duration?: number;
+  /** The query's time range length, in microseconds. */
+  timeRange?: number;
 }

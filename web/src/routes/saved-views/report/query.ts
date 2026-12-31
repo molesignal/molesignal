@@ -47,7 +47,7 @@ export function reportRange(
 
   const end = now.getTime() * 1_000;
 
-  return { start: end - view.timeRangeSecs * 1_000_000, end };
+  return { start: end - view.timeRange, end };
 }
 
 /**

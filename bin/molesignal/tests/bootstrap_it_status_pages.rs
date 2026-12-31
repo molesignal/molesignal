@@ -18,7 +18,7 @@ fn page_settings(slug: &str, logo_url: Option<&str>, visibility: &str) -> Value 
         "timezone": "UTC",
         "language": "en-us",
         "languages": ["en-us", "zh-cn"],
-        "historyDays": 30,
+        "historyWindow": 30 * 86_400_000_000_i64,
         "visibility": visibility
     })
 }
@@ -221,7 +221,7 @@ async fn custom_domain_routes_only_after_dns_and_tls_activation() {
     assert_eq!(by_domain.status(), StatusCode::OK);
     let snapshot: Value = by_domain.json().await.expect("public domain snapshot");
     assert_eq!(snapshot["page"]["slug"], "acme-domain");
-    assert_eq!(snapshot["page"]["historyDays"], 30);
+    assert_eq!(snapshot["page"]["historyWindow"], 30 * 86_400_000_000_i64);
     assert!(snapshot["page"].get("orgId").is_none());
     assert!(snapshot["page"].get("customDomain").is_none());
 
@@ -872,11 +872,11 @@ async fn planned_maintenance_reminds_subscribers_and_starts_at_its_planned_time(
     let automatic: Value = automatic.json().await.expect("maintenance body");
     let automatic_id = automatic["id"].as_str().expect("maintenance id");
     assert_eq!(automatic["autoStart"], true);
-    assert_eq!(automatic["reminderMinutes"], 60);
+    assert_eq!(automatic["reminderLeadTime"], 60 * MINUTE);
 
     let manual = announce(
         "网络设备更换",
-        json!({"autoStart": false, "reminderMinutes": 0}),
+        json!({"autoStart": false, "reminderLeadTime": 0}),
     )
     .await
     .expect("announce manual maintenance");
@@ -884,7 +884,7 @@ async fn planned_maintenance_reminds_subscribers_and_starts_at_its_planned_time(
     let manual: Value = manual.json().await.expect("manual maintenance body");
     let manual_id = manual["id"].as_str().expect("manual maintenance id");
     assert_eq!(manual["autoStart"], false);
-    assert_eq!(manual["reminderMinutes"], 0);
+    assert_eq!(manual["reminderLeadTime"], 0);
 
     // Nothing is due three hours ahead.
     server
@@ -993,7 +993,7 @@ async fn planned_maintenance_reminds_subscribers_and_starts_at_its_planned_time(
     assert_eq!(reschedule.status(), StatusCode::OK);
     let rescheduled: Value = reschedule.json().await.expect("rescheduled body");
     assert_eq!(rescheduled["autoStart"], false);
-    assert_eq!(rescheduled["reminderMinutes"], 0);
+    assert_eq!(rescheduled["reminderLeadTime"], 0);
 }
 
 /// Moves the planned start of every scheduled maintenance of a page, the way time passing would.

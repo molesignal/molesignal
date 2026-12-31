@@ -303,7 +303,7 @@ pub(crate) async fn carry_out(
             state
                 .alerting
                 .actions
-                .snooze(&actor, &incident.id, SNOOZE_SECS)
+                .snooze(&actor, &incident.id, i64::from(SNOOZE_SECS) * 1_000_000)
                 .await
         }
         // 前面已经处理了。

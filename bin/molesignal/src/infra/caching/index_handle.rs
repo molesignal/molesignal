@@ -3,7 +3,7 @@
 
 //! Immutable Index Artifact handle cache. Concurrent misses for one key share one loader.
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use moka::future::Cache;
 use settings::CacheLayerSettings;
@@ -28,7 +28,7 @@ where
 
         let inner = Cache::builder()
             .max_capacity(settings.capacity)
-            .time_to_live(Duration::from_secs(settings.ttl_secs))
+            .time_to_live(settings.ttl)
             .async_eviction_listener(move |_k, _v, _cause| {
                 let evict = evict.clone();
 
@@ -74,14 +74,18 @@ where
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::{
+        sync::atomic::{AtomicUsize, Ordering},
+        time::Duration,
+    };
 
     use super::*;
 
     #[tokio::test]
     async fn index_handle_cache_try_get_with_runs_loader_once() {
-        let cache: Arc<IndexHandleCache<Arc<Vec<u8>>>> =
-            Arc::new(IndexHandleCache::new(CacheLayerSettings::new(100, 60)));
+        let cache: Arc<IndexHandleCache<Arc<Vec<u8>>>> = Arc::new(IndexHandleCache::new(
+            CacheLayerSettings::new(100, std::time::Duration::from_secs(60)),
+        ));
         let counter = Arc::new(AtomicUsize::new(0));
         let key = "obj-1".to_string();
 

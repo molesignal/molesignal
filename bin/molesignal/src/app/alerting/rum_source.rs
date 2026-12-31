@@ -25,7 +25,7 @@ pub fn rum_stream_hint() -> StreamHint {
 pub fn reading_result(
     application_id: &str,
     reading: Option<RumAlertReading>,
-    took_ms: u64,
+    duration: u64,
 ) -> QueryResult {
     let scanned_rows = reading.as_ref().map_or(0, |reading| reading.samples);
 
@@ -37,7 +37,7 @@ pub fn reading_result(
         columns: vec!["value".into(), "application".into()],
         scanned_rows,
         rows,
-        took_ms,
+        duration,
         federation: None,
     }
 }

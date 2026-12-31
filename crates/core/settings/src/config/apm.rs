@@ -3,6 +3,8 @@
 
 //! `[apm]` bounded projection, storage and query settings.
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -10,20 +12,20 @@ use serde::{Deserialize, Serialize};
 pub struct ApmSettings {
     #[serde(default = "default_queue_capacity")]
     pub queue_capacity: usize,
-    #[serde(default = "default_flush_interval_ms")]
-    pub flush_interval_ms: u64,
+    #[serde(default = "default_flush_interval", with = "crate::config::duration")]
+    pub flush_interval: Duration,
     #[serde(default = "default_flush_max_snapshots")]
     pub flush_max_snapshots: usize,
-    #[serde(default = "default_shutdown_drain_secs")]
-    pub shutdown_drain_secs: u64,
-    #[serde(default = "default_late_grace_secs")]
-    pub late_grace_secs: u64,
-    #[serde(default = "default_hot_retention_hours")]
-    pub hot_retention_hours: u32,
-    #[serde(default = "default_rollup_retention_days")]
-    pub rollup_retention_days: u32,
-    #[serde(default = "default_max_query_range_days")]
-    pub max_query_range_days: u32,
+    #[serde(default = "default_shutdown_drain", with = "crate::config::duration")]
+    pub shutdown_drain: Duration,
+    #[serde(default = "default_late_grace", with = "crate::config::duration")]
+    pub late_grace: Duration,
+    #[serde(default = "default_hot_retention", with = "crate::config::duration")]
+    pub hot_retention: Duration,
+    #[serde(default = "default_rollup_retention", with = "crate::config::duration")]
+    pub rollup_retention: Duration,
+    #[serde(default = "default_max_query_range", with = "crate::config::duration")]
+    pub max_query_range: Duration,
     #[serde(default = "default_max_exemplars_per_bucket")]
     pub max_exemplars_per_bucket: usize,
     #[serde(default = "default_max_error_samples_per_group")]
@@ -38,13 +40,13 @@ impl Default for ApmSettings {
     fn default() -> Self {
         Self {
             queue_capacity: default_queue_capacity(),
-            flush_interval_ms: default_flush_interval_ms(),
+            flush_interval: default_flush_interval(),
             flush_max_snapshots: default_flush_max_snapshots(),
-            shutdown_drain_secs: default_shutdown_drain_secs(),
-            late_grace_secs: default_late_grace_secs(),
-            hot_retention_hours: default_hot_retention_hours(),
-            rollup_retention_days: default_rollup_retention_days(),
-            max_query_range_days: default_max_query_range_days(),
+            shutdown_drain: default_shutdown_drain(),
+            late_grace: default_late_grace(),
+            hot_retention: default_hot_retention(),
+            rollup_retention: default_rollup_retention(),
+            max_query_range: default_max_query_range(),
             max_exemplars_per_bucket: default_max_exemplars_per_bucket(),
             max_error_samples_per_group: default_max_error_samples_per_group(),
             histogram: ApmHistogramSettings::default(),
@@ -59,32 +61,33 @@ impl ApmSettings {
             anyhow::bail!("apm.queue_capacity must be between 1024 and 1048576");
         }
 
-        if !(100..=60_000).contains(&self.flush_interval_ms) {
-            anyhow::bail!("apm.flush_interval_ms must be between 100 and 60000");
+        const HOUR: Duration = Duration::from_secs(3_600);
+        const DAY: Duration = Duration::from_secs(86_400);
+
+        if !(Duration::from_millis(100)..=Duration::from_secs(60)).contains(&self.flush_interval) {
+            anyhow::bail!("apm.flush_interval must be between 100ms and 60s");
         }
 
         if self.flush_max_snapshots == 0
             || self.flush_max_snapshots > 100_000
-            || self.shutdown_drain_secs == 0
-            || self.shutdown_drain_secs > 300
+            || self.shutdown_drain.is_zero()
+            || self.shutdown_drain > Duration::from_secs(300)
         {
             anyhow::bail!(
-                "apm flush_max_snapshots and shutdown_drain_secs must be within bounded limits"
+                "apm flush_max_snapshots and shutdown_drain must be within bounded limits"
             );
         }
 
-        if self.late_grace_secs == 0
-            || self.late_grace_secs >= u64::from(self.hot_retention_hours) * 3_600
-        {
-            anyhow::bail!("apm.late_grace_secs must be non-zero and shorter than hot retention");
+        if self.late_grace.is_zero() || self.late_grace >= self.hot_retention {
+            anyhow::bail!("apm.late_grace must be non-zero and shorter than hot_retention");
         }
 
-        if !(1..=168).contains(&self.hot_retention_hours)
-            || !(1..=3_650).contains(&self.rollup_retention_days)
-            || self.max_query_range_days == 0
-            || self.max_query_range_days > self.rollup_retention_days
+        if !(HOUR..=168 * HOUR).contains(&self.hot_retention)
+            || !(DAY..=3_650 * DAY).contains(&self.rollup_retention)
+            || self.max_query_range.is_zero()
+            || self.max_query_range > self.rollup_retention
         {
-            anyhow::bail!("apm retention and max_query_range_days are inconsistent");
+            anyhow::bail!("apm retention and max_query_range are inconsistent");
         }
 
         if !(1..=16).contains(&self.max_exemplars_per_bucket)
@@ -166,32 +169,32 @@ fn default_queue_capacity() -> usize {
     65_536
 }
 
-fn default_flush_interval_ms() -> u64 {
-    5_000
+fn default_flush_interval() -> Duration {
+    Duration::from_secs(5)
 }
 
 fn default_flush_max_snapshots() -> usize {
     10_000
 }
 
-fn default_shutdown_drain_secs() -> u64 {
-    10
+fn default_shutdown_drain() -> Duration {
+    Duration::from_secs(10)
 }
 
-fn default_late_grace_secs() -> u64 {
-    300
+fn default_late_grace() -> Duration {
+    Duration::from_secs(300)
 }
 
-fn default_hot_retention_hours() -> u32 {
-    24
+fn default_hot_retention() -> Duration {
+    Duration::from_secs(24 * 3600)
 }
 
-fn default_rollup_retention_days() -> u32 {
-    30
+fn default_rollup_retention() -> Duration {
+    Duration::from_secs(30 * 86_400)
 }
 
-fn default_max_query_range_days() -> u32 {
-    30
+fn default_max_query_range() -> Duration {
+    Duration::from_secs(30 * 86_400)
 }
 
 fn default_max_exemplars_per_bucket() -> usize {

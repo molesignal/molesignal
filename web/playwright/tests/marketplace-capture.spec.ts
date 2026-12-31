@@ -16,7 +16,7 @@ for (const id of ['kubernetes-overview', 'postgresql-performance', 'service-gold
     await page.route('**/api/v1/query', route => {
       const body = route.request().postDataJSON();
       const start = Number(body.timeRange?.start || 1779526800000000), end = Number(body.timeRange?.end || 1779530400000000);
-      return route.fulfill({ json: { columns: ['_timestamp', 'value'], rows: Array.from({length: 61}, (_, i) => [start + (end-start)*i/60, Math.round((20 + Math.sin(i/5)*3)*100)/100]), scannedRows: 61, tookMs: 5 } });
+      return route.fulfill({ json: { columns: ['_timestamp', 'value'], rows: Array.from({length: 61}, (_, i) => [start + (end-start)*i/60, Math.round((20 + Math.sin(i/5)*3)*100)/100]), scannedRows: 61, duration: 5000 } });
     });
     await page.goto('/dashboards/d1?reportRender=1');
     await expect(page.locator('html')).toHaveAttribute('data-report-render-state', 'ready', { timeout: 20000 });

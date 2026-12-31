@@ -417,9 +417,8 @@ impl IntakeWorker {
     /// Interval and explicit wake-up driven flush loop.
     pub fn spawn_flush_loop(self: Arc<Self>) -> JoinHandle<()> {
         tokio::spawn(async move {
-            let mut interval = tokio::time::interval(Duration::from_secs(
-                self.settings.flush_interval_secs.max(1) as u64,
-            ));
+            let mut interval =
+                tokio::time::interval(self.settings.flush_interval.max(Duration::from_secs(1)));
 
             interval.tick().await;
 

@@ -925,7 +925,7 @@ export function Logs() {
             <div data-workspace-pane="log-results" className="flex min-w-0 flex-1 flex-col overflow-hidden">
               <LogResultSummary
                 eventCount={viewRows.length}
-                tookMs={queryResult?.tookMs ?? 0}
+                duration={queryResult?.duration ?? 0}
                 timeWindowLabel={formatTimeWindowLabel(timeWindow, tCommon)}
                 pending={queryPending}
                 fields={fields.map((field) => field.name)}

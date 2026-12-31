@@ -26,7 +26,7 @@ async function serveStatistics(page: Page): Promise<AskedStatement[]> {
       const start = Math.floor(body.timeRange.start / 60_000_000) * 60_000_000;
       const rows = Array.from({ length: 60 }, (_, index) => [start + index * 60_000_000, 4 + (index % 7)]);
 
-      return route.fulfill({ json: { columns: ['time', 'count'], rows, scannedRows: 354, tookMs: 9 } });
+      return route.fulfill({ json: { columns: ['time', 'count'], rows, scannedRows: 354, duration: 9000 } });
     }
     if (/GROUP BY/.test(body.statement)) {
       return route.fulfill({
@@ -34,12 +34,12 @@ async function serveStatistics(page: Page): Promise<AskedStatement[]> {
           columns: ['level', 'count'],
           rows: [['INFO', 212], ['ERROR', 71], ['WARN', 44], ['DEBUG', 27]],
           scannedRows: 354,
-          tookMs: 7,
+          duration: 7000,
         },
       });
     }
 
-    return route.fulfill({ json: { columns: ['count'], rows: [[354]], scannedRows: 354, tookMs: 3 } });
+    return route.fulfill({ json: { columns: ['count'], rows: [[354]], scannedRows: 354, duration: 3000 } });
   });
 
   return asked;

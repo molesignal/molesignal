@@ -37,7 +37,7 @@ impl Fake {
             columns: vec![tag.to_owned()],
             rows: vec![vec![serde_json::json!(req.statement)]],
             scanned_rows: 7,
-            took_ms: 1,
+            duration: 1,
             federation: None,
         })
     }

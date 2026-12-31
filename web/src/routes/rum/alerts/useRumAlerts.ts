@@ -5,6 +5,7 @@ import * as alertsApi from '@/api/alerts';
 import type { AlertRuleInput } from '@/api/alerts';
 import * as incidentsApi from '@/api/incidents';
 import * as rumApi from '@/api/rum';
+import { toMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { toast } from '@/shell/ui/sonner';
 import { useAuthStore } from '@/stores/auth';
@@ -47,11 +48,9 @@ export function useCurrentFigure(template: AlertTemplate, scope: TemplateScope, 
     queryKey: ['rum', 'alerts', 'current', orgId, scope.application, scope.environment, template.id],
     queryFn: ({ signal }) => {
       const to = Date.now() * 1_000;
+      const period = toMicros(template.window, 's');
 
-      return rumApi.previewAlert(
-        { query: templateQuery(template, scope), periodSecs: template.window, from: to - template.window * 1_000_000, to },
-        signal,
-      );
+      return rumApi.previewAlert({ query: templateQuery(template, scope), period, from: to - period, to }, signal);
     },
     enabled: Boolean(orgId) && enabled,
     staleTime: 60_000,

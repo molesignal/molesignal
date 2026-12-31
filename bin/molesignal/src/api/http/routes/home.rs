@@ -31,9 +31,10 @@ use crate::{api::AppState, infra::query::catalog_source::StreamSnapshotSelection
 
 mod storage;
 
+use domain::intake::usage::source::HOUR_MICROS;
 #[cfg(test)]
 use domain::{
-    intake::usage::source::{HOUR_MICROS, IntakeUsageBucket},
+    intake::usage::source::IntakeUsageBucket,
     storage::{QueryFile, primary_dataset_type},
     stream::StreamDefinition,
 };
@@ -44,9 +45,9 @@ use storage::{
 #[cfg(test)]
 use storage::{HEALTHY_LAG_MICROS, stream_status};
 
-const DEFAULT_WINDOW_SECS: i64 = 24 * 60 * 60;
-const MIN_WINDOW_SECS: i64 = 60 * 60;
-const MAX_WINDOW_SECS: i64 = 7 * 24 * 60 * 60;
+const DEFAULT_WINDOW: i64 = 24 * HOUR_MICROS;
+const MIN_WINDOW: i64 = HOUR_MICROS;
+const MAX_WINDOW: i64 = 7 * 24 * HOUR_MICROS;
 const DEFAULT_BUCKET_COUNT: usize = 24;
 const MIN_BUCKET_COUNT: usize = 6;
 const MAX_BUCKET_COUNT: usize = 48;
@@ -58,7 +59,8 @@ pub fn routes() -> Router<AppState> {
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct OverviewParams {
-    window_secs: Option<i64>,
+    /// How far back the overview looks, in microseconds.
+    window: Option<i64>,
     bucket_count: Option<usize>,
 }
 
@@ -77,7 +79,7 @@ enum HealthStatus {
 struct OverviewWindow {
     start_time: i64,
     end_time: i64,
-    window_secs: i64,
+    duration: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -158,10 +160,10 @@ async fn overview(
     Extension(ctx): Extension<IamContext>,
     Query(params): Query<OverviewParams>,
 ) -> Result<Json<HomeOverviewResponse>> {
-    let window_secs = params
-        .window_secs
-        .unwrap_or(DEFAULT_WINDOW_SECS)
-        .clamp(MIN_WINDOW_SECS, MAX_WINDOW_SECS);
+    let window = params
+        .window
+        .unwrap_or(DEFAULT_WINDOW)
+        .clamp(MIN_WINDOW, MAX_WINDOW);
 
     let bucket_count = params
         .bucket_count
@@ -171,11 +173,7 @@ async fn overview(
     let generated_at = TimestampMicros::now();
 
     let range = TimeRange::new(
-        TimestampMicros(
-            generated_at
-                .0
-                .saturating_sub(window_secs.saturating_mul(1_000_000)),
-        ),
+        TimestampMicros(generated_at.0.saturating_sub(window)),
         generated_at,
     );
 
@@ -349,7 +347,7 @@ async fn overview(
         window: OverviewWindow {
             start_time: range.start.0,
             end_time: range.end.0,
-            window_secs,
+            duration: window,
         },
         intake_status,
         probe_reason: probe_reason.map(str::to_owned),

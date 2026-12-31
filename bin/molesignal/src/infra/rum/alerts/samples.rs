@@ -391,7 +391,7 @@ mod tests {
             columns: columns.iter().map(|name| (*name).to_string()).collect(),
             scanned_rows: rows.len() as u64,
             rows,
-            took_ms: 1,
+            duration: 1,
             federation: None,
         }
     }

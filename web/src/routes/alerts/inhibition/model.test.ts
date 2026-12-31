@@ -35,8 +35,8 @@ describe('inhibit rule form', () => {
 
     expect(ruleProblem({ ...rule, name: ' ' })).toBe('name');
     expect(ruleProblem({ ...rule, equal: [] })).toBe('no_scope');
-    expect(ruleProblem({ ...rule, waitSecs: 601 })).toBe('wait');
-    expect(ruleProblem({ ...rule, lingerSecs: -1 })).toBe('linger');
+    expect(ruleProblem({ ...rule, wait: 601_000_000 })).toBe('wait');
+    expect(ruleProblem({ ...rule, linger: -1 })).toBe('linger');
     expect(
       ruleProblem({ ...rule, equal: [], source: { matchers: [{ label: 'service', op: 'eq', value: 'db' }] } }),
     ).toBeNull();

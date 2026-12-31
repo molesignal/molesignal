@@ -237,7 +237,7 @@ fn make_service() -> (
         orgs.clone() as Arc<dyn OrganizationRepository>,
         memberships.clone() as Arc<dyn IamMembershipRepository>,
         AuthSettings {
-            session_ttl_secs: 3600,
+            session_ttl: std::time::Duration::from_secs(3600),
             root_email: String::new(),
             root_password: String::new(),
         },

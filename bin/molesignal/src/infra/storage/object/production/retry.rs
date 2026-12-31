@@ -18,8 +18,10 @@ impl RetryPolicy {
     pub(super) fn from(settings: &ObjectStoreSettings) -> Self {
         Self {
             max_attempts: settings.retry.max_attempts.max(1),
-            base_backoff_ms: settings.retry.base_backoff_ms,
-            max_backoff_ms: settings.retry.max_backoff_ms,
+            base_backoff_ms: u64::try_from(settings.retry.base_backoff.as_millis())
+                .unwrap_or(u64::MAX),
+            max_backoff_ms: u64::try_from(settings.retry.max_backoff.as_millis())
+                .unwrap_or(u64::MAX),
             jitter_ratio: settings.retry.jitter_ratio,
         }
     }

@@ -152,6 +152,6 @@ export function recordsToQueryResult(records: Record<string, unknown>[]): QueryR
       columns.map((column) => record[column] ?? null),
     ),
     scannedRows: records.length,
-    tookMs: 0,
+    duration: 0,
   };
 }

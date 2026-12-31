@@ -174,7 +174,7 @@ async fn it_compactor_merges_5_files_into_1_via_pg() {
         writer,
         store.clone(),
         CompactorSettings::default(),
-        3600,
+        std::time::Duration::from_secs(3600),
     );
     let n = compactor
         .sweep_one(

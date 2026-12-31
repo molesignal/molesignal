@@ -58,7 +58,7 @@ export function SpanListExplorer({
   const open = React.useCallback((span: SpanListItem, row?: HTMLElement) => {
     if (row) opener.current = row;
     setOpenKey(spanKey(span));
-    setDrawer(openedTrace({ traceId: span.traceId, spanId: span.spanId, window: spanTraceWindow(span.startNs) }));
+    setDrawer(openedTrace({ traceId: span.traceId, spanId: span.spanId, window: spanTraceWindow(span.startTime) }));
   }, []);
 
   const index = spans.findIndex((span) => spanKey(span) === openKey);

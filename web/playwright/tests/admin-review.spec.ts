@@ -34,7 +34,7 @@ test.describe('the audit trail', () => {
     });
     await page.route('**/api/v1/audit**', (route) =>
       route.fulfill({
-        json: { items: [event('a', 'succeeded'), event('b', 'rejected'), event('c', 'pending')], nextCursor: null, retentionDays: 90 },
+        json: { items: [event('a', 'succeeded'), event('b', 'rejected'), event('c', 'pending')], nextCursor: null, retention: 90 * 86_400_000_000 },
       }),
     );
 

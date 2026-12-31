@@ -22,16 +22,17 @@ pub const NIGHT_END_HOUR: u32 = 8;
 #[serde(rename_all = "camelCase")]
 pub struct PersonLoad {
     pub user_id: Id,
-    pub oncall_secs: i64,
+    /// 这段时间里值班多久，微秒。
+    pub oncall_time: i64,
     pub pages: u32,
     pub night_pages: u32,
     pub weekend_pages: u32,
     pub interrupted_nights: u32,
     /// 判断夜里、周末用的时区。
     pub timezone: String,
-    /// 这段时间里他先接手的事件数，和平均多久接手（秒）。
+    /// 这段时间里他先接手的事件数，和平均多久接手（微秒）。
     pub responded: u32,
-    pub mtta_secs: f64,
+    pub mtta: i64,
 }
 
 /// `[from, to)` 里每个人的值班负担，通知多的在前。`only` 给了排班时，只算这个排班的成员和班次。
@@ -62,8 +63,8 @@ pub fn oncall_load(
         }
 
         for shift in schedule.shifts(from, to) {
-            person(&mut people, &shift.user_id, Some(&schedule.timezone)).oncall_secs +=
-                (shift.end_at.0 - shift.start_at.0) / 1_000_000;
+            person(&mut people, &shift.user_id, Some(&schedule.timezone)).oncall_time +=
+                shift.end_at.0 - shift.start_at.0;
         }
     }
 
@@ -138,7 +139,7 @@ pub fn oncall_load(
     loads.sort_by(|a, b| {
         b.pages
             .cmp(&a.pages)
-            .then_with(|| b.oncall_secs.cmp(&a.oncall_secs))
+            .then_with(|| b.oncall_time.cmp(&a.oncall_time))
             .then_with(|| a.user_id.0.cmp(&b.user_id.0))
     });
 
@@ -153,14 +154,14 @@ fn person<'a>(
 ) -> &'a mut PersonLoad {
     let load = people.entry(user_id.clone()).or_insert_with(|| PersonLoad {
         user_id: user_id.clone(),
-        oncall_secs: 0,
+        oncall_time: 0,
         pages: 0,
         night_pages: 0,
         weekend_pages: 0,
         interrupted_nights: 0,
         timezone: String::new(),
         responded: 0,
-        mtta_secs: 0.0,
+        mtta: 0,
     });
 
     if load.timezone.is_empty()

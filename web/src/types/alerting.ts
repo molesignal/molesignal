@@ -413,10 +413,10 @@ export interface InhibitRule {
   equal: string[];
   /** The source must be strictly worse than the target. */
   moreSevereOnly: boolean;
-  /** How long a target's notifications wait to see whether a source comes. */
-  waitSecs: number;
-  /** How long a source that recovered keeps holding targets back. */
-  lingerSecs: number;
+  /** How long a target's notifications wait to see whether a source comes, in microseconds. */
+  wait: number;
+  /** How long a source that recovered keeps holding targets back, in microseconds. */
+  linger: number;
   comment: string;
   createdBy?: string | null;
   createdAt: number;
@@ -476,7 +476,7 @@ export type Reassignment =
 export type BulkAction =
   | { action: 'acknowledge' }
   | { action: 'resolve' }
-  | { action: 'snooze'; durationSecs: number }
+  | { action: 'snooze'; duration: number }
   | { action: 'reassign'; to: Reassignment }
   | { action: 'set_severity'; severity: Severity }
   | { action: 'set_priority'; priority: Priority | null }
@@ -690,8 +690,8 @@ export interface EscalationPolicy {
   steps: EscalationStep[];
   repeat: boolean;
   maxLoops: number;
-  /** Acknowledged but unresolved this long (seconds), the incident comes back unacknowledged. */
-  ackRetriggerSecs?: number | null;
+  /** Acknowledged but unresolved this long (microseconds), the incident comes back unacknowledged. */
+  ackRetriggerTime?: number | null;
   /** By severity when absent. */
   urgencyRule?: UrgencyRule;
   /** Low-urgency incidents escalate like high ones instead of stopping at the first step. */

@@ -20,9 +20,9 @@ const CHART_HEIGHT = 132;
 
 /** The three percentiles of the duration, each in the colour its line is drawn in. */
 const PERCENTILES = [
-  { key: 'p50Ns', name: 'p50', color: 'var(--blue)' },
-  { key: 'p95Ns', name: 'p95', color: 'var(--orange)' },
-  { key: 'p99Ns', name: 'p99', color: 'var(--red)' },
+  { key: 'p50Time', name: 'p50', color: 'var(--blue)' },
+  { key: 'p95Time', name: 'p95', color: 'var(--orange)' },
+  { key: 'p99Time', name: 'p99', color: 'var(--red)' },
 ] as const;
 
 interface RedSignalsProps {
@@ -115,7 +115,7 @@ export function RedSignals({
         color,
         data: everyBar(overview.buckets, bars, (bucket) => bucket[key], null),
         timestamps,
-        unit: 'ns',
+        unit: 'us',
       })),
     [bars, overview.buckets, timestamps],
   );
@@ -185,7 +185,7 @@ export function RedSignals({
         active={signal === 'duration'}
         onActivate={onSignalChange}
         title={t('explore.red.duration.title')}
-        value={`p95 ${formatDuration(total.p95Ns)}`}
+        value={`p95 ${formatDuration(total.p95Time)}`}
         // Each figure carries the colour of its line: the headline is the 95th, the other two follow it.
         marker={PERCENTILES[1].color}
         detail={
@@ -216,8 +216,8 @@ export function RedSignals({
           <LatencyChart
             slots={slots}
             split={split}
-            p95={total.p95Ns}
-            p99={total.p99Ns}
+            p95={total.p95Time}
+            p99={total.p99Time}
             labels={{
               chart: t('explore.red.duration.distribution_name'),
               ok: t('explore.red.ok'),

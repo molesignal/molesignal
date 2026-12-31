@@ -51,8 +51,10 @@ pub struct LinkedSpan {
     pub span_id: String,
     pub service: String,
     pub operation: String,
-    pub start_ns: i64,
-    pub duration_ns: i64,
+    /// When the Span began, in epoch microseconds.
+    pub start_time: i64,
+    /// How long the Span took, in microseconds.
+    pub duration: i64,
     pub status: String,
     /// The Span of this trace the link points at.
     pub linked_span_id: String,
@@ -240,8 +242,8 @@ fn linking_spans(result: &QueryResult, trace_id: &str) -> Vec<LinkedSpan> {
                 span_id: text(row, "span_id"),
                 service: text(row, "service.name"),
                 operation: text(row, "name"),
-                start_ns: number(row, "__linked_start"),
-                duration_ns: number(row, "__linked_duration").max(0),
+                start_time: number(row, "__linked_start").div_euclid(1_000),
+                duration: number(row, "__linked_duration").max(0) / 1_000,
                 status: text(row, "status_code"),
                 linked_span_id: link
                     .get("span_id")
@@ -333,11 +335,11 @@ mod tests {
                     {"trace_id": "elsewhere", "span_id": "x", "attributes": {}}
                 ])
                 .to_string()),
-                json!(5_000),
-                json!(1_200),
+                json!(5_000_000),
+                json!(1_200_000),
             ]],
             scanned_rows: 0,
-            took_ms: 0,
+            duration: 0,
             federation: None,
         };
 
@@ -348,8 +350,8 @@ mod tests {
                 span_id: "consumer".into(),
                 service: "fraud".into(),
                 operation: "orders process".into(),
-                start_ns: 5_000,
-                duration_ns: 1_200,
+                start_time: 5_000,
+                duration: 1_200,
                 status: "OK".into(),
                 linked_span_id: "publish".into(),
                 attributes: json!({"messaging.operation": "process"}),

@@ -139,7 +139,7 @@ test('a saved heartbeat rule shows its last check-in and gives a new address', a
 test('a forecast rule carries the trend to a line within its lead time', async ({ page, mockServer }) => {
   await mountMockRoutes(page, mockServer.port);
   await page.route(/\/api\/v1\/query(\?.*)?$/, (route) =>
-    route.fulfill({ json: { columns: ['value'], rows: [[61], [64], [70]], scannedRows: 3, tookMs: 2 } }),
+    route.fulfill({ json: { columns: ['value'], rows: [[61], [64], [70]], scannedRows: 3, duration: 2000 } }),
   );
   const saved = await captureSaves(page);
 
@@ -167,7 +167,7 @@ test('an outlier rule compares the groups of a split query', async ({ page, mock
   await mountMockRoutes(page, mockServer.port);
   await page.route(/\/api\/v1\/query(\?.*)?$/, (route) =>
     route.fulfill({
-      json: { columns: ['host', 'p99'], rows: [['web-1', 120], ['web-2', 118], ['web-3', 410]], scannedRows: 3, tookMs: 2 },
+      json: { columns: ['host', 'p99'], rows: [['web-1', 120], ['web-2', 118], ['web-3', 410]], scannedRows: 3, duration: 2000 },
     }),
   );
   const saved = await captureSaves(page);

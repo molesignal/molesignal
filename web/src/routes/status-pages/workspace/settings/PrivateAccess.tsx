@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import * as statusPagesApi from '@/api/statusPages';
 import type { StatusPageAccessRule, StatusPageAccessRuleKind } from '@/api/statusPages';
+import { fromMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { formatMicrosActive } from '@/lib/time';
 import { ChromeButton, IconButton, Pill } from '@/shell/chrome';
@@ -50,7 +51,7 @@ export function PrivateAccessSettings() {
   });
 
   return (
-    <SettingsCard title={t('settings.private_access.title')} description={t('settings.private_access.description', { count: snapshot.page.privateSessionDays })}>
+    <SettingsCard title={t('settings.private_access.title')} description={t('settings.private_access.description', { count: fromMicros(snapshot.page.privateSessionLifetime, 'd') })}>
       <div className="grid items-end gap-2 sm:grid-cols-[150px_minmax(0,1fr)_auto]">
         <FormField label={t('fields.rule_type')}>
           <FormSelect

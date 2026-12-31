@@ -24,7 +24,7 @@ async fn search_around_smoke() {
         .post(format!("{}/api/v1/query/search_around", s.base_url))
         .header(hk, &hv)
         .json(&serde_json::json!({
-            "eventTimestampUs": 1_000_000_i64,
+            "eventTime": 1_000_000_i64,
             "eventFingerprint": "abc",
             "stream": "nonexistent_logs",
             "streamType": "logs",
@@ -102,7 +102,7 @@ async fn search_around_before_after_boundaries() {
         .post(format!("{}/api/v1/query/search_around", s.base_url))
         .header(hk, &hv)
         .json(&serde_json::json!({
-            "eventTimestampUs": 1_000_000_i64,
+            "eventTime": 1_000_000_i64,
             "eventFingerprint": "abc",
             "stream": "nonexistent_logs",
             "streamType": "logs",
@@ -132,7 +132,7 @@ async fn search_around_cross_day_boundary() {
         .post(format!("{}/api/v1/query/search_around", s.base_url))
         .header(hk, &hv)
         .json(&serde_json::json!({
-            "eventTimestampUs": 86_400_000_000_i64,
+            "eventTime": 86_400_000_000_i64,
             "eventFingerprint": "boundary",
             "stream": "nonexistent_logs",
             "streamType": "logs",

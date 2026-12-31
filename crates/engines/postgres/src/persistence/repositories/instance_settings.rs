@@ -14,7 +14,7 @@ use domain::{
         DEFAULT_INTAKE_USAGE_MAX_SERVICES_PER_ORG, DEFAULT_INTAKE_USAGE_RETENTION_DAYS,
         DEFAULT_MAX_ACTIVE_SERIES_PER_METRIC, DEFAULT_MAX_ACTIVE_SERIES_PER_ORG,
         DEFAULT_STREAM_RETENTION_DAYS, DEFAULT_SYNTHETIC_RESULT_RETENTION_DAYS, InstanceSettings,
-        InstanceSettingsRepository, SigninLimits,
+        InstanceSettingsRepository, SIGNIN_LIMIT_LOCK_TIME_UNIT, SigninLimits,
     },
 };
 use kernel::{Result, time::TimestampMicros};
@@ -161,7 +161,9 @@ impl InstanceSettingsRepository for PgInstanceSettingsRepository {
                         .map_err(sqlx_err)?
                         .max(0) as u32,
                     account_interval_secs: positive(&r, "signin_limit_account_interval_secs")?,
-                    lock_minutes: positive(&r, "signin_limit_lock_minutes")?,
+                    // The column holds whole minutes.
+                    lock_time: i64::from(positive(&r, "signin_limit_lock_minutes")?)
+                        * SIGNIN_LIMIT_LOCK_TIME_UNIT,
                 },
                 updated_at: r
                     .try_get::<TimestampMicros, _>("updated_at")
@@ -288,7 +290,7 @@ impl InstanceSettingsRepository for PgInstanceSettingsRepository {
         .bind(i32::try_from(s.signin_limits.source_failures).unwrap_or(i32::MAX))
         .bind(i32::try_from(s.signin_limits.account_failures).unwrap_or(i32::MAX))
         .bind(i32::try_from(s.signin_limits.account_interval_secs).unwrap_or(i32::MAX))
-        .bind(i32::try_from(s.signin_limits.lock_minutes).unwrap_or(i32::MAX))
+        .bind(i32::try_from(s.signin_limits.lock_time / SIGNIN_LIMIT_LOCK_TIME_UNIT).unwrap_or(i32::MAX))
         .bind(i32::try_from(s.catalog_history_retention_days).unwrap_or(i32::MAX))
         .execute(&self.pool)
         .await

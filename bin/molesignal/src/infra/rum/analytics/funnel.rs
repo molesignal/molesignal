@@ -178,8 +178,8 @@ pub struct FunnelStep {
     pub conversion: Option<f64>,
     /// The share of the sessions of the step before that got here.
     pub from_previous: Option<f64>,
-    /// The middle of the times between the step before and this one, in milliseconds.
-    pub median_ms: Option<f64>,
+    /// The middle of the times between the step before and this one, in microseconds.
+    pub median_time: Option<i64>,
 }
 
 /// A funnel of one group of sessions: all of them, or those with one value of the breakdown.
@@ -235,10 +235,10 @@ pub fn read_funnel(
                     from_previous: (index > 0)
                         .then(|| share(counts[index], counts[index - 1]))
                         .flatten(),
-                    median_ms: (index > 0)
+                    median_time: (index > 0)
                         .then(|| real(cell(&format!("m{}", index + 1))))
                         .flatten()
-                        .map(|micros| micros / 1_000.0),
+                        .map(|micros| micros.round() as i64),
                 })
                 .collect();
 

@@ -12,7 +12,8 @@ import { expect, FROZEN_NOW_ISO, mountMockRoutes, test } from '../fixtures/mockB
 /** Room for a page to load: a full load from the dev server takes several seconds when the suite runs. */
 const LOADED = { timeout: 15_000 };
 
-const START_NS = (Date.parse(FROZEN_NOW_ISO) - 10 * 60 * 1000) * 1_000_000;
+/** Epoch microseconds. */
+const START_MICROS = (Date.parse(FROZEN_NOW_ISO) - 10 * 60 * 1000) * 1_000;
 
 /** Ten tags: more than the eight a span shows before the rest are asked for. */
 const QUERY_TAGS = {
@@ -43,8 +44,8 @@ function trace(traceId: string) {
     parentSpanId: parentSpanId,
     service,
     operation,
-    startNs: START_NS + fromMs * 1_000_000,
-    endNs: START_NS + toMs * 1_000_000,
+    startTime: START_MICROS + fromMs * 1_000,
+    endTime: START_MICROS + toMs * 1_000,
     status: 'OK',
     resource: { attributes: {} },
     attributes,

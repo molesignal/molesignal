@@ -17,8 +17,8 @@ const rule = {
   target: { matchers: [{ label: 'env', op: 'eq', value: 'prod' }], maxSeverity: 'warning' },
   equal: ['service'],
   moreSevereOnly: true,
-  waitSecs: 60,
-  lingerSecs: 120,
+  wait: 60_000_000,
+  linger: 120_000_000,
   comment: 'The database going down takes everything with it.',
   createdBy: 'u1',
   createdAt: NOW - 60 * MINUTE,
@@ -123,7 +123,7 @@ test('a rule is written, tried on the incidents of now, and says what it holds b
   await expect(drawer.locator('[data-inhibit-preview]')).toContainText('Checkout p95 above 800 ms');
   await expect(drawer.locator('[data-inhibit-preview]')).toContainText('held back by');
   await expect(drawer.locator('[data-inhibit-preview]')).toContainText('Checkout database is down');
-  expect(previewed).toMatchObject({ equal: ['service', 'env'], moreSevereOnly: true, waitSecs: 60, lingerSecs: 120 });
+  expect(previewed).toMatchObject({ equal: ['service', 'env'], moreSevereOnly: true, wait: 60_000_000, linger: 120_000_000 });
 
   // Changing the rule takes back what was previewed: it no longer says what this rule does.
   await drawer.getByRole('checkbox', { name: 'The source must be worse than the target' }).click();

@@ -13,7 +13,7 @@ describe('readQuery', () => {
   beforeEach(() => mocks.getOrPost.mockReset());
 
   it('says the query flat in the address, as GET /query takes it, and keeps the body for a POST', async () => {
-    mocks.getOrPost.mockResolvedValue({ columns: [], rows: [], scannedRows: 0, tookMs: 1 });
+    mocks.getOrPost.mockResolvedValue({ columns: [], rows: [], scannedRows: 0, duration: 1_000 });
     const request = {
       orgId: 'org',
       language: 'sql' as const,
@@ -39,7 +39,7 @@ describe('readQuery', () => {
   });
 
   it('says the step of a PromQL range in the address: without it the answer is one instant', async () => {
-    mocks.getOrPost.mockResolvedValue({ columns: [], rows: [], scannedRows: 0, tookMs: 1 });
+    mocks.getOrPost.mockResolvedValue({ columns: [], rows: [], scannedRows: 0, duration: 1_000 });
 
     await readQuery({
       orgId: 'org',

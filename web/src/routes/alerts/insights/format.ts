@@ -1,10 +1,12 @@
 import type { useTranslation } from 'react-i18next';
 
+import { fromMicros } from '@/lib/duration';
+
 type TFn = ReturnType<typeof useTranslation<'alerts'>>['t'];
 
-/** A length in seconds as people say it: 45 s, 3 min 20 s, 2 h 5 min. */
-export function formatDuration(secs: number, t: TFn): string {
-  const rounded = Math.max(0, Math.round(secs));
+/** A length in microseconds as people say it: 45 s, 3 min 20 s, 2 h 5 min. */
+export function formatDuration(micros: number, t: TFn): string {
+  const rounded = Math.max(0, Math.round(fromMicros(micros, 's')));
   if (rounded < 60) return t('insights.duration.seconds', { count: rounded });
   if (rounded < 3_600) {
     const minutes = Math.floor(rounded / 60);

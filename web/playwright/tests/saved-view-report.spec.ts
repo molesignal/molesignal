@@ -41,7 +41,7 @@ async function answerQueries(page: Page): Promise<QueryBody[]> {
           index === 1 ? UNBROKEN : `upstream timed out after ${index + 1}s`,
         ]),
         scannedRows: 48_210,
-        tookMs: 31,
+        duration: 31000,
       }),
     });
   });

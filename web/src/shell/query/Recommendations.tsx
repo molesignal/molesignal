@@ -4,6 +4,7 @@ import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 
 import * as queryApi from '@/api/query';
+import { fromMicros } from '@/lib/duration';
 import {
   Popover,
   PopoverContent,
@@ -14,7 +15,7 @@ import type { QueryLanguage, QueryResult } from '@/types/query';
 /**
  * Advisory query-optimization tips, derived from the last query's stats via
  * `POST /query/recommendations`. Stateless and non-blocking — it never re-runs
- * the query, only analyzes `scanned_rows` / `took_ms` / row count + time range.
+ * the query, only analyzes `scannedRows` / `duration` / row count + time range.
  * Shared across the Logs (SQL) and Metrics / PromQL builder (PromQL) pages.
  *
  * Renders nothing when there are no tips; dismissible per query (the dismissal
@@ -24,20 +25,21 @@ export function QueryRecommendations({
   result,
   statement,
   language,
-  timeRangeSecs,
+  timeRange,
   className,
   variant = 'card',
 }: {
   result: QueryResult | null | undefined;
   statement: string;
   language: QueryLanguage;
-  timeRangeSecs: number | null;
+  /** Length of the queried time range, in microseconds. */
+  timeRange: number | null;
   className?: string;
   variant?: 'card' | 'inline';
 }) {
   const { i18n, t } = useTranslation('common');
   const profileKey = result
-    ? `${language}|${statement}|${result.scannedRows}|${result.tookMs}|${result.rows.length}`
+    ? `${language}|${statement}|${result.scannedRows}|${result.duration}|${result.rows.length}`
     : '';
   const [dismissedKey, setDismissedKey] = React.useState('');
 
@@ -52,8 +54,8 @@ export function QueryRecommendations({
         statement,
         scannedRows: result!.scannedRows,
         returnedRows: result!.rows.length,
-        tookMs: result!.tookMs,
-        ...(timeRangeSecs != null ? { timeRangeSecs: timeRangeSecs } : {}),
+        duration: result!.duration,
+        ...(timeRange != null ? { timeRange } : {}),
       }),
   });
 
@@ -61,7 +63,7 @@ export function QueryRecommendations({
   if (!result || recs.length === 0 || dismissedKey === profileKey) return null;
 
   const translationValues = {
-    took_ms: result.tookMs,
+    took_ms: Math.round(fromMicros(result.duration, 'ms')),
     scanned_rows: result.scannedRows,
     returned_rows: result.rows.length,
   };

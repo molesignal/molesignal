@@ -41,10 +41,10 @@ pub fn routes() -> Router<AppState> {
         )
 }
 
-/// 多久没有收到模型服务的任何数据就判定失败；非流式调用要等整段回答生成完，所以给得宽。
-const DEFAULT_TIMEOUT_MS: i64 = 120_000;
-const MIN_TIMEOUT_MS: i64 = 1_000;
-const MAX_TIMEOUT_MS: i64 = 600_000;
+/// 多久没有收到模型服务的任何数据就判定失败（微秒）；非流式调用要等整段回答生成完，所以给得宽。
+const DEFAULT_TIMEOUT: i64 = 120_000_000;
+const MIN_TIMEOUT: i64 = 1_000_000;
+const MAX_TIMEOUT: i64 = 600_000_000;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -55,7 +55,8 @@ pub struct ProviderResp {
     pub base_url: Option<String>,
     pub default_model: String,
     pub enabled: bool,
-    pub timeout_ms: i64,
+    /// 微秒。
+    pub timeout: i64,
     pub max_tokens: Option<i64>,
     pub price_currency: Currency,
     pub input_price_per_mtok: Option<f64>,
@@ -75,7 +76,7 @@ fn to_resp(p: ModelProvider) -> ProviderResp {
         base_url: p.base_url,
         default_model: p.default_model,
         enabled: p.enabled,
-        timeout_ms: p.timeout_ms,
+        timeout: p.timeout,
         max_tokens: p.max_tokens,
         price_currency: p.price_currency,
         input_price_per_mtok: p.input_price_per_mtok,
@@ -98,8 +99,9 @@ pub struct CreateReq {
     pub default_model: String,
     #[serde(default = "default_true")]
     pub enabled: bool,
+    /// 微秒。
     #[serde(default)]
-    pub timeout_ms: Option<i64>,
+    pub timeout: Option<i64>,
     #[serde(default)]
     pub max_tokens: Option<i64>,
     /// 单价的币种（ISO 4217），不填按美元。
@@ -131,8 +133,9 @@ pub struct UpdateReq {
     pub base_url: Option<String>,
     pub default_model: String,
     pub enabled: bool,
+    /// 微秒。
     #[serde(default)]
-    pub timeout_ms: Option<i64>,
+    pub timeout: Option<i64>,
     #[serde(default)]
     pub max_tokens: Option<i64>,
     #[serde(default)]
@@ -157,16 +160,16 @@ fn validate_provider(provider: &str) -> Result<()> {
 }
 
 /// 超时缺省时用默认值；给了就必须在合理范围内。
-fn timeout_or_default(timeout_ms: Option<i64>) -> Result<i64> {
-    let timeout_ms = timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS);
+fn timeout_or_default(timeout: Option<i64>) -> Result<i64> {
+    let timeout = timeout.unwrap_or(DEFAULT_TIMEOUT);
 
-    if !(MIN_TIMEOUT_MS..=MAX_TIMEOUT_MS).contains(&timeout_ms) {
+    if !(MIN_TIMEOUT..=MAX_TIMEOUT).contains(&timeout) {
         return Err(Error::invalid(format!(
-            "timeout_ms must be between {MIN_TIMEOUT_MS} and {MAX_TIMEOUT_MS}"
+            "timeout must be between {MIN_TIMEOUT} and {MAX_TIMEOUT} microseconds"
         )));
     }
 
-    Ok(timeout_ms)
+    Ok(timeout)
 }
 
 /// 请求里的单价，校验过的：币种不填按美元。
@@ -250,7 +253,7 @@ async fn create(
         base_url: req.base_url.clone(),
         default_model: req.default_model.clone(),
         enabled: req.enabled,
-        timeout_ms: timeout_or_default(req.timeout_ms)?,
+        timeout: timeout_or_default(req.timeout)?,
         max_tokens: req.max_tokens,
         price_currency: prices.currency,
         input_price_per_mtok: prices.input,
@@ -306,7 +309,7 @@ async fn update(
         base_url: req.base_url.clone(),
         default_model: req.default_model.clone(),
         enabled: req.enabled,
-        timeout_ms: timeout_or_default(req.timeout_ms)?,
+        timeout: timeout_or_default(req.timeout)?,
         max_tokens: req.max_tokens,
         price_currency: prices.currency,
         input_price_per_mtok: prices.input,
@@ -395,10 +398,10 @@ mod tests {
 
     #[test]
     fn timeout_defaults_to_two_minutes_and_must_be_reasonable() {
-        assert_eq!(timeout_or_default(None).unwrap(), 120_000);
-        assert_eq!(timeout_or_default(Some(45_000)).unwrap(), 45_000);
-        assert!(timeout_or_default(Some(500)).is_err());
-        assert!(timeout_or_default(Some(3_600_000)).is_err());
+        assert_eq!(timeout_or_default(None).unwrap(), 120_000_000);
+        assert_eq!(timeout_or_default(Some(45_000_000)).unwrap(), 45_000_000);
+        assert!(timeout_or_default(Some(500_000)).is_err());
+        assert!(timeout_or_default(Some(3_600_000_000)).is_err());
     }
 
     #[test]

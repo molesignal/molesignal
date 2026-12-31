@@ -36,8 +36,9 @@ pub(super) struct AgentProfileRequest {
     network_access: NetworkAccess,
     #[serde(default = "default_context_tokens")]
     max_context_tokens: i32,
-    #[serde(default = "default_investigation_secs")]
-    max_investigation_secs: i32,
+    /// Microseconds.
+    #[serde(default = "default_investigation_time")]
+    max_investigation_time: i64,
     #[serde(default = "default_tool_calls")]
     max_tool_calls: i32,
     /// 采样温度；不填时用 Mole Agent 的默认值。
@@ -60,8 +61,9 @@ fn default_context_tokens() -> i32 {
     32_000
 }
 
-fn default_investigation_secs() -> i32 {
-    1_800
+/// Half an hour.
+fn default_investigation_time() -> i64 {
+    1_800_000_000
 }
 
 fn default_tool_calls() -> i32 {
@@ -73,9 +75,9 @@ fn validate_profile_request(request: &AgentProfileRequest) -> Result<()> {
         return Err(Error::invalid("maxToolCalls must be between 1 and 256"));
     }
 
-    if request.max_investigation_secs < 30 || request.max_investigation_secs > 7_200 {
+    if !(30_000_000..=7_200_000_000).contains(&request.max_investigation_time) {
         return Err(Error::invalid(
-            "maxInvestigationSecs must be between 30 and 7200",
+            "maxInvestigationTime must be between 30 seconds and 2 hours",
         ));
     }
 
@@ -129,7 +131,7 @@ pub(super) async fn create_profile(
         risk_policy: request.risk_policy,
         network_access: request.network_access,
         max_context_tokens: request.max_context_tokens,
-        max_investigation_secs: request.max_investigation_secs,
+        max_investigation_time: request.max_investigation_time,
         max_tool_calls: request.max_tool_calls,
         temperature: request.temperature,
         allow_bypass_permissions: request.allow_bypass_permissions,
@@ -191,7 +193,7 @@ pub(super) async fn update_profile(
         risk_policy: request.risk_policy,
         network_access: request.network_access,
         max_context_tokens: request.max_context_tokens,
-        max_investigation_secs: request.max_investigation_secs,
+        max_investigation_time: request.max_investigation_time,
         max_tool_calls: request.max_tool_calls,
         temperature: request.temperature,
         allow_bypass_permissions: request.allow_bypass_permissions,
@@ -253,8 +255,11 @@ mod tests {
             validate_profile_request(&request(json!({"name": "a", "temperature": -0.1}))).is_err()
         );
         assert!(
-            validate_profile_request(&request(json!({"name": "a", "maxInvestigationSecs": 10})))
-                .is_err()
+            validate_profile_request(&request(json!({
+                "name": "a",
+                "maxInvestigationTime": 10_000_000,
+            })))
+            .is_err()
         );
     }
 }

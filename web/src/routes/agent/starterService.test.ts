@@ -60,7 +60,7 @@ describe('starter service discovery', () => {
         ['checkout-api', '100', '5'],
       ],
       scannedRows: 300,
-      tookMs: 4,
+      duration: 4000,
     })).toEqual([
       {
         service: 'catalog-api',

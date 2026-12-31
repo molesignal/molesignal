@@ -248,7 +248,8 @@ pub struct ToolCallRecord {
     pub output_summary: Option<String>,
     pub status: String,
     pub error: Option<String>,
-    pub duration_ms: i64,
+    /// Microseconds.
+    pub duration: i64,
     pub called_by: Id,
     pub call_source: String,
     pub profile_id: Option<Id>,
@@ -272,7 +273,8 @@ pub struct AgentProfile {
     pub risk_policy: Value,
     pub network_access: NetworkAccess,
     pub max_context_tokens: i32,
-    pub max_investigation_secs: i32,
+    /// Microseconds.
+    pub max_investigation_time: i64,
     pub max_tool_calls: i32,
     /// Sampling temperature; uses the Mole Agent default when `None`.
     #[serde(default)]

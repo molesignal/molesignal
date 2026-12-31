@@ -1,10 +1,13 @@
 import * as React from 'react';
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, useViewport, type EdgeProps } from 'reactflow';
 
+import { fromMicros } from '@/lib/duration';
+
 export interface ServiceEdgeData {
   rps: number;
   err_rate: number;
-  p95_ms: number;
+  /** Microseconds. */
+  p95_time: number;
   showLabel?: boolean;
 }
 
@@ -81,7 +84,7 @@ function formatLabel(kind: 'rps' | 'err' | 'p95', data: ServiceEdgeData): string
     case 'err':
       return `${(data.err_rate * 100).toFixed(2)}% err`;
     case 'p95':
-      return `${data.p95_ms.toFixed(0)}ms p95`;
+      return `${fromMicros(data.p95_time, 'ms').toFixed(0)}ms p95`;
   }
 }
 

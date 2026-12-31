@@ -113,7 +113,7 @@ fn inspection_row(
         "name": inspection.name,
         "stream": inspection.stream,
         "statement": inspection.statement,
-        "windowSecs": inspection.window_secs,
+        "windowSecs": inspection.window / 1_000_000,
         "requirements": inspection.requirements,
         "schedule": inspection.schedule,
         "timezone": inspection.timezone,

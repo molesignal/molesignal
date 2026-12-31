@@ -50,22 +50,22 @@ export function ResponseSection({ response, t }: { response: ResponseInsights; t
       <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2 xl:grid-cols-4">
         <Readout
           label={t('insights.response.mtta')}
-          value={current.responded ? formatDuration(current.mtta.meanSecs, t) : '—'}
+          value={current.responded ? formatDuration(current.mtta.meanTime, t) : '—'}
           detail={
             current.responded
               ? `${t('insights.response.percentiles', {
-                  p50: formatDuration(current.mtta.p50Secs, t),
-                  p90: formatDuration(current.mtta.p90Secs, t),
-                })} · ${change(current.mtta.meanSecs, previous.mtta.meanSecs, times)}`
+                  p50: formatDuration(current.mtta.p50Time, t),
+                  p90: formatDuration(current.mtta.p90Time, t),
+                })} · ${change(current.mtta.meanTime, previous.mtta.meanTime, times)}`
               : t('insights.response.none_responded')
           }
         />
         <Readout
           label={t('insights.response.mttr')}
-          value={current.mttr.p50Secs > 0 ? formatDuration(current.mttr.p50Secs, t) : '—'}
+          value={current.mttr.p50Time > 0 ? formatDuration(current.mttr.p50Time, t) : '—'}
           detail={
-            current.mttr.p50Secs > 0
-              ? `${t('insights.response.p90', { p90: formatDuration(current.mttr.p90Secs, t) })} · ${change(current.mttr.p50Secs, previous.mttr.p50Secs, times)}`
+            current.mttr.p50Time > 0
+              ? `${t('insights.response.p90', { p90: formatDuration(current.mttr.p90Time, t) })} · ${change(current.mttr.p50Time, previous.mttr.p50Time, times)}`
               : undefined
           }
         />
@@ -215,10 +215,10 @@ function Breakdown({ breakdown, t }: { breakdown: ResponseInsights['breakdown'];
                 <TableCell className="max-w-[320px] truncate font-strong text-tx-1">{name(row.key)}</TableCell>
                 <TableCell className="text-right tabular-nums">{row.incidents}</TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {row.mttaSecs > 0 ? formatDuration(row.mttaSecs, t) : '—'}
+                  {row.mtta > 0 ? formatDuration(row.mtta, t) : '—'}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {row.mttrSecs > 0 ? formatDuration(row.mttrSecs, t) : '—'}
+                  {row.mttr > 0 ? formatDuration(row.mttr, t) : '—'}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{formatPercent(row.escalationRate)}</TableCell>
               </TableRow>

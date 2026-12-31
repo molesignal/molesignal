@@ -45,7 +45,7 @@ function snapshot(overrides: Partial<PublicStatusPageSnapshot> = {}): PublicStat
       timezone: 'UTC',
       language: 'en-us',
       languages: ['en-us'],
-      historyDays: 90,
+      historyWindow: 90 * 86_400_000_000,
       visibility: 'public',
     },
     overallStatus: 'operational',
@@ -121,7 +121,7 @@ describe('public status routing', () => {
 
   it('looks back a fortnight, or as far as the page keeps if that is less', () => {
     expect(pastIncidentDays(snapshot())).toBe(14);
-    expect(pastIncidentDays(snapshot({ page: { ...snapshot().page, historyDays: 7 } }))).toBe(7);
+    expect(pastIncidentDays(snapshot({ page: { ...snapshot().page, historyWindow: 7 * 86_400_000_000 } }))).toBe(7);
   });
 
   it('lists what ended within those days, the latest first, and nothing that is still open', () => {

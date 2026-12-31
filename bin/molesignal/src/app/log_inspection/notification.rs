@@ -260,7 +260,7 @@ pub(super) mod tests {
             name: "支付日志".into(),
             stream: "app_logs".into(),
             statement: String::new(),
-            window_secs: 3600,
+            window: 3_600_000_000,
             requirements: String::new(),
             schedule: InspectionSchedule::Interval { every_minutes: 60 },
             timezone: "Asia/Shanghai".into(),

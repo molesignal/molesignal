@@ -32,7 +32,8 @@ pub(in super::super) enum TimeCategory {
 #[derive(Debug, PartialEq, Serialize)]
 pub(in super::super) struct TimePart {
     pub(super) category: TimeCategory,
-    pub(super) micros: u64,
+    /// Microseconds.
+    pub(super) time: u64,
 }
 
 /// A sampled request: its trace, its Span, how long it took in microseconds.
@@ -145,15 +146,15 @@ pub(super) fn spend(requests: &[Request], spans: &[SpanRow]) -> (u64, Vec<TimePa
         .into_iter()
         .map(|(category, micros)| TimePart {
             category,
-            micros: (micros as f64 * scale).round() as u64,
+            time: (micros as f64 * scale).round() as u64,
         })
-        .filter(|part| part.micros > 0)
+        .filter(|part| part.time > 0)
         .collect::<Vec<_>>();
 
     parts.sort_by(|left, right| {
         right
-            .micros
-            .cmp(&left.micros)
+            .time
+            .cmp(&left.time)
             .then(left.category.cmp(&right.category))
     });
     (total, parts)
@@ -256,19 +257,19 @@ mod tests {
             vec![
                 TimePart {
                     category: TimeCategory::Own,
-                    micros: 30
+                    time: 30
                 },
                 TimePart {
                     category: TimeCategory::Database,
-                    micros: 30
+                    time: 30
                 },
                 TimePart {
                     category: TimeCategory::Internal,
-                    micros: 30
+                    time: 30
                 },
                 TimePart {
                     category: TimeCategory::Cache,
-                    micros: 10
+                    time: 10
                 },
             ]
         );
@@ -294,7 +295,7 @@ mod tests {
 
         let (_, parts) = spend(&requests, &spans);
 
-        assert_eq!(parts.iter().map(|part| part.micros).sum::<u64>(), 100);
+        assert_eq!(parts.iter().map(|part| part.time).sum::<u64>(), 100);
         assert!(parts.iter().all(|part| part.category != TimeCategory::Own));
     }
 

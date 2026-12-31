@@ -22,12 +22,15 @@ const BEFORE_MICROS = 60 * 1_000_000;
 /** A quarter of an hour after it ended: spans that arrive late begin after the trace did. */
 const AFTER_MICROS = 15 * 60 * 1_000_000;
 
-/** Where a listed trace's spans are looked for: around the moment it began and for as long as it ran. */
-export function listedTraceWindow(startNs: number, durationMs: number, nowMicros = Date.now() * 1_000): TraceWindow | undefined {
-  if (!Number.isFinite(startNs) || startNs <= 0) return undefined;
+/**
+ * Where a listed trace's spans are looked for: around the moment it began and for as long as it
+ * ran, both in microseconds as the list gives them.
+ */
+export function listedTraceWindow(startTime: number, duration: number, nowMicros = Date.now() * 1_000): TraceWindow | undefined {
+  if (!Number.isFinite(startTime) || startTime <= 0) return undefined;
 
-  const start = Math.floor(startNs / 1_000);
-  const end = start + Math.ceil(Math.max(0, durationMs) * 1_000);
+  const start = Math.floor(startTime);
+  const end = start + Math.ceil(Math.max(0, duration));
 
   return { from: start - BEFORE_MICROS, to: Math.max(start + 1, Math.min(nowMicros, end + AFTER_MICROS)) };
 }

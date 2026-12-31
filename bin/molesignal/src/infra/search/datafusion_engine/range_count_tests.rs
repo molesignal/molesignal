@@ -232,8 +232,9 @@ async fn world() -> World {
         files.push(file);
     }
 
-    let handles: Arc<IndexHandleCache<Arc<IndexHandle>>> =
-        Arc::new(IndexHandleCache::new(CacheLayerSettings::new(100, 60)));
+    let handles: Arc<IndexHandleCache<Arc<IndexHandle>>> = Arc::new(IndexHandleCache::new(
+        CacheLayerSettings::new(100, std::time::Duration::from_secs(60)),
+    ));
 
     let engine = DataFusionEngine::new(
         Arc::new(Files(files)) as Arc<dyn QueryFileSource>,

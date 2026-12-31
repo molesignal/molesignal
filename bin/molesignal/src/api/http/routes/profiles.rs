@@ -204,7 +204,7 @@ fn empty_query_result() -> QueryResult {
         columns: Vec::new(),
         rows: Vec::new(),
         scanned_rows: 0,
-        took_ms: 0,
+        duration: 0,
         federation: None,
     }
 }
@@ -688,7 +688,8 @@ struct ProfileEntry {
     timestamp: i64,
     total_value: i64,
     sample_count: i64,
-    duration_nanos: i64,
+    /// How long the profile ran, in microseconds.
+    duration: i64,
     unsymbolized: bool,
     trace_id: Option<String>,
     span_id: Option<String>,
@@ -795,7 +796,7 @@ async fn list_profiles(
             timestamp: i64_cell(row, ts_i).unwrap_or(0),
             total_value: i64_cell(row, tv_i).unwrap_or(0),
             sample_count: i64_cell(row, sc_i).unwrap_or(0),
-            duration_nanos: i64_cell(row, dur_i).unwrap_or(0),
+            duration: i64_cell(row, dur_i).unwrap_or(0) / 1_000,
             unsymbolized: cell(row, uns_i).and_then(Value::as_bool).unwrap_or(false),
             trace_id: str_cell(row, trace_i).filter(|s| !s.is_empty()),
             span_id: str_cell(row, span_i).filter(|s| !s.is_empty()),

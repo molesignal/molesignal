@@ -15,6 +15,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ConfirmDialog } from '@/admin';
 import * as pipelinesApi from '@/api/pipelines';
 import * as pipelineRunsApi from '@/api/pipelines/runs';
+import { MICROS_PER_MINUTE, optionalFromMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { useActionAccess } from '@/product/actionAccess';
 import { ProductState } from '@/product/states';
@@ -121,7 +122,7 @@ export function PipelineDetail() {
         targetStream: pipeline.targetStream ?? '',
         functionSteps: pipeline.functionSteps ?? {},
         cron: pipeline.cron ?? 'every:5m',
-        lookbackSecs: pipeline.lookbackSecs ?? 300,
+        lookback: pipeline.lookback ?? 5 * MICROS_PER_MINUTE,
         enabled,
       });
     },
@@ -293,7 +294,7 @@ export function PipelineDetail() {
             },
             {
               label: t('detail.metadata.lookback'),
-              value: mode === 'scheduled' ? formatLookback(pipeline.lookbackSecs, i18n.language) : '—',
+              value: mode === 'scheduled' ? formatLookback(optionalFromMicros(pipeline.lookback, 's'), i18n.language) : '—',
             },
             {
               label: t('detail.metadata.last_run'),

@@ -42,7 +42,7 @@ function snapshot(history: PublicStatusPageIncident[]): PublicStatusPageSnapshot
       timezone: 'UTC',
       language: 'en-us',
       languages: ['en-us'],
-      historyDays: 90,
+      historyWindow: 90 * 86_400_000_000,
       visibility: 'public',
     },
     overallStatus: 'operational',

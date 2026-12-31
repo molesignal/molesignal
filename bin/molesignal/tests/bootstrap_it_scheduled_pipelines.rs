@@ -28,7 +28,7 @@ async fn scheduled_pipelines_crud_roundtrip() {
             "targetStream": "logs_5m",
             "functionSteps": [{"kind": "vrl", "script": ".count = 1"}],
             "cron": "every:5m",
-            "lookbackSecs": 600,
+            "lookback": 600_000_000,
             "enabled": true,
         }))
         .send()

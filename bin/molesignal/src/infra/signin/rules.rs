@@ -84,7 +84,7 @@ pub(super) struct Rules {
 
 impl From<&SigninLimits> for Rules {
     fn from(limits: &SigninLimits) -> Self {
-        let lock_micros = i64::from(limits.lock_minutes) * 60_000_000;
+        let lock_micros = limits.lock_time;
 
         Self {
             pair_limit: i32::try_from(limits.account_source_failures).unwrap_or(i32::MAX),
@@ -383,7 +383,7 @@ mod tests {
             source_failures: 5,
             account_failures: 4,
             account_interval_secs: 60,
-            lock_minutes: 15,
+            lock_time: 900_000_000,
         }
     }
 

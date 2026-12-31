@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import * as statusPagesApi from '@/api/statusPages';
 import type { StatusPageVisibility } from '@/api/statusPages';
+import { fromMicros, toMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { ChromeButton } from '@/shell/chrome';
 import { FormField, FormInput, FormRow, FormSelect } from '@/shell/FormDrawer';
@@ -21,14 +22,14 @@ export function StatusPageGeneralSettings() {
   const [name, setName] = React.useState(page.name);
   const [slug, setSlug] = React.useState(page.slug);
   const [visibility, setVisibility] = React.useState<StatusPageVisibility>(page.visibility);
-  const [deliveryRetention, setDeliveryRetention] = React.useState(String(page.deliveryRetentionDays));
-  const [privateSessionDays, setPrivateSessionDays] = React.useState(String(page.privateSessionDays));
+  const [deliveryRetention, setDeliveryRetention] = React.useState(String(fromMicros(page.deliveryRetention, 'd')));
+  const [privateSessionDays, setPrivateSessionDays] = React.useState(String(fromMicros(page.privateSessionLifetime, 'd')));
   React.useEffect(() => {
     setName(page.name);
     setSlug(page.slug);
     setVisibility(page.visibility);
-    setDeliveryRetention(String(page.deliveryRetentionDays));
-    setPrivateSessionDays(String(page.privateSessionDays));
+    setDeliveryRetention(String(fromMicros(page.deliveryRetention, 'd')));
+    setPrivateSessionDays(String(fromMicros(page.privateSessionLifetime, 'd')));
   }, [page]);
   const mutation = useMutation({
     mutationFn: () =>
@@ -36,8 +37,8 @@ export function StatusPageGeneralSettings() {
         name: name.trim(),
         slug: slug.trim(),
         visibility,
-        deliveryRetentionDays: Number(deliveryRetention),
-        privateSessionDays: Number(privateSessionDays),
+        deliveryRetention: toMicros(Number(deliveryRetention), 'd'),
+        privateSessionLifetime: toMicros(Number(privateSessionDays), 'd'),
       })),
     onSuccess: async () => {
       toast.success(t('toast.page_updated'));

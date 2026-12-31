@@ -286,7 +286,7 @@ impl IamService {
         scope: IamScope,
         remember: bool,
     ) -> SignInSession {
-        let ttl = i64::try_from(self.auth.session_ttl_secs).unwrap_or(i64::MAX);
+        let ttl = i64::try_from(self.auth.session_ttl.as_secs()).unwrap_or(i64::MAX);
         let started = TimestampMicros::now();
 
         SignInSession {

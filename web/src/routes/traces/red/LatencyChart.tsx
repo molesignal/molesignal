@@ -6,6 +6,7 @@ import { countTicks } from '@/shell/query/histogram/axis';
 import { barIndexAt } from '@/shell/query/histogram/model';
 import { HistogramReadout, type ReadoutAnchor } from '@/shell/query/histogram/Readout';
 import { formatCompactNumber } from '@/viz/timeseries/formatters';
+import { NANOS_PER_MICRO } from '@/viz/trace/duration';
 
 import { formatDuration, formatDurationEdge } from './format';
 import { LATENCY_DECADES_NS, type LatencySlot } from './model';
@@ -27,7 +28,7 @@ interface LatencyChartProps {
   slots: LatencySlot[];
   /** Whether failures are drawn apart from the rest. */
   split: boolean;
-  /** Where the slowest twentieth and hundredth begin, in nanoseconds. */
+  /** Where the slowest twentieth and hundredth begin, in microseconds as the API gives them. */
   p95: number | null;
   p99: number | null;
   labels: { chart: string; ok: string; errors: string };
@@ -103,8 +104,9 @@ export function LatencyChart({ slots, split, p95, p99, labels, onSelect, classNa
     .map((slot, index) => ({ index, ns: slot.fromNs }))
     .filter(({ ns }) => LATENCY_DECADES_NS.has(ns));
   const markers = [
-    { key: 'p95', ns: p95 },
-    { key: 'p99', ns: p99 },
+    // The bars are laid out in nanoseconds.
+    { key: 'p95', ns: p95 === null ? null : p95 * NANOS_PER_MICRO },
+    { key: 'p99', ns: p99 === null ? null : p99 * NANOS_PER_MICRO },
   ].flatMap(({ key, ns }) => {
     const at = ns === null ? null : shareOf(ns, slots);
 

@@ -160,7 +160,8 @@ fn tool_call_row(row: sqlx::postgres::PgRow) -> Result<ToolCallRecord> {
         output_summary: row.try_get("output_summary").map_err(sqlx_err)?,
         status: row.try_get("status").map_err(sqlx_err)?,
         error: row.try_get("error").map_err(sqlx_err)?,
-        duration_ms: row.try_get("duration_ms").map_err(sqlx_err)?,
+        // The column holds milliseconds.
+        duration: row.try_get::<i64, _>("duration_ms").map_err(sqlx_err)? * 1_000,
         called_by: Id(row.try_get("called_by").map_err(sqlx_err)?),
         call_source: row.try_get("call_source").map_err(sqlx_err)?,
         profile_id: row
@@ -533,7 +534,7 @@ impl AgentRepository for PgAgentRepository {
         .bind(&item.output_summary)
         .bind(&item.status)
         .bind(&item.error)
-        .bind(item.duration_ms)
+        .bind(item.duration / 1_000)
         .bind(&item.called_by.0)
         .bind(&item.call_source)
         .bind(item.profile_id.as_ref().map(|id| &id.0))

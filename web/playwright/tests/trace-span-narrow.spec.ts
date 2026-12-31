@@ -13,7 +13,8 @@ import { serveExplorerResults } from '../fixtures/mockExplorers';
 /** Room for a page to load: a full load from the dev server takes several seconds when the suite runs. */
 const LOADED = { timeout: 15_000 };
 
-const START_NS = (Date.parse(FROZEN_NOW_ISO) - 10 * 60 * 1000) * 1_000_000;
+/** Epoch microseconds. */
+const START_MICROS = (Date.parse(FROZEN_NOW_ISO) - 10 * 60 * 1000) * 1_000;
 
 /** A request into a second service, its spans named as a database and a query engine name them, three deep. */
 function trace(traceId: string) {
@@ -29,8 +30,8 @@ function trace(traceId: string) {
     parentSpanId: parentSpanId,
     service,
     operation,
-    startNs: START_NS + fromMs * 1_000_000,
-    endNs: START_NS + toMs * 1_000_000,
+    startTime: START_MICROS + fromMs * 1_000,
+    endTime: START_MICROS + toMs * 1_000,
     status: 'OK',
     resource: { attributes: {} },
     attributes: { 'db.system': 'postgresql' },
@@ -119,8 +120,8 @@ test.describe('Traces where room is short, and the Span tab', () => {
             parentSpanId: span.parentSpanId,
             service: span.service,
             operation: span.operation,
-            startNs: span.startNs,
-            durationNs: span.endNs - span.startNs,
+            startTime: span.startTime,
+            duration: span.endTime - span.startTime,
             status: 'OK',
             kind: 3,
           })),

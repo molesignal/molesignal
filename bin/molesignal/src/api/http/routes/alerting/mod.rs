@@ -246,9 +246,9 @@ struct EscalationWriteReq {
     repeat: bool,
     #[serde(default = "default_max_loops")]
     max_loops: u32,
-    /// 确认后多久仍未解决就重新通知（秒）；空着不重新通知。
+    /// 确认后多久仍未解决就重新通知（微秒）；空着不重新通知。
     #[serde(default)]
-    ack_retrigger_secs: Option<u32>,
+    ack_retrigger_time: Option<i64>,
     /// 没有明确指定紧急度的事件怎么定；不传按严重度。
     #[serde(default)]
     urgency_rule: UrgencyRule,
@@ -588,8 +588,8 @@ async fn resolve_incident(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct InsightsQuery {
-    /// Look-back window in seconds; defaults to 7 days, clamped to [1h, 365d].
-    window_secs: Option<u64>,
+    /// Look-back window in microseconds; defaults to 7 days, clamped to [1h, 365d].
+    window: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -601,14 +601,14 @@ struct CountItem {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct InsightsResponse {
-    window_secs: u64,
+    window: i64,
     total: usize,
     /// open + acknowledged
     active: usize,
     /// resolved + closed
     closed: usize,
-    /// mean (resolved_at - created_at) over resolved incidents, in seconds.
-    mttr_secs: f64,
+    /// mean (resolved_at - created_at) over resolved incidents, in microseconds.
+    mttr: i64,
     /// fraction (0..1) of resolved incidents that closed within 60s.
     noise_rate: f64,
     /// 24 buckets, count of incidents by UTC hour-of-day of `created_at`.
@@ -652,13 +652,15 @@ async fn get_insights(
     Extension(ctx): Extension<IamContext>,
     Query(q): Query<InsightsQuery>,
 ) -> Result<Json<InsightsResponse>> {
-    let window_secs = q
-        .window_secs
-        .unwrap_or(7 * 24 * 3600)
-        .clamp(3600, 365 * 24 * 3600);
+    const HOUR: i64 = 3600 * 1_000_000;
+
+    let window = q
+        .window
+        .unwrap_or(7 * 24 * HOUR)
+        .clamp(HOUR, 365 * 24 * HOUR);
 
     let now = TimestampMicros::now();
-    let since = TimestampMicros(now.0 - (window_secs as i64) * 1_000_000);
+    let since = TimestampMicros(now.0 - window);
 
     // 并入了别的事件的算在主事件里，不另计。
     let mut incidents = state
@@ -711,11 +713,10 @@ async fn get_insights(
 
     let resolved_n = resolved_durations.len();
 
-    let mttr_secs = if resolved_n == 0 {
-        0.0
+    let mttr = if resolved_n == 0 {
+        0
     } else {
-        let sum: i64 = resolved_durations.iter().sum();
-        (sum as f64 / resolved_n as f64) / 1_000_000.0
+        resolved_durations.iter().sum::<i64>() / resolved_n as i64
     };
 
     let noise_rate = if resolved_n == 0 {
@@ -731,11 +732,11 @@ async fn get_insights(
         .await?;
 
     Ok(Json(InsightsResponse {
-        window_secs,
+        window,
         total: incidents.len(),
         active,
         closed,
-        mttr_secs,
+        mttr,
         noise_rate,
         by_hour,
         by_severity,
@@ -766,7 +767,7 @@ async fn create_escalation(
         return Err(Error::invalid("name cannot be empty"));
     }
 
-    validate_ack_retrigger(req.ack_retrigger_secs)?;
+    validate_ack_retrigger(req.ack_retrigger_time)?;
     req.urgency_rule.validate()?;
 
     if let Some(calendar) = req.urgency_rule.calendar() {
@@ -783,7 +784,7 @@ async fn create_escalation(
         steps: state.alerting.service.escalation_steps(req.steps),
         repeat: req.repeat,
         max_loops: req.max_loops.max(1),
-        ack_retrigger_secs: req.ack_retrigger_secs,
+        ack_retrigger_time: req.ack_retrigger_time,
         urgency_rule: req.urgency_rule.clone(),
         escalate_low_urgency: req.escalate_low_urgency,
     };
@@ -833,7 +834,7 @@ async fn update_escalation(
         return Err(Error::invalid("name cannot be empty"));
     }
 
-    validate_ack_retrigger(req.ack_retrigger_secs)?;
+    validate_ack_retrigger(req.ack_retrigger_time)?;
     req.urgency_rule.validate()?;
 
     if let Some(calendar) = req.urgency_rule.calendar() {
@@ -850,7 +851,7 @@ async fn update_escalation(
         steps: state.alerting.service.escalation_steps(req.steps),
         repeat: req.repeat,
         max_loops: req.max_loops.max(1),
-        ack_retrigger_secs: req.ack_retrigger_secs,
+        ack_retrigger_time: req.ack_retrigger_time,
         urgency_rule: req.urgency_rule.clone(),
         escalate_low_urgency: req.escalate_low_urgency,
     };

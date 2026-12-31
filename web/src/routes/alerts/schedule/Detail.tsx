@@ -27,6 +27,7 @@ import type { AuditEvent } from '@/api/audit';
 import * as incidentsApi from '@/api/incidents';
 import * as schedulesApi from '@/api/schedules';
 import * as teamsApi from '@/api/teams';
+import { MICROS_PER_DAY } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { useActionAccess } from '@/product/actionAccess';
 import { ChromeButton, Dot, Pill } from '@/shell/chrome';
@@ -1420,8 +1421,8 @@ function ActivityTable({
 function ScheduleLoad({ scheduleId }: { scheduleId: string }) {
   const { t } = useTranslation('alerts');
   const load = useQuery({
-    queryKey: ['alerts-oncall-load', LOAD_WINDOW_SECS, scheduleId],
-    queryFn: () => incidentsApi.oncallLoad(LOAD_WINDOW_SECS, scheduleId),
+    queryKey: ['alerts-oncall-load', LOAD_WINDOW, scheduleId],
+    queryFn: () => incidentsApi.oncallLoad(LOAD_WINDOW, scheduleId),
     staleTime: 30_000,
     retry: false,
   });
@@ -1433,7 +1434,7 @@ function ScheduleLoad({ scheduleId }: { scheduleId: string }) {
 }
 
 /** The window of a schedule's member load. */
-const LOAD_WINDOW_SECS = 30 * 86_400;
+const LOAD_WINDOW = 30 * MICROS_PER_DAY;
 
 function ScheduleStatusPill({
   status,

@@ -68,8 +68,8 @@ test('the service page splits its requests by a business key', async ({ page, mo
         scope: 'entry',
         more: false,
         groups: [
-          { value: 'acme', requests: 300, errors: 30, p50Ns: 1e6, p95Ns: 9e6, p99Ns: 2e7, series: [] },
-          { value: 'globex', requests: 100, errors: 0, p50Ns: 1e6, p95Ns: 4e6, p99Ns: 5e6, series: [] },
+          { value: 'acme', requests: 300, errors: 30, p50Time: 1e3, p95Time: 9e3, p99Time: 2e4, series: [] },
+          { value: 'globex', requests: 100, errors: 0, p50Time: 1e3, p95Time: 4e3, p99Time: 5e3, series: [] },
         ],
       },
     });

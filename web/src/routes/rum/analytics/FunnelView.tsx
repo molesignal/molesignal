@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { FunnelParams } from '@/api/rum';
 import { widenTimeWindow } from '@/investigation/timeRangeRecovery';
+import { toMicros } from '@/lib/duration';
 import { ProductState } from '@/product/states';
 import { ChromeButton } from '@/shell/chrome';
 
@@ -38,7 +39,7 @@ export function FunnelView({ context }: { context: ScopeContext }) {
             to: range.to,
             filters: scopeFilters(scope),
             steps: steps.map(toStep),
-            ...(windowSecs && { windowSecs: windowSecs }),
+            ...(windowSecs && { window: toMicros(windowSecs, 's') }),
           }
         : null,
     [ready, range, scope, steps, windowSecs],

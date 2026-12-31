@@ -134,7 +134,7 @@ async fn aggregate_identities(
         "identityField": identity_field,
         "items": rows_as_objects(&result),
         "scannedRows": result.scanned_rows,
-        "tookMs": result.took_ms,
+        "tookMs": result.duration / 1_000,
     })))
 }
 
@@ -202,7 +202,7 @@ async fn get_session(
         "identityField": field,
         "traces": rows_as_objects(&result),
         "scannedRows": result.scanned_rows,
-        "tookMs": result.took_ms,
+        "tookMs": result.duration / 1_000,
     })))
 }
 

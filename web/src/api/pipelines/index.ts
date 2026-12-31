@@ -9,7 +9,8 @@ export interface ScheduledPipeline {
   targetStream?: string;
   functionSteps?: unknown;
   cron?: string;
-  lookbackSecs?: number;
+  /** How far back each run reads, in microseconds. */
+  lookback?: number;
   enabled?: boolean;
   lastRunAt?: number;
   /** Per source, the time before which its events have been handled (microseconds). */
@@ -66,7 +67,8 @@ export interface PipelineInput {
   targetStream: string;
   functionSteps: unknown;
   cron: string;
-  lookbackSecs?: number;
+  /** Microseconds. */
+  lookback?: number;
   enabled?: boolean;
 }
 

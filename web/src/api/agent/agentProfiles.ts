@@ -13,7 +13,8 @@ export interface AgentProfile {
   riskPolicy: Record<string, unknown>;
   networkAccess: NetworkAccess;
   maxContextTokens: number;
-  maxInvestigationSecs: number;
+  /** Microseconds. */
+  maxInvestigationTime: number;
   maxToolCalls: number;
   /** Sampling temperature; unset uses Mole Agent's default (0.2). */
   temperature?: number | null;
@@ -36,7 +37,8 @@ export interface AgentProfileInput {
   riskPolicy: Record<string, unknown>;
   networkAccess: NetworkAccess;
   maxContextTokens: number;
-  maxInvestigationSecs: number;
+  /** Microseconds. */
+  maxInvestigationTime: number;
   maxToolCalls: number;
   temperature?: number | null;
   allowBypassPermissions?: boolean;

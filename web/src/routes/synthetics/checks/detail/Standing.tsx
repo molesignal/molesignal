@@ -56,8 +56,6 @@ export function CheckStanding({
   const judged = total ? total.available + total.failing : 0;
   const passRate = total?.availability ?? undefined;
   const steps = availability?.buckets ?? [];
-  const micros = (millis: number | null | undefined) =>
-    millis === null || millis === undefined ? undefined : millis * 1000;
   const since = unhealthySince(results);
   const lastFailure = lastFailureAt(results);
   const unwell = onSchedule && ['failing', 'flaky', 'degraded'].includes(monitor.state);
@@ -130,15 +128,15 @@ export function CheckStanding({
             className={STATEMENT_CELL}
             riseIndex={2}
             label={t('detail.response_time')}
-            value={formatDuration(micros(total?.p50Ms))}
+            value={formatDuration(total?.p50Time ?? undefined)}
             trend={
               steps.length > 1
-                ? { values: steps.map((step) => step.p50Ms), zeroBased: true }
+                ? { values: steps.map((step) => step.p50Time), zeroBased: true }
                 : undefined
             }
             detail={
-              total?.p95Ms !== null && total?.p95Ms !== undefined
-                ? t('detail.p95', { value: formatDuration(micros(total.p95Ms)) })
+              total?.p95Time !== null && total?.p95Time !== undefined
+                ? t('detail.p95', { value: formatDuration(total.p95Time) })
                 : undefined
             }
           />

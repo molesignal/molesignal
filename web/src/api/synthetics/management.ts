@@ -1,3 +1,4 @@
+import { MICROS_PER_MINUTE } from '@/lib/duration';
 import { http } from '@/lib/http';
 
 import type {
@@ -167,13 +168,14 @@ export async function setLocationLifecycle(
   return data;
 }
 
+/** `ttl` in microseconds, from 5 to 60 minutes. */
 export async function createRegisterToken(
   locationId: string,
-  ttlMinutes = 15,
+  ttl = 15 * MICROS_PER_MINUTE,
 ): Promise<ProbeRegisterInstructions> {
   const { data } = await http.post<ProbeRegisterInstructions>(
     `/synthetics/locations/${encodeURIComponent(locationId)}/register-tokens`,
-    { ttlMinutes: ttlMinutes },
+    { ttl },
   );
   return data;
 }
@@ -216,7 +218,8 @@ export async function listAgentTokens(): Promise<ProbeAgentToken[]> {
 export async function createAgentToken(input: {
   name: string;
   locationId: string;
-  expiresInDays: number;
+  /** Microseconds; 0 for a token that never expires. */
+  expiresIn: number;
 }): Promise<ProbeAgentTokenInstructions> {
   const { data } = await http.post<ProbeAgentTokenInstructions>(
     '/synthetics/agent-tokens',
@@ -227,11 +230,12 @@ export async function createAgentToken(input: {
 
 export async function rotateAgentToken(
   tokenId: string,
-  expiresInDays: number,
+  /** Microseconds; 0 for a token that never expires. */
+  expiresIn: number,
 ): Promise<ProbeAgentTokenInstructions> {
   const { data } = await http.post<ProbeAgentTokenInstructions>(
     `/synthetics/agent-tokens/${encodeURIComponent(tokenId)}/rotate`,
-    { expiresInDays: expiresInDays },
+    { expiresIn },
   );
   return data;
 }

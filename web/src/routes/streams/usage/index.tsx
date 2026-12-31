@@ -68,7 +68,7 @@ export function IntakeUsage() {
 
   const query = useQuery({
     queryKey: [...USAGE_KEY, dimension, usageWindow.key],
-    queryFn: () => usageApi.overview({ dimension, windowSecs: usageWindow.secs }),
+    queryFn: () => usageApi.overview({ dimension, window: usageWindow.window }),
     refetchInterval: 60_000,
   });
 

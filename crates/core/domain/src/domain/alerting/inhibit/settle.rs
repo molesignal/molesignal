@@ -80,7 +80,7 @@ pub fn settle(
     change
 }
 
-/// 这一轮没有谁再压它：规则设了 `linger_secs` 就先倒计时，到点才放开。
+/// 这一轮没有谁再压它：规则设了 `linger` 就先倒计时，到点才放开。
 fn release(
     handling: &mut IncidentHandling,
     current: Inhibition,
@@ -93,12 +93,12 @@ fn release(
     let linger = rules
         .iter()
         .find(|rule| source_gone && rule.id == current.rule_id)
-        .map_or(0, |rule| rule.linger_secs);
+        .map_or(0, |rule| rule.linger);
 
     let ends_at = match current.ending_at {
         Some(at) => at,
         None if linger > 0 => {
-            let at = TimestampMicros(now.0.saturating_add(i64::from(linger) * 1_000_000));
+            let at = TimestampMicros(now.0.saturating_add(linger));
 
             handling.inhibition = Some(Inhibition {
                 ending_at: Some(at),

@@ -8,7 +8,6 @@ use kernel::{Result, time::TimestampMicros};
 use settings::ApmSettings;
 
 const HOUR_MICROS: i64 = 3_600 * 1_000_000;
-const DAY_MICROS: i64 = 24 * HOUR_MICROS;
 const DEFAULT_CANDIDATE_LIMIT: usize = 128;
 
 #[derive(Debug, Clone)]
@@ -22,13 +21,9 @@ pub struct ApmRollupConfig {
 impl ApmRollupConfig {
     pub fn from_settings(settings: &ApmSettings) -> Self {
         Self {
-            late_grace_micros: i64::try_from(settings.late_grace_secs)
-                .unwrap_or(i64::MAX)
-                .saturating_mul(1_000_000),
-            hot_retention_micros: i64::from(settings.hot_retention_hours)
-                .saturating_mul(HOUR_MICROS),
-            rollup_retention_micros: i64::from(settings.rollup_retention_days)
-                .saturating_mul(DAY_MICROS),
+            late_grace_micros: kernel::time::duration_micros(settings.late_grace),
+            hot_retention_micros: kernel::time::duration_micros(settings.hot_retention),
+            rollup_retention_micros: kernel::time::duration_micros(settings.rollup_retention),
             candidate_limit: DEFAULT_CANDIDATE_LIMIT,
         }
     }

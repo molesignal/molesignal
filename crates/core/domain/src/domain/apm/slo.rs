@@ -9,8 +9,11 @@ use serde::{Deserialize, Serialize};
 
 use super::TransactionIdentity;
 
-/// The windows an objective can be held over, in days.
-pub const SLO_WINDOW_DAYS: [u16; 3] = [7, 28, 30];
+/// A day in microseconds.
+pub const SLO_DAY: i64 = 86_400_000_000;
+
+/// The windows an objective can be held over: 7, 28 and 30 days, in microseconds.
+pub const SLO_WINDOWS: [i64; 3] = [7 * SLO_DAY, 28 * SLO_DAY, 30 * SLO_DAY];
 
 /// What makes a request good.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,7 +61,8 @@ pub struct ServiceLevelObjective {
     pub latency_threshold: Option<u64>,
     /// The share of good requests promised, such as 0.999.
     pub objective: f64,
-    pub window_days: u16,
+    /// The rolling window the objective is held over, in microseconds.
+    pub window: i64,
     pub created_by: Id,
     pub created_at: TimestampMicros,
     pub updated_by: Id,
@@ -94,7 +98,7 @@ impl ServiceLevelObjective {
             ));
         }
 
-        if !SLO_WINDOW_DAYS.contains(&self.window_days) {
+        if !SLO_WINDOWS.contains(&self.window) {
             return Err(Error::invalid("SLO window must be 7, 28 or 30 days"));
         }
 
@@ -114,10 +118,6 @@ impl ServiceLevelObjective {
     pub fn budget(&self) -> f64 {
         1.0 - self.objective
     }
-
-    pub fn window_micros(&self) -> i64 {
-        i64::from(self.window_days) * 86_400_000_000
-    }
 }
 
 #[cfg(test)]
@@ -136,7 +136,7 @@ mod tests {
             kind,
             latency_threshold: threshold,
             objective: 0.999,
-            window_days: 30,
+            window: 30 * SLO_DAY,
             created_by: Id::from_string("u"),
             created_at: TimestampMicros(0),
             updated_by: Id::from_string("u"),
@@ -160,7 +160,7 @@ mod tests {
         );
         assert!(
             ServiceLevelObjective {
-                window_days: 14,
+                window: 14 * SLO_DAY,
                 ..slo(SloKind::Availability, None)
             }
             .validate()

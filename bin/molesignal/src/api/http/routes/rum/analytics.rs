@@ -38,7 +38,7 @@ pub(super) struct FunnelQuery {
     filters: Vec<Filter>,
     #[serde(default, deserialize_with = "json_list")]
     steps: Vec<Step>,
-    window_secs: Option<i64>,
+    window: Option<i64>,
     breakdown: Option<String>,
 }
 
@@ -49,7 +49,7 @@ impl From<FunnelQuery> for FunnelRequest {
             to: query.to,
             filters: query.filters,
             steps: query.steps,
-            window_secs: query.window_secs,
+            window: query.window,
             breakdown: query.breakdown,
         }
     }
@@ -203,7 +203,7 @@ mod tests {
         let steps = r#"[{"type":"views","filters":[{"field":"view.url_path_group","op":"=","value":"/"}]},{"type":"actions","name":"Pay","filters":[]}]"#;
 
         let address = from_address(&format!(
-            "steps={}&windowSecs=1800&breakdown=version",
+            "steps={}&window=1800000000&breakdown=version",
             escaped(steps)
         ))
         .expect("address");
@@ -216,7 +216,7 @@ mod tests {
                 },
                 { "type": "actions", "name": "Pay", "filters": [] },
             ],
-            "windowSecs": 1800,
+            "window": 1_800_000_000,
             "breakdown": "version",
         }))
         .expect("body");
@@ -224,7 +224,7 @@ mod tests {
         let request: FunnelRequest = address.into();
 
         assert_eq!(request.steps, body.steps);
-        assert_eq!(request.window_secs, Some(1800));
+        assert_eq!(request.window, Some(1_800_000_000));
         assert_eq!(request.breakdown.as_deref(), Some("version"));
     }
 

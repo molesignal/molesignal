@@ -101,7 +101,7 @@ impl Compactor {
         writer: Arc<ParquetWriter>,
         object_store: Arc<dyn ObjectStore>,
         settings: CompactorSettings,
-        gc_grace_period_secs: u32,
+        gc_grace_period: std::time::Duration,
     ) -> Self {
         Self {
             catalog,
@@ -111,7 +111,7 @@ impl Compactor {
             writer,
             object_store,
             settings,
-            gc_grace_micros: i64::from(gc_grace_period_secs) * 1_000_000,
+            gc_grace_micros: kernel::time::duration_micros(gc_grace_period),
             settled: sweep::SettledVersions::default(),
         }
     }
@@ -582,7 +582,7 @@ mod tests {
                 target_size: 1,
                 ..CompactorSettings::default()
             },
-            3600,
+            std::time::Duration::from_secs(3600),
         )
     }
 

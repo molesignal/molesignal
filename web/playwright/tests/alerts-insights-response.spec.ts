@@ -52,7 +52,7 @@ test('each person’s on-call load counts their shifts and the pages that came a
   await expect(kenji).toContainText('168h');
   await expect(kenji).toContainText('3 · mean 2m 30s');
   await expect(kenji).toContainText('Asia/Shanghai');
-  expect(asked!.searchParams.get('windowSecs')).toBe('604800');
+  expect(asked!.searchParams.get('window')).toBe('604800000000');
 });
 
 test('a schedule shows the load of its own members', async ({ page, mockServer }) => {

@@ -3,6 +3,8 @@
 
 //! `[node]` —— 节点身份与承担的角色。
 
+use std::time::Duration;
+
 use kernel::ids::Id;
 use serde::{Deserialize, Serialize};
 
@@ -15,18 +17,18 @@ pub struct NodeSettings {
     pub roles: Vec<Role>,
     #[serde(default)]
     pub id: String,
-    /// 收到 SIGTERM/SIGINT 后，等待 intake 把 pending 数据 flush 完（drained）的上限秒数；
+    /// 收到 SIGTERM/SIGINT 后，等待 intake 把 pending 数据 flush 完（drained）的上限；
     /// 超时则强制退出。
-    #[serde(default = "default_drain_timeout")]
-    pub drain_timeout_secs: u32,
+    #[serde(default = "default_drain_timeout", with = "super::duration")]
+    pub drain_timeout: Duration,
 }
 
 fn default_roles() -> Vec<Role> {
     vec![Role::Standalone]
 }
 
-fn default_drain_timeout() -> u32 {
-    30
+fn default_drain_timeout() -> Duration {
+    Duration::from_secs(30)
 }
 
 impl Default for NodeSettings {
@@ -34,7 +36,7 @@ impl Default for NodeSettings {
         Self {
             roles: default_roles(),
             id: String::new(),
-            drain_timeout_secs: default_drain_timeout(),
+            drain_timeout: default_drain_timeout(),
         }
     }
 }

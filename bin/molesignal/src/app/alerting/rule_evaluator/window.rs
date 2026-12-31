@@ -3,8 +3,6 @@
 
 //! 在规则的评估窗口上执行规则查询。
 
-use std::time::Duration;
-
 use domain::{
     alerting::rule::{AlertRule, MAX_ALERT_GROUPS},
     query::{QueryLanguage, QueryRequest, QueryResult, StreamHint},
@@ -54,7 +52,7 @@ impl RuleEvaluator {
         from: TimestampMicros,
         to: TimestampMicros,
     ) -> Result<QueryResult> {
-        let timeout = Duration::from_secs(self.eval_timeout_secs as u64);
+        let timeout = self.eval_timeout;
         let delay = self.delay_micros(rule);
         let (from, to) = (
             TimestampMicros(from.0.saturating_sub(delay)),
@@ -74,7 +72,7 @@ impl RuleEvaluator {
 
             return Ok(reading_result(
                 reading,
-                started.elapsed().as_millis() as u64,
+                started.elapsed().as_micros() as u64,
             ));
         }
 
@@ -91,7 +89,7 @@ impl RuleEvaluator {
             return Ok(crate::app::alerting::discovery::findings_result(
                 &findings,
                 query,
-                started.elapsed().as_millis() as u64,
+                started.elapsed().as_micros() as u64,
             ));
         }
 
@@ -112,7 +110,7 @@ impl RuleEvaluator {
             return Ok(rum_source::reading_result(
                 &rum.application_id,
                 reading,
-                started.elapsed().as_millis() as u64,
+                started.elapsed().as_micros() as u64,
             ));
         }
 

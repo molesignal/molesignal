@@ -160,7 +160,7 @@ export function ServiceTopology({
         data: {
           name: n.name,
           error_rate: n.errorRate,
-          p95_ms: n.p95Ms,
+          p95_time: n.p95Time,
           rps: n.rps,
           span_count: n.spanCount,
           matchesSearch: matchedIds.has(n.id),
@@ -182,7 +182,7 @@ export function ServiceTopology({
           data: {
             rps: e.rps,
             err_rate: e.errRate,
-            p95_ms: e.p95Ms,
+            p95_time: e.p95Time,
             showLabel: showEdgeMetrics,
           },
           markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: stroke },

@@ -3,7 +3,7 @@
 
 //! CanonicalSpan → OTLP gRPC / HTTP-protobuf 的显式外部 sink。
 
-use std::{collections::BTreeMap, io::Write, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, io::Write, sync::Arc};
 
 use async_trait::async_trait;
 use http::{HeaderMap, HeaderName, HeaderValue};
@@ -73,7 +73,7 @@ impl ExternalOtlpTraceSink {
         }
 
         let headers = resolve_headers(&settings.headers)?;
-        let timeout = Duration::from_millis(settings.timeout_ms);
+        let timeout = settings.timeout;
 
         let transport = match settings.protocol.as_str() {
             "grpc" => {
@@ -500,6 +500,7 @@ mod tests {
     use std::{
         io::Read as _,
         sync::{Arc, Mutex},
+        time::Duration,
     };
 
     use opentelemetry_proto::tonic::collector::trace::v1::{

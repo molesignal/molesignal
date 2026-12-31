@@ -41,7 +41,7 @@ async function serveCompare(
     timestamp: NOW - (index + 1) * 60_000_000,
     totalValue: 25 * S,
     sampleCount: 100,
-    durationNanos: 60_000_000_000,
+    duration: 60_000_000,
     unsymbolized: false,
   }));
 

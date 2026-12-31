@@ -8,6 +8,7 @@ import * as alertSourcesApi from '@/api/alertSources';
 import type { AlertSource } from '@/api/alertSources';
 import * as incidentsApi from '@/api/incidents';
 import type { AlertInsights } from '@/api/incidents';
+import { MICROS_PER_DAY } from '@/lib/duration';
 import type { ProductStateProps } from '@/product/states';
 import { ChromeButton } from '@/shell/chrome';
 import { MANUAL_RULE_ID } from '@/shell/incident/origin';
@@ -31,13 +32,14 @@ import { OncallLoadSection } from './insights/OncallLoad';
 import { ResponseSection } from './insights/Response';
 import { SectionHeading } from './insights/SectionHeading';
 
+/** Look-back windows, in microseconds. */
 const WINDOW_OPTIONS = [
-  { value: 86_400, labelKey: 'last_24h' },
-  { value: 604_800, labelKey: 'last_7d' },
-  { value: 2_592_000, labelKey: 'last_30d' },
+  { value: MICROS_PER_DAY, labelKey: 'last_24h' },
+  { value: 7 * MICROS_PER_DAY, labelKey: 'last_7d' },
+  { value: 30 * MICROS_PER_DAY, labelKey: 'last_30d' },
 ] as const;
 
-type WindowSecs = (typeof WINDOW_OPTIONS)[number]['value'];
+const DEFAULT_WINDOW = 7 * MICROS_PER_DAY;
 type TFn = ReturnType<typeof useTranslation<'alerts'>>['t'];
 
 const SEVERITY_ORDER: Severity[] = ['critical', 'error', 'warning', 'info'];
@@ -50,10 +52,10 @@ const SEVERITY_STYLE: Record<Severity, { bar: string; dot: string; text: string 
 
 export function AlertsInsights() {
   const { t, i18n } = useTranslation('alerts');
-  const [windowSecs, setWindowSecs] = React.useState<WindowSecs>(604_800);
+  const [window, setWindow] = React.useState<number>(DEFAULT_WINDOW);
   const insightsQuery = useQuery({
-    queryKey: ['alerts-insights', windowSecs],
-    queryFn: () => incidentsApi.insights(windowSecs),
+    queryKey: ['alerts-insights', window],
+    queryFn: () => incidentsApi.insights(window),
   });
   const rulesQuery = useQuery({
     queryKey: ['alerts', 'rules'],
@@ -69,8 +71,8 @@ export function AlertsInsights() {
     retry: false,
   });
   const incidentsQuery = useQuery({
-    queryKey: ['alerts', 'insights-incidents', windowSecs],
-    queryFn: () => incidentsApi.list({ scope: 'all', windowSecs: windowSecs }),
+    queryKey: ['alerts', 'insights-incidents', window],
+    queryFn: () => incidentsApi.list({ scope: 'all', window }),
     staleTime: 30_000,
     retry: false,
   });
@@ -118,8 +120,8 @@ export function AlertsInsights() {
       // What the page is looking at stands with the header's actions, as small as they are.
       action={
         <Select
-          value={String(windowSecs)}
-          onValueChange={(value) => setWindowSecs(Number(value) as WindowSecs)}
+          value={String(window)}
+          onValueChange={(value) => setWindow(Number(value))}
         >
           <SelectTrigger className="h-8 w-[150px] sm:h-8" aria-label={t('insights.window.label')}>
             <SelectValue />
@@ -143,9 +145,9 @@ export function AlertsInsights() {
           rulesById={rulesById}
           sourcesById={sourcesById}
           t={t}
-          windowSecs={windowSecs}
+          window={window}
           windowLabel={t(
-            `insights.window.${WINDOW_OPTIONS.find((option) => option.value === windowSecs)?.labelKey ?? 'last_7d'}`,
+            `insights.window.${WINDOW_OPTIONS.find((option) => option.value === window)?.labelKey ?? 'last_7d'}`,
           )}
         />
       )}
@@ -161,7 +163,7 @@ function InsightsDashboard({
   sourcesById,
   t,
   windowLabel,
-  windowSecs,
+  window,
 }: {
   data: AlertInsights;
   incidents: Incident[];
@@ -170,7 +172,8 @@ function InsightsDashboard({
   sourcesById: Map<string, AlertSource>;
   t: TFn;
   windowLabel: string;
-  windowSecs: WindowSecs;
+  /** Microseconds. */
+  window: number;
 }) {
   const recoveredRate = data.total > 0 ? data.closed / data.total : 0;
   const rapidRecoveryCount = Math.round(data.closed * data.noiseRate);
@@ -232,7 +235,7 @@ function InsightsDashboard({
               className={STATEMENT_CELL}
               riseIndex={2}
               label={t('insights.summary.mttr')}
-              value={data.mttrSecs > 0 ? formatDuration(data.mttrSecs, t) : '—'}
+              value={data.mttr > 0 ? formatDuration(data.mttr, t) : '—'}
               detail={t('insights.summary.mttr_description')}
             />
             <Readout
@@ -252,14 +255,14 @@ function InsightsDashboard({
           incidents={incidents}
           locale={locale}
           t={t}
-          windowSecs={windowSecs}
+          window={window}
         />
         <SeverityBreakdown data={data} t={t} />
       </section>
 
       <ResponseSection response={data.response} t={t} />
 
-      <OncallLoadSection windowSecs={windowSecs} t={t} />
+      <OncallLoadSection window={window} t={t} />
 
       <section className="grid gap-12 rounded-md bg-[var(--functional-surface)] p-4 [box-shadow:var(--shadow-functional-surface)] xl:grid-cols-2">
         <RankedList

@@ -230,7 +230,7 @@ async fn audit(
             output_summary,
             status: status.into(),
             error,
-            duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
+            duration: i64::try_from(started.elapsed().as_micros()).unwrap_or(i64::MAX),
             called_by: data.iam.principal_id().clone(),
             call_source: "inbound_mcp".into(),
             profile_id: None,

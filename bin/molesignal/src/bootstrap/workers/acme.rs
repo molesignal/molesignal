@@ -4,8 +4,8 @@
 //! ACME runner（change `domain-acme-tls`）。
 //!
 //! 起两个 tokio task：
-//! - `issue_loop` 每 `issue_poll_secs` 秒扫 `state="pending"` 的 domain → `AcmeClient::issue`
-//! - `renewal_loop` 每 `renewal_retry_secs` 秒扫 `state="active"` 且 `cert_not_after < now + 30d`
+//! - `issue_loop` 每 `[http.tls].issue_poll` 扫 `state="pending"` 的 domain → `AcmeClient::issue`
+//! - `renewal_loop` 每 `[http.tls].renewal_retry` 扫 `state="active"` 且 `cert_not_after < now + 30d`
 //!
 //! 进程内 cooldown DashMap：同 domain 60s 内不重试（防 LE rate limit）。
 
@@ -37,16 +37,16 @@ impl AcmeRunner {
         client: AcmeClient,
         domains: Arc<dyn DomainRepository>,
         resolver: Arc<SniCertResolver>,
-        issue_poll_secs: u64,
-        renewal_retry_secs: u64,
+        issue_interval: Duration,
+        renewal_interval: Duration,
     ) -> Self {
         Self {
             client,
             domains,
             resolver,
             cooldown: Arc::new(DashMap::new()),
-            issue_interval: Duration::from_secs(issue_poll_secs),
-            renewal_interval: Duration::from_secs(renewal_retry_secs),
+            issue_interval,
+            renewal_interval,
         }
     }
 

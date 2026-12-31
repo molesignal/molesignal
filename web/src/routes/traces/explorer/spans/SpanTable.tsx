@@ -8,7 +8,7 @@ import { useTimeFormatter } from '@/lib/time';
 import { gridMinWidth } from '@/routes/apm/frame/gridWidth';
 import { cn } from '@/shell/lib/cn';
 import { LONG_LIST_ROW_CLASS, longListRowStyle } from '@/shell/list/longList';
-import { formatTraceDurationNs } from '@/viz/trace/duration';
+import { formatTraceDurationMicros } from '@/viz/trace/duration';
 import { OUTCOME_EDGE, requestOutcome, spanKindName } from '@/viz/trace/model/span';
 import { TraceOperationName } from '@/viz/trace/TraceOperationName';
 
@@ -53,7 +53,7 @@ export function SpanTable({
   const { t } = useTranslation('traces');
   const fmt = useTimeFormatter();
   const listed = spans.length > 0;
-  const longest = React.useMemo(() => Math.max(0, ...spans.map((span) => span.durationNs)), [spans]);
+  const longest = React.useMemo(() => Math.max(0, ...spans.map((span) => span.duration)), [spans]);
   const listRef = React.useRef<HTMLDivElement>(null);
 
   const onKeyDown = React.useCallback((event: React.KeyboardEvent<HTMLButtonElement>) => {
@@ -143,8 +143,8 @@ const SpanRow = React.memo(function SpanRow({
 }) {
   const outcome = requestOutcome(span.status === 'ERROR', span.httpStatusCode);
   const failed = outcome === 'failed';
-  const share = longest > 0 ? Math.max(2, (span.durationNs / longest) * 100) : 0;
-  const duration = formatTraceDurationNs(span.durationNs);
+  const share = longest > 0 ? Math.max(2, (span.duration / longest) * 100) : 0;
+  const duration = formatTraceDurationMicros(span.duration);
 
   return (
     <button
@@ -165,7 +165,7 @@ const SpanRow = React.memo(function SpanRow({
       <span aria-hidden="true" className={cn('absolute inset-y-0 left-0 w-[2px]', OUTCOME_EDGE[outcome])} />
       <OutcomeWord outcome={outcome} t={t} />
       <HttpStatusCode status={span.httpStatusCode} />
-      <span className="truncate tabular-nums text-tx-0">{formatTraceStart(span.startNs, tz)}</span>
+      <span className="truncate tabular-nums text-tx-0">{formatTraceStart(span.startTime, tz)}</span>
       <span className="truncate text-tx-0" title={span.service}>{span.service}</span>
       <TraceOperationName mono={false} operation={span.operation} className="min-w-0 text-tx-0" />
       <span className="truncate text-tx-0">{t(`view.kind.${spanKindName(span.kind)}`)}</span>

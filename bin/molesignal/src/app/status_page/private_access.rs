@@ -11,7 +11,7 @@ use serde::Serialize;
 use url::Url;
 
 use super::{
-    MICROS_PER_DAY, StatusPageAccessRuleInput, StatusPageService, notification_copy,
+    StatusPageAccessRuleInput, StatusPageService, notification_copy,
     validation::normalize_domain_lookup,
 };
 
@@ -236,9 +236,9 @@ impl StatusPageService {
                 origin_host,
                 session_id: Id::new(),
                 session_token_hash: token_hash(&raw_session_token),
-                session_expires_at: TimestampMicros(now.0.saturating_add(
-                    i64::from(page.private_session_days).saturating_mul(MICROS_PER_DAY),
-                )),
+                session_expires_at: TimestampMicros(
+                    now.0.saturating_add(page.private_session_lifetime),
+                ),
                 now,
             })
             .await?;

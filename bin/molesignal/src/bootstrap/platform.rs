@@ -123,8 +123,8 @@ impl PlatformRuntime {
                     Arc::new(crate::infra::connectors::EgressDispatcher),
                     crate::bootstrap::workers::search_jobs::SearchJobSchedulerConfig {
                         max_concurrent_jobs: search_jobs_settings.workers.max(1) as usize,
-                        idle_poll_secs: search_jobs_settings.idle_poll_secs,
-                        cleanup_interval_secs: search_jobs_settings.cleanup_interval_secs,
+                        idle_poll: search_jobs_settings.idle_poll,
+                        cleanup_interval: search_jobs_settings.cleanup_interval,
                     },
                 )
                 .with_tables(extend_kv.clone())
@@ -165,13 +165,13 @@ impl PlatformRuntime {
             tracing::info!(
                 base_url = %report_renderer_base_url,
                 concurrent_renders = renderer.concurrent_renders,
-                render_timeout_secs = renderer.render_timeout_secs,
+                render_timeout = ?renderer.render_timeout,
                 "scheduled-reports headless renderer configured"
             );
 
             let config = report_renderer::RendererConfig {
                 concurrent_renders: renderer.concurrent_renders as usize,
-                render_timeout_secs: renderer.render_timeout_secs as u64,
+                render_timeout_secs: renderer.render_timeout.as_secs(),
                 viewport: report_renderer::Viewport {
                     width: renderer.viewport_width,
                     height: renderer.viewport_height,

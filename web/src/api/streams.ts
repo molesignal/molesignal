@@ -1,4 +1,5 @@
 import type { FieldMaskingAlgorithm } from '@/api/fieldMasking';
+import { MICROS_PER_DAY } from '@/lib/duration';
 import { http } from '@/lib/http';
 
 export type StreamType = 'logs' | 'metrics' | 'traces' | 'profiles' | 'extend';
@@ -152,7 +153,8 @@ export interface StreamRuntimeOverview {
   generatedAt: number;
   windowStart: number;
   windowEnd: number;
-  windowSecs: number;
+  /** Window length in microseconds. */
+  window: number;
   streams: StreamRuntime[];
 }
 
@@ -262,12 +264,13 @@ export async function get(id: string): Promise<StreamSummary> {
 }
 
 export async function runtimeOverview(params?: {
-  windowSecs?: number;
+  /** Window length in microseconds; a day when left out. */
+  window?: number;
   bucketCount?: number;
 }): Promise<StreamRuntimeOverview> {
   const { data } = await http.get<StreamRuntimeOverview>('/streams/runtime', {
     params: {
-      windowSecs: params?.windowSecs ?? 24 * 60 * 60,
+      window: params?.window ?? MICROS_PER_DAY,
       bucketCount: params?.bucketCount ?? 24,
     },
   });

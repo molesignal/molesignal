@@ -86,7 +86,8 @@ export interface NotifyConnectorUpdate {
 export interface NotifyTestResult {
   sent: boolean;
   testedAt: number;
-  elapsedMs: number;
+  /** How long the test send took, in microseconds. */
+  elapsedTime: number;
   providerMessageId?: string | null;
   error?: string | null;
 }
@@ -150,10 +151,14 @@ export interface NotifyPolicyInput {
   /** A template of their own for some channels, each one of that channel. */
   channelTemplates?: Partial<Record<NotifyChannel, string>>;
   fallbackConfig: NotifyFallbackConfig;
-  ackTimeoutSeconds?: number | null;
+  /** Microseconds, a whole number of seconds. */
+  ackTimeout?: number | null;
   escalationConfig?: Record<string, unknown> | null;
-  /** Alert notifications to one recipient and channel within this many seconds go out as one. */
-  mergeWindowSecs?: number | null;
+  /**
+   * Alert notifications to one recipient and channel within this window go out as one;
+   * microseconds, a whole number of seconds.
+   */
+  mergeWindow?: number | null;
   /** Only inside (or outside) these hours, by the time the notification's event happened. */
   time?: TimeCondition | null;
   enabled: boolean;
@@ -217,7 +222,8 @@ export interface NotifyDelivery {
   status: NotifyDeliveryStatus;
   errorCode?: string | null;
   errorMessage?: string | null;
-  latencyMs?: number | null;
+  /** How long the send took, in microseconds. */
+  latency?: number | null;
   sentAt?: number | null;
   deliveredAt?: number | null;
   acknowledgedAt?: number | null;

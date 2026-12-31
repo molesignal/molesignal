@@ -132,7 +132,7 @@ impl NotifyService {
                 status: DeliveryStatus::Sending,
                 error_code: None,
                 error_message: None,
-                latency_ms: None,
+                latency: None,
                 sent_at: Some(sent_at),
                 delivered_at: None,
                 acknowledged_at: None,

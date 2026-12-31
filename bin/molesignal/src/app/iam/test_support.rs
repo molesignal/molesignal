@@ -25,14 +25,14 @@ use crate::infra::signin::MemoryAttempts;
 /// [`signin_limiter`] 的平台组织。
 pub(crate) const SYSTEM_ORG: &str = "system-org";
 
-/// 一次登录持续 `session_ttl_secs` 的 [`IamService`]。
+/// 一次登录持续 `session_ttl_secs` 秒的 [`IamService`]。
 pub(crate) fn iam_service(session_ttl_secs: u64) -> IamService {
     IamService::new(
         Arc::new(NoDirectory),
         Arc::new(NoDirectory),
         Arc::new(NoDirectory),
         AuthSettings {
-            session_ttl_secs,
+            session_ttl: std::time::Duration::from_secs(session_ttl_secs),
             root_email: String::new(),
             root_password: String::new(),
         },
@@ -47,7 +47,7 @@ pub(crate) fn iam_service_with(users: Arc<dyn UserRepository>) -> IamService {
         Arc::new(NoDirectory),
         Arc::new(NoDirectory),
         AuthSettings {
-            session_ttl_secs: 3600,
+            session_ttl: std::time::Duration::from_secs(3600),
             root_email: String::new(),
             root_password: String::new(),
         },

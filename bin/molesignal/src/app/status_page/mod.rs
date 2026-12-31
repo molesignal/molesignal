@@ -35,8 +35,8 @@ use domain::{
     alerting::repositories::IncidentRepository,
     i18n_language::I18nLanguageRepository,
     status_page::{
-        StatusPageDomainHealthNotifier, StatusPageDomainVerifier, StatusPageNotificationSender,
-        StatusPageRepository, StatusPageSlackApps,
+        MICROS_PER_DAY, StatusPageDomainHealthNotifier, StatusPageDomainVerifier,
+        StatusPageNotificationSender, StatusPageRepository, StatusPageSlackApps,
     },
 };
 pub use input::{
@@ -54,11 +54,10 @@ pub use subscription::{
     StatusPageSubscriptionInput, StatusPageSubscriptionOutcome,
 };
 
-const MICROS_PER_DAY: i64 = 24 * 60 * 60 * 1_000_000;
-pub const DEFAULT_STATUS_PAGE_HISTORY_DAYS: i32 = 90;
-pub const DEFAULT_STATUS_PAGE_DELIVERY_RETENTION_DAYS: i32 = 90;
-pub const DEFAULT_STATUS_PAGE_PRIVATE_SESSION_DAYS: i32 = 7;
-pub const MAX_STATUS_PAGE_HISTORY_DAYS: i32 = 365;
+pub const DEFAULT_STATUS_PAGE_HISTORY_WINDOW: i64 = 90 * MICROS_PER_DAY;
+pub const DEFAULT_STATUS_PAGE_DELIVERY_RETENTION: i64 = 90 * MICROS_PER_DAY;
+pub const DEFAULT_STATUS_PAGE_PRIVATE_SESSION_LIFETIME: i64 = 7 * MICROS_PER_DAY;
+pub const MAX_STATUS_PAGE_HISTORY_WINDOW: i64 = 365 * MICROS_PER_DAY;
 const MAX_STATUS_PAGES_PER_ORG: usize = 200;
 const MAX_COMPONENTS_PER_PAGE: usize = 500;
 

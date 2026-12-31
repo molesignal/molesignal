@@ -250,7 +250,7 @@ impl Fill {
             columns,
             rows,
             scanned_rows: self.scanned_rows,
-            took_ms: self.started.elapsed().as_millis() as u64,
+            duration: self.started.elapsed().as_micros() as u64,
             federation: None,
         };
 

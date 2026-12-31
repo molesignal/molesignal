@@ -76,8 +76,8 @@ test.beforeEach(async ({ page }) => {
             traceId: 'trace-1',
             service: 'checkout-api',
             operation: 'POST /api/orders',
-            startNs: 1_786_704_600_000_000_000,
-            durationMs: 442,
+            startTime: 1_786_704_600_000_000,
+            duration: 442_000,
             spanCount: 11,
             errorCount: 0,
           },
@@ -85,8 +85,8 @@ test.beforeEach(async ({ page }) => {
             traceId: 'trace-2',
             service: 'checkout-api',
             operation: 'POST /api/orders',
-            startNs: 1_786_704_599_000_000_000,
-            durationMs: 2450,
+            startTime: 1_786_704_599_000_000,
+            duration: 2_450_000,
             spanCount: 12,
             errorCount: 6,
           },
@@ -245,12 +245,12 @@ test('reads a span field from the loaded traces and switches a value filter on a
     statements.push(statement);
     await route.fulfill({
       json: statement.includes('distinct_values')
-        ? { columns: ['distinct_values', 'traces', 'samples'], rows: [[2, 2, 23]], scannedRows: 23, tookMs: 1 }
+        ? { columns: ['distinct_values', 'traces', 'samples'], rows: [[2, 2, 23]], scannedRows: 23, duration: 1000 }
         : {
             columns: ['value', 'traces', 'spans'],
             rows: [['checkout-api', 2, 20], ['payments', 1, 3]],
             scannedRows: 23,
-            tookMs: 1,
+            duration: 1000,
           },
     });
   });
@@ -323,7 +323,7 @@ test('reads what a trace has one of from the loaded rows, and a measure as a ran
   let queried = 0;
   await page.route(explorerRead('query'), (route) => {
     queried += 1;
-    return route.fulfill({ json: { columns: [], rows: [], scannedRows: 0, tookMs: 0 } });
+    return route.fulfill({ json: { columns: [], rows: [], scannedRows: 0, duration: 0 } });
   });
   await page.goto('/traces');
 
@@ -360,8 +360,8 @@ test('counts on each tab what it has loaded: the traces, and the spans once they
           spanId: spanId,
           service: 'checkout-api',
           operation: 'POST /api/orders',
-          startNs: 1_786_704_600_000_000_000 + index * 1_000_000,
-          durationNs: 1_000_000,
+          startTime: 1_786_704_600_000_000 + index * 1_000,
+          duration: 1_000,
           status: 'OK',
         })),
         nextCursor: null,

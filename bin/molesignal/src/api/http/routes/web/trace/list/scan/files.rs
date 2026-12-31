@@ -113,7 +113,7 @@ pub(super) fn remaining_cannot_beat(
     };
 
     let worst = match context.sort {
-        TraceListSort::Latest | TraceListSort::Earliest => worst.item.start_ns,
+        TraceListSort::Latest | TraceListSort::Earliest => worst.start_ns,
         TraceListSort::DurationDesc | TraceListSort::DurationAsc => worst.duration_ns,
         TraceListSort::SpanCountDesc => worst.item.span_count,
         TraceListSort::ErrorsDesc => worst.item.error_count,

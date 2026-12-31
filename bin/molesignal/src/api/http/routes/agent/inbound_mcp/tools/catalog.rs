@@ -168,7 +168,8 @@ pub(in crate::api::http::routes::agent::inbound_mcp) async fn resolve(
         kind,
         spec,
         invocation,
-        timeout_ms: policy.map(|value| value.timeout_ms),
+        // The policy holds microseconds; the inbound MCP settings, milliseconds.
+        timeout_ms: policy.map(|value| value.timeout / 1_000),
         max_response_bytes: policy.map(|value| value.max_response_bytes),
     })
 }

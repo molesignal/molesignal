@@ -53,7 +53,7 @@ describe('counting steps', () => {
       sourceStream: 'nginx',
       targetStream: 'nginx',
       cron: '',
-      lookbackSecs: 300,
+      lookback: 300_000_000,
       enabled: true,
       functionSteps: {
         mode: 'realtime',

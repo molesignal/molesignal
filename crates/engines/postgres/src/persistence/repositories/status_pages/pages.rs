@@ -7,7 +7,7 @@ use kernel::{Error, Result, ids::Id, time::TimestampMicros};
 
 use super::{
     PgStatusPageRepository,
-    codec::{PAGE_COLS, row_to_page},
+    codec::{PAGE_COLS, days, row_to_page},
 };
 
 const PAGE_JOIN_COLS: &str = "page.id AS id, page.org_id AS org_id, page.name AS name,
@@ -47,9 +47,9 @@ impl StatusPagePageRepository for PgStatusPageRepository {
             .bind(&page.timezone)
             .bind(&page.language)
             .bind(&page.languages)
-            .bind(page.history_days)
-            .bind(page.delivery_retention_days)
-            .bind(page.private_session_days)
+            .bind(days(page.history_window))
+            .bind(days(page.delivery_retention))
+            .bind(days(page.private_session_lifetime))
             .bind(page.visibility.as_str())
             .bind(page.lifecycle.as_str())
             .bind(page.archived_at)
@@ -97,9 +97,9 @@ impl StatusPagePageRepository for PgStatusPageRepository {
             .bind(&page.timezone)
             .bind(&page.language)
             .bind(&page.languages)
-            .bind(page.history_days)
-            .bind(page.delivery_retention_days)
-            .bind(page.private_session_days)
+            .bind(days(page.history_window))
+            .bind(days(page.delivery_retention))
+            .bind(days(page.private_session_lifetime))
             .bind(page.visibility.as_str())
             .bind(page.updated_at)
             .fetch_one(&mut *transaction)

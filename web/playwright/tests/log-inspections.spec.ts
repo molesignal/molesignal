@@ -118,7 +118,7 @@ test.describe('scheduled log inspections: from the Logs page', () => {
         stream: 'application_logs',
         statement: "level = 'ERROR'",
         requirements: 'only payment-gateway',
-        windowSecs: 3_600,
+        window: 3_600_000_000,
         schedule: { type: 'interval', everyMinutes: 60 },
         timezone: 'UTC',
         providerId: 'openai-gpt-4o',

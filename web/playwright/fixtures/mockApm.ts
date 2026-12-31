@@ -323,10 +323,10 @@ export const TIME_SPENT = {
   sampled: 120,
   totalTime: 61_200_000,
   parts: [
-    { category: 'database', micros: 30_600_000 },
-    { category: 'own', micros: 15_300_000 },
-    { category: 'http', micros: 9_180_000 },
-    { category: 'cache', micros: 6_120_000 },
+    { category: 'database', time: 30_600_000 },
+    { category: 'own', time: 15_300_000 },
+    { category: 'http', time: 9_180_000 },
+    { category: 'cache', time: 6_120_000 },
   ],
 };
 
@@ -454,7 +454,7 @@ export const SLO = {
   kind: 'availability',
   latencyThreshold: null,
   objective: 0.999,
-  windowDays: 30,
+  window: 30 * 86_400_000_000,
   createdBy: 'user-1',
   createdAt: NOW - 86_400_000_000,
   updatedBy: 'user-1',
@@ -555,13 +555,13 @@ function mapEdge(source: string, target: string) {
 
 const topology = {
   nodes: [
-    { id: 'gateway', name: 'gateway', errorRate: 0, p95Ms: 30, rps: 4, spanCount: 400 },
-    { id: 'checkout', name: 'checkout', errorRate: 0.02, p95Ms: 420, rps: 3, spanCount: 300 },
-    { id: 'payments', name: 'payments', errorRate: 0.01, p95Ms: 120, rps: 2, spanCount: 200 },
+    { id: 'gateway', name: 'gateway', errorRate: 0, p95Time: 30_000, rps: 4, spanCount: 400 },
+    { id: 'checkout', name: 'checkout', errorRate: 0.02, p95Time: 420_000, rps: 3, spanCount: 300 },
+    { id: 'payments', name: 'payments', errorRate: 0.01, p95Time: 120_000, rps: 2, spanCount: 200 },
   ],
   edges: [
-    { source: 'gateway', target: 'checkout', rps: 3, errRate: 0.02, p95Ms: 410 },
-    { source: 'checkout', target: 'payments', rps: 2, errRate: 0.01, p95Ms: 115 },
+    { source: 'gateway', target: 'checkout', rps: 3, errRate: 0.02, p95Time: 410_000 },
+    { source: 'checkout', target: 'payments', rps: 2, errRate: 0.01, p95Time: 115_000 },
   ],
 };
 
@@ -744,7 +744,7 @@ export async function installApmRoutes(page: Page, options: { runtimeMetrics?: b
     captured.spanQueries.push(new URL(route.request().url()));
     await route.fulfill({
       json: {
-        items: [{ traceId: TRACE_ID, spanId: SPAN_ID, service: 'checkout', operation: 'POST /orders', startNs: (NOW - 60_000_000) * 1_000, durationNs: 812_000_000, status: 'OK', kind: 2 }],
+        items: [{ traceId: TRACE_ID, spanId: SPAN_ID, service: 'checkout', operation: 'POST /orders', startTime: NOW - 60_000_000, duration: 812_000, status: 'OK', kind: 2 }],
         nextCursor: null,
         previousCursor: null,
         hasMore: false,
@@ -771,7 +771,7 @@ export async function installApmRoutes(page: Page, options: { runtimeMetrics?: b
           [NOW - 60_000_000, 0.47, 'checkout-01'],
         ],
         scannedRows: 2,
-        tookMs: 1,
+        duration: 1000,
       },
     });
   });
@@ -784,7 +784,7 @@ export async function installApmRoutes(page: Page, options: { runtimeMetrics?: b
       timestamp: NOW - (index + 1) * 60_000_000,
       totalValue: 1_000_000_000,
       sampleCount: 100,
-      durationNanos: 10_000_000_000,
+      duration: 10_000_000,
       unsymbolized: false,
     }));
     await page.route(/\/api\/v1\/profiles(?:\?.*)?$/, (route) => route.fulfill({ json: { profiles } }));

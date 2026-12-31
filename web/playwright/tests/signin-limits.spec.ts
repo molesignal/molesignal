@@ -336,7 +336,7 @@ test.describe('Sign-in limit settings', () => {
       sourceFailures: 30,
       accountFailures: 20,
       accountIntervalSecs: 60,
-      lockMinutes: 30,
+      lockTime: 1_800_000_000,
     });
 
     await expect(page.getByText('Sign-in limits saved')).toBeVisible();
@@ -362,7 +362,7 @@ test.describe('Sign-in limit settings', () => {
           sourceFailures: 30,
           accountFailures: 20,
           accountIntervalSecs: 60,
-          lockMinutes: 15,
+          lockTime: 900_000_000,
           source: { address: '10.0.0.1', counted: false, behindUnconfiguredProxy: true },
         },
       }),

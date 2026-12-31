@@ -105,7 +105,8 @@ pub struct NotifyDelivery {
     pub status: DeliveryStatus,
     pub error_code: Option<String>,
     pub error_message: Option<String>,
-    pub latency_ms: Option<i32>,
+    /// How long the send took, in microseconds.
+    pub latency: Option<i64>,
     pub sent_at: Option<TimestampMicros>,
     pub delivered_at: Option<TimestampMicros>,
     pub acknowledged_at: Option<TimestampMicros>,
@@ -133,7 +134,8 @@ pub struct DeliveryCompletion {
     pub status: DeliveryStatus,
     pub error_code: Option<String>,
     pub error_message: Option<String>,
-    pub latency_ms: Option<i32>,
+    /// How long the send took, in microseconds.
+    pub latency: Option<i64>,
     pub delivered_at: Option<TimestampMicros>,
 }
 

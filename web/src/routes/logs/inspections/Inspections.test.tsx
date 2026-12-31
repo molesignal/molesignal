@@ -57,10 +57,10 @@ const providers = vi.mocked(providersApi);
 const SECOND = 1_000_000;
 const NOW = Date.UTC(2026, 9, 13, 2) * 1000;
 const LIMITS: InspectionLimits = {
-  minIntervalSecs: 3_600,
+  minInterval: 3_600 * SECOND,
   maxPerOrg: 20,
-  runTimeoutSecs: 300,
-  reportRetentionDays: 30,
+  runTimeout: 300 * SECOND,
+  reportRetention: 30 * 86_400 * SECOND,
 };
 /** The label of the name field; it carries the mark of a field that must be filled. */
 const NAME = /^Name/;
@@ -86,7 +86,7 @@ function inspection(id: string, overrides: Partial<LogInspection> = {}): LogInsp
     name: `Inspection ${id}`,
     stream: 'app_logs',
     statement: "level = 'ERROR'",
-    windowSecs: 3_600,
+    window: 3_600 * SECOND,
     requirements: '',
     schedule: { type: 'interval', everyMinutes: 60 },
     timezone: 'UTC',
@@ -114,7 +114,7 @@ const PROVIDER: ModelProvider = {
   name: 'OpenAI',
   defaultModel: 'gpt-4o',
   enabled: true,
-  timeoutMs: 30_000,
+  timeout: 30_000_000,
   priceCurrency: 'USD',
   keySet: true,
   createdAt: 1,
@@ -201,7 +201,7 @@ describe('scheduled log inspections', () => {
         name: 'Weekly audit',
         statement: '',
         schedule: { type: 'weekly', weekday: 1, hour: 9, minute: 30 },
-        windowSecs: 7 * 86_400,
+        window: 7 * 86_400 * SECOND,
         notifyWhen: 'always',
         notifyRoutes: [],
         lastRun: { atTime: NOW - 3 * 86_400 * SECOND, status: 'succeeded', level: 'abnormal' },
@@ -447,7 +447,7 @@ describe('scheduled log inspections', () => {
     // The form is not drawn on a guess of the limits.
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    answer({ ...LIMITS, minIntervalSecs: 7_200 });
+    answer({ ...LIMITS, minInterval: 7_200 * SECOND });
 
     const dialog = within(await screen.findByRole('dialog'));
 

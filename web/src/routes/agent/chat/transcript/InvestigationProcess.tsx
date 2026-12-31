@@ -64,9 +64,9 @@ export function InvestigationProcess({
     ),
     ...(failed > 0 ? [t('activity.failed', { count: failed })] : []),
   ].join(t('activity.separator'));
-  const elapsedMs =
+  const elapsed =
     startedAtMicros !== undefined && finishedAtMicros !== undefined
-      ? Math.max(0, (finishedAtMicros - startedAtMicros) / 1000)
+      ? Math.max(0, finishedAtMicros - startedAtMicros)
       : undefined;
   return (
     <div data-testid="investigation-process" data-state={open ? 'open' : 'closed'} className="mb-2">
@@ -75,7 +75,7 @@ export function InvestigationProcess({
         aria-expanded={open}
         aria-controls={listId}
         onClick={() => setOpen((current) => !current)}
-        title={elapsedMs === undefined ? undefined : formatInvestigationDuration(elapsedMs)}
+        title={elapsed === undefined ? undefined : formatInvestigationDuration(elapsed)}
         className="-ml-1 inline-flex min-h-7 max-w-full items-center gap-1 rounded-md px-1 text-left font-sans text-tx-2 transition-colors duration-fast hover:text-tx-0 focus-visible:text-tx-0"
       >
         {running && (

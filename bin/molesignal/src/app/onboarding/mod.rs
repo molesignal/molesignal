@@ -71,7 +71,7 @@ pub async fn install_views(repo: &dyn SavedViewRepository, org: &Id, user: &Id) 
             name: name.into(),
             language: QueryLanguage::Sql,
             statement: statement.into(),
-            time_range_secs: 10800,
+            time_range: 10_800 * 1_000_000,
             stream: Some("sample_app_logs".into()),
             tags: vec!["sample".into(), "onboarding-v1".into()],
             pinned: true,

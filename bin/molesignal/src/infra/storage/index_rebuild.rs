@@ -4,7 +4,7 @@
 use std::{
     collections::HashMap,
     sync::{Arc, OnceLock},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use futures::{StreamExt, stream};
@@ -57,7 +57,7 @@ impl IndexRebuildWorker {
             objects,
             origin,
             settings,
-            gc_grace_micros: i64::from(gc.grace_period_secs) * 1_000_000,
+            gc_grace_micros: kernel::time::duration_micros(gc.grace_period),
             failed_upgrades: Mutex::new(HashMap::new()),
         }
     }
@@ -73,7 +73,7 @@ impl IndexRebuildWorker {
 
         let retry_before = TimestampMicros::now()
             .0
-            .saturating_sub(i64::from(self.settings.retry_after_secs) * 1_000_000);
+            .saturating_sub(kernel::time::duration_micros(self.settings.retry_after));
 
         let mut tasks = self
             .catalog
@@ -117,9 +117,9 @@ impl IndexRebuildWorker {
         Ok(completed)
     }
 
-    /// Stale indexes whose rebuild failed within `retry_after_secs`, forgetting older failures.
+    /// Stale indexes whose rebuild failed within `retry_after`, forgetting older failures.
     fn recent_failures(&self) -> Vec<ArtifactId> {
-        let wait = Duration::from_secs(u64::from(self.settings.retry_after_secs));
+        let wait = self.settings.retry_after;
         let mut failed = self.failed_upgrades.lock();
 
         failed.retain(|_, at| at.elapsed() < wait);

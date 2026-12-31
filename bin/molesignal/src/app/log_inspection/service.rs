@@ -102,7 +102,7 @@ impl LogInspectionService {
             name: input.name,
             stream: input.stream,
             statement: input.statement,
-            window_secs: input.window_secs,
+            window: input.window,
             requirements: input.requirements,
             schedule: input.schedule,
             timezone: input.timezone.name().to_string(),
@@ -161,7 +161,7 @@ impl LogInspectionService {
             name: input.name,
             stream: input.stream,
             statement: input.statement,
-            window_secs: input.window_secs,
+            window: input.window,
             requirements: input.requirements,
             schedule: input.schedule,
             timezone,
@@ -312,10 +312,7 @@ impl LogInspectionService {
 
 /// 巡检覆盖执行时刻之前的这段时间。
 pub(super) fn window_start(inspection: &LogInspection, end: TimestampMicros) -> TimestampMicros {
-    TimestampMicros(
-        end.0
-            .saturating_sub(inspection.window_secs.saturating_mul(1_000_000)),
-    )
+    TimestampMicros(end.0.saturating_sub(inspection.window))
 }
 
 /// 一条新的执行记录：覆盖 `now` 之前的那段时间，报告和结果在结束时才有。排队中的记录到

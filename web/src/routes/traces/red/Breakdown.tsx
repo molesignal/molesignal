@@ -207,9 +207,9 @@ function BreakdownRow({
       >
         {formatErrorRate(failed)}
       </TableCell>
-      <TableCell className={cn('text-right tabular-nums text-tx-2', WIDE_ONLY)}>{formatDuration(group.p50Ns)}</TableCell>
-      <TableCell className="text-right tabular-nums text-tx-0">{formatDuration(group.p95Ns)}</TableCell>
-      <TableCell className={cn('text-right tabular-nums text-tx-2', WIDE_ONLY)}>{formatDuration(group.p99Ns)}</TableCell>
+      <TableCell className={cn('text-right tabular-nums text-tx-2', WIDE_ONLY)}>{formatDuration(group.p50Time)}</TableCell>
+      <TableCell className="text-right tabular-nums text-tx-0">{formatDuration(group.p95Time)}</TableCell>
+      <TableCell className={cn('text-right tabular-nums text-tx-2', WIDE_ONLY)}>{formatDuration(group.p99Time)}</TableCell>
       <TableCell className={ROOMY_ONLY}>
         <Sparkline
           values={trend}

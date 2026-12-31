@@ -17,7 +17,7 @@ const POLICY = {
   steps: [{ targets: [{ kind: 'user', userId: 'u1' }], ackTimeoutSecs: 300, minSeverity: null }],
   repeat: false,
   maxLoops: 1,
-  ackRetriggerSecs: null,
+  ackRetriggerTime: null,
   urgencyRule: { mode: 'by_severity' },
   escalateLowUrgency: false,
 };

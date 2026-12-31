@@ -95,7 +95,7 @@ pub(super) async fn model(
         Provider::parse(&provider.provider)?,
         provider.base_url.clone(),
         key,
-        TransportOptions::from_timeout_ms(provider.timeout_ms),
+        TransportOptions::from_timeout(provider.timeout),
     )?;
 
     let model = model

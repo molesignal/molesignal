@@ -163,9 +163,10 @@ describe('everyBar', () => {
 
 describe('latencySlots', () => {
   it('runs from the shortest bar that holds a request to the longest, the empty ones between included', () => {
+    // The API gives the edges in microseconds.
     const bars = Array.from({ length: 12 }, (_, step) => ({
-      fromNs: LATENCY_EDGES_NS[40 + step]!,
-      toNs: LATENCY_EDGES_NS[41 + step]!,
+      fromTime: LATENCY_EDGES_NS[40 + step]! / 1_000,
+      toTime: LATENCY_EDGES_NS[41 + step]! / 1_000,
       requests: step === 0 ? 4 : step === 11 ? 2 : 0,
       errors: step === 0 ? 1 : step === 11 ? null : 0,
     })).filter((bar) => bar.requests > 0);
@@ -178,12 +179,12 @@ describe('latencySlots', () => {
   });
 
   it('widens a narrow spread on both sides, within the edges', () => {
-    const one = latencySlots([{ fromNs: 1_000_000, toNs: 1_250_000, requests: 1, errors: 0 }]);
+    const one = latencySlots([{ fromTime: 1_000, toTime: 1_250, requests: 1, errors: 0 }]);
 
     expect(one).toHaveLength(12);
     expect(one.findIndex((slot) => slot.ok === 1)).toBe(6);
 
-    const shortest = latencySlots([{ fromNs: 0, toNs: 125, requests: 1, errors: 0 }]);
+    const shortest = latencySlots([{ fromTime: 0, toTime: 0.125, requests: 1, errors: 0 }]);
 
     expect(shortest[0]).toMatchObject({ fromNs: 0, toNs: 125, ok: 1 });
     expect(shortest).toHaveLength(12);
@@ -201,9 +202,9 @@ describe('sortGroups', () => {
     value,
     requests,
     errors,
-    p50Ns: null,
-    p95Ns: p95,
-    p99Ns: null,
+    p50Time: null,
+    p95Time: p95,
+    p99Time: null,
   });
   const groups = [group('a', 10, 0, 5), group('b', 50, 5, 1), group('c', 20, 4, null), group('d', 5, null, 9)];
 

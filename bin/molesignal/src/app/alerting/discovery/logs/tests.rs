@@ -35,7 +35,7 @@ fn result(columns: &[&str], rows: Vec<Vec<Value>>) -> QueryResult {
         columns: columns.iter().map(|column| column.to_string()).collect(),
         rows,
         scanned_rows: 0,
-        took_ms: 0,
+        duration: 0,
         federation: None,
     }
 }

@@ -2,6 +2,7 @@ import * as React from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { PipelineInput, ScheduledPipeline } from '@/api/pipelines';
+import { optionalFromMicros, toMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { uiSectionTitleClass } from '@/shell/chrome';
 import { cn } from '@/shell/lib/cn';
@@ -91,7 +92,7 @@ export function PipelineForm({
   const resources = usePipelineResources();
   const [name, setName] = React.useState(initial?.name ?? '');
   const [every, setEvery] = React.useState(() => parseInterval(initial?.cron));
-  const [lookback, setLookback] = React.useState(() => intervalFromSeconds(initial?.lookbackSecs));
+  const [lookback, setLookback] = React.useState(() => intervalFromSeconds(optionalFromMicros(initial?.lookback, 's')));
   const [enabled, setEnabled] = React.useState(initial?.enabled ?? true);
   const [graph, setGraph] = React.useState<PipelineGraphModel>(() =>
     pipelineGraphFromPipeline(initial, 'logs'),
@@ -148,7 +149,7 @@ export function PipelineForm({
       pipelineInputFromGraph({
         name,
         cron: formatInterval(every),
-        lookbackSecs: intervalSeconds(lookback),
+        lookback: toMicros(intervalSeconds(lookback), 's'),
         enabled,
         graph,
       }),

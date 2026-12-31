@@ -24,6 +24,11 @@ impl PgNotifyDeliveryRepository {
     }
 }
 
+/// The `latency_ms` column holds milliseconds; the domain carries microseconds.
+fn micros_to_millis(micros: i64) -> i32 {
+    i32::try_from(micros / 1_000).unwrap_or(i32::MAX)
+}
+
 const COLS: &str = "id, organization_id, event_id, policy_id, recipient_user_id,
     connector_id, endpoint_id, target_type, target_value_masked, stage, attempt,
     status, error_code, error_message, latency_ms, sent_at,
@@ -74,7 +79,10 @@ fn row_to_delivery(row: sqlx::postgres::PgRow) -> Result<NotifyDelivery> {
         status: DeliveryStatus::parse(&status)?,
         error_code: row.try_get("error_code").map_err(sqlx_err)?,
         error_message: row.try_get("error_message").map_err(sqlx_err)?,
-        latency_ms: row.try_get("latency_ms").map_err(sqlx_err)?,
+        latency: row
+            .try_get::<Option<i32>, _>("latency_ms")
+            .map_err(sqlx_err)?
+            .map(|millis| i64::from(millis) * 1_000),
         sent_at: optional_timestamp(&row, "sent_at")?,
         delivered_at: optional_timestamp(&row, "delivered_at")?,
         acknowledged_at: optional_timestamp(&row, "acknowledged_at")?,
@@ -124,7 +132,7 @@ impl NotifyDeliveryRepository for PgNotifyDeliveryRepository {
         .bind(delivery.status.as_str())
         .bind(&delivery.error_code)
         .bind(&delivery.error_message)
-        .bind(delivery.latency_ms)
+        .bind(delivery.latency.map(micros_to_millis))
         .bind(delivery.sent_at)
         .bind(delivery.delivered_at)
         .bind(delivery.acknowledged_at)
@@ -241,7 +249,7 @@ impl NotifyDeliveryRepository for PgNotifyDeliveryRepository {
         .bind(completion.status.as_str())
         .bind(completion.error_code)
         .bind(completion.error_message)
-        .bind(completion.latency_ms)
+        .bind(completion.latency.map(micros_to_millis))
         .bind(completion.delivered_at)
         .execute(&self.pool)
         .await

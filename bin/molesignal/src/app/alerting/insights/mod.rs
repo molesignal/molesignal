@@ -143,8 +143,7 @@ impl AlertInsights {
         for load in &mut loads {
             if let Some(afters) = responses.get(&load.user_id) {
                 load.responded = u32::try_from(afters.len()).unwrap_or(u32::MAX);
-                load.mtta_secs =
-                    afters.iter().sum::<i64>() as f64 / afters.len() as f64 / 1_000_000.0;
+                load.mtta = afters.iter().sum::<i64>() / afters.len() as i64;
             }
         }
 

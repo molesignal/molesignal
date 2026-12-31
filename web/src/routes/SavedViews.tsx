@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { ConfirmDialog, DataTable } from '@/admin';
 import * as savedViewsApi from '@/api/savedViews';
 import type { QueryLanguage, SavedView, SavedViewInput } from '@/api/savedViews';
+import { fromMicros, optionalFromMicros, toMicros } from '@/lib/duration';
 import { toApiError } from '@/lib/http';
 import { formatMicrosActive } from '@/lib/time';
 import {
@@ -60,7 +61,7 @@ function viewToInput(v: SavedView, overrides: Partial<SavedViewInput> = {}): Sav
     name: v.name,
     language: v.language,
     statement: v.statement,
-    timeRangeSecs: v.timeRangeSecs,
+    timeRange: v.timeRange,
     stream: v.stream,
     tags: v.tags,
     pinned: v.pinned,
@@ -111,7 +112,7 @@ export function SavedViews() {
   /** Open a saved view in the matching explorer with its look-back window. */
   const openView = (v: SavedView) => {
     const to = new Date();
-    const from = new Date(to.getTime() - v.timeRangeSecs * 1000);
+    const from = new Date(to.getTime() - fromMicros(v.timeRange, 'ms'));
     // `?time=<from>..<to>` is the platform-wide window contract hydrated by
     // ShellRoot → hydrateFromSearchParams (absolute when neither side is `now`).
     const params = new URLSearchParams({ time: `${from.toISOString()}..${to.toISOString()}` });
@@ -225,7 +226,7 @@ export function SavedViews() {
             {
               key: 'range',
               header: t('list.columns.range', { defaultValue: 'Window' }),
-              cell: (v) => <span className="tabular-nums text-tx-1">{formatRange(v.timeRangeSecs)}</span>,
+              cell: (v) => <span className="tabular-nums text-tx-1">{formatRange(fromMicros(v.timeRange, 's'))}</span>,
               width: 90,
             },
             {
@@ -366,7 +367,7 @@ function SavedViewDrawer({
     setLanguage(editing?.language ?? 'sql');
     setStatement(editing?.statement ?? '');
     setStream(editing?.stream ?? '');
-    setRangeSecs(String(editing?.timeRangeSecs ?? 3600));
+    setRangeSecs(String(optionalFromMicros(editing?.timeRange, 's') ?? 3600));
     setTags(editing?.tags.join(', ') ?? '');
     setPinned(editing?.pinned ?? false);
   }, [editing]);
@@ -377,7 +378,7 @@ function SavedViewDrawer({
         name: name.trim(),
         language,
         statement,
-        timeRangeSecs: Number(rangeSecs) || 3600,
+        timeRange: toMicros(Number(rangeSecs) || 3600, 's'),
         stream: stream.trim() || null,
         tags: tags
           .split(',')
@@ -400,7 +401,7 @@ function SavedViewDrawer({
     language: editing?.language ?? 'sql',
     statement: editing?.statement ?? '',
     stream: editing?.stream ?? '',
-    rangeSecs: String(editing?.timeRangeSecs ?? 3600),
+    rangeSecs: String(optionalFromMicros(editing?.timeRange, 's') ?? 3600),
     tags: editing?.tags.join(', ') ?? '',
     pinned: editing?.pinned ?? false,
   };

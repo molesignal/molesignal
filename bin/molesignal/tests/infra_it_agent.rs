@@ -65,7 +65,7 @@ fn provider_input(id: &Id, org: &Id) -> ModelProviderInput {
         base_url: Some("https://api.openai.com/v1".into()),
         default_model: "gpt-4o".into(),
         enabled: true,
-        timeout_ms: 30_000,
+        timeout: 30_000_000,
         max_tokens: Some(4096),
         price_currency: agent::usage::Currency::USD,
         input_price_per_mtok: None,

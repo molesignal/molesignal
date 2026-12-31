@@ -212,7 +212,7 @@ pub(super) async fn generate(
         Provider::parse(&provider.provider)?,
         provider.base_url.clone(),
         key,
-        TransportOptions::from_timeout_ms(provider.timeout_ms),
+        TransportOptions::from_timeout(provider.timeout),
     )?;
 
     let recorder: Arc<dyn ModelCallObserver> = state.agent.usage.recorder(UsageScope {

@@ -42,7 +42,7 @@ pub(super) fn instant_to_query_result(v: InstantVector, started: Instant) -> Que
         columns,
         rows,
         scanned_rows: scanned,
-        took_ms: started.elapsed().as_millis() as u64,
+        duration: started.elapsed().as_micros() as u64,
         federation: None,
     }
 }
@@ -200,7 +200,7 @@ pub(super) fn range_to_query_result(
         columns,
         rows,
         scanned_rows: scanned,
-        took_ms: started.elapsed().as_millis() as u64,
+        duration: started.elapsed().as_micros() as u64,
         federation: None,
     }
 }

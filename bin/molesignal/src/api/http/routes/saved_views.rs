@@ -62,7 +62,8 @@ struct WriteReq {
     name: String,
     language: QueryLanguage,
     statement: String,
-    time_range_secs: u32,
+    /// 回看时长（微秒）。
+    time_range: i64,
     #[serde(default)]
     stream: Option<String>,
     #[serde(default)]
@@ -75,9 +76,9 @@ struct WriteReq {
 /// input is a clean 400 instead of a Postgres truncation surfacing as 500.
 const MAX_NAME_LEN: usize = 255;
 
-/// Upper bound on the look-back window (~1 year). Also keeps `time_range_secs`
-/// well inside i32 so the `as i32` store cast never wraps negative.
-const MAX_RANGE_SECS: u32 = 366 * 24 * 3600;
+/// Upper bound on the look-back window (~1 year), in microseconds. Also keeps the stored seconds
+/// well inside i32 so the store cast never wraps negative.
+const MAX_RANGE: i64 = 366 * 24 * 3600 * 1_000_000;
 
 fn validate(req: &WriteReq) -> Result<()> {
     if req.name.trim().is_empty() {
@@ -98,9 +99,9 @@ fn validate(req: &WriteReq) -> Result<()> {
         return Err(Error::invalid("stream must be at most 255 characters"));
     }
 
-    if req.time_range_secs == 0 || req.time_range_secs > MAX_RANGE_SECS {
+    if req.time_range < 1_000_000 || req.time_range > MAX_RANGE {
         return Err(Error::invalid(
-            "timeRangeSecs must be between 1 and 31622400",
+            "timeRange must be between 1000000 and 31622400000000 microseconds",
         ));
     }
 
@@ -152,7 +153,7 @@ async fn create(
         name: req.name,
         language: req.language,
         statement: req.statement,
-        time_range_secs: req.time_range_secs,
+        time_range: req.time_range,
         stream: req.stream,
         tags: req.tags,
         pinned: req.pinned,
@@ -184,7 +185,7 @@ async fn update(
         name: req.name,
         language: req.language,
         statement: req.statement,
-        time_range_secs: req.time_range_secs,
+        time_range: req.time_range,
         stream: req.stream,
         tags: req.tags,
         pinned: req.pinned,

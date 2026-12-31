@@ -48,8 +48,9 @@ pub(super) struct ParquetSnapshot {
     /// Rows the filters pushed into the reader dropped and kept after decoding.
     pushdown_rows_pruned: u64,
     pushdown_rows_matched: u64,
-    /// Time spent loading footers and page indexes, summed over the scans' partitions.
-    metadata_load_ms: f64,
+    /// Time spent loading footers and page indexes, summed over the scans' partitions, in
+    /// microseconds.
+    metadata_load_time: u64,
 }
 
 fn load(counter: &AtomicU64) -> u64 {
@@ -69,7 +70,7 @@ impl Parquet {
             page_rows_pruned: load(&self.page_rows_pruned),
             pushdown_rows_pruned: load(&self.pushdown_rows_pruned),
             pushdown_rows_matched: load(&self.pushdown_rows_matched),
-            metadata_load_ms: load(&self.metadata_load_nanos) as f64 / 1e6,
+            metadata_load_time: load(&self.metadata_load_nanos) / 1_000,
         }
     }
 

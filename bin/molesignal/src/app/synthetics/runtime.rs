@@ -150,10 +150,7 @@ impl SyntheticService {
 
         let now = TimestampMicros::now();
 
-        let deadline_at = TimestampMicros(
-            now.0
-                .saturating_add(i64::from(revision.freshness_seconds) * 1_000_000),
-        );
+        let deadline_at = TimestampMicros(now.0.saturating_add(revision.freshness));
 
         self.repository
             .create_tasks(
@@ -171,7 +168,7 @@ impl SyntheticService {
                         state: ProbeTaskState::Pending,
                         scheduled_at: now,
                         deadline_at,
-                        timeout_millis: revision.timeout_millis,
+                        timeout_millis: task_timeout_millis(revision.timeout),
                         max_attempts: revision.max_retries.saturating_add(1),
                         inject_trace_context: revision.inject_trace_context,
                         traceroute_on_failure: revision.traceroute_on_failure,
@@ -201,11 +198,8 @@ impl SyntheticService {
         for active in due {
             let scheduled_at = active.monitor.next_due_at.unwrap_or(now);
 
-            let deadline_at = TimestampMicros(
-                scheduled_at
-                    .0
-                    .saturating_add(i64::from(active.revision.freshness_seconds) * 1_000_000),
-            );
+            let deadline_at =
+                TimestampMicros(scheduled_at.0.saturating_add(active.revision.freshness));
 
             let next = next_due_at(&active.monitor.id, &active.revision.schedule, now)?;
 
@@ -227,7 +221,7 @@ impl SyntheticService {
                             state: ProbeTaskState::Pending,
                             scheduled_at,
                             deadline_at,
-                            timeout_millis: active.revision.timeout_millis,
+                            timeout_millis: task_timeout_millis(active.revision.timeout),
                             max_attempts: active.revision.max_retries.saturating_add(1),
                             inject_trace_context: active.revision.inject_trace_context,
                             traceroute_on_failure: active.revision.traceroute_on_failure,
@@ -306,7 +300,7 @@ impl SyntheticService {
         let stale_after = result
             .scheduled_at
             .0
-            .saturating_add(i64::from(active.revision.freshness_seconds) * 1_000_000);
+            .saturating_add(active.revision.freshness);
 
         // A skipped run is recorded once its deadline has passed, never in time.
         let skipped = result.outcome == ProbeOutcome::Skipped;
@@ -464,6 +458,11 @@ fn historical(result: SyntheticResult) -> ProcessResultOutcome {
         location_transition: None,
         aggregate_transition: None,
     }
+}
+
+/// A Probe task carries its timeout in milliseconds, as the Probe Agent reads it.
+fn task_timeout_millis(timeout: i64) -> u32 {
+    u32::try_from(timeout / 1_000).unwrap_or(u32::MAX)
 }
 
 fn outcome_state(outcome: ProbeOutcome) -> MonitorState {

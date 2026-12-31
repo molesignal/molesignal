@@ -58,17 +58,17 @@ pub struct SearchJobSchedulerConfig {
     /// Per-process maximum number of Search Jobs executing concurrently.
     pub max_concurrent_jobs: usize,
     /// Initial fallback poll delay when no enqueue notification is received.
-    pub idle_poll_secs: u64,
+    pub idle_poll: Duration,
     /// cleanup 周期
-    pub cleanup_interval_secs: u64,
+    pub cleanup_interval: Duration,
 }
 
 impl Default for SearchJobSchedulerConfig {
     fn default() -> Self {
         Self {
             max_concurrent_jobs: 2,
-            idle_poll_secs: 2,
-            cleanup_interval_secs: 3600,
+            idle_poll: Duration::from_secs(2),
+            cleanup_interval: Duration::from_secs(3600),
         }
     }
 }
@@ -135,7 +135,7 @@ impl SearchJobScheduler {
 
     async fn run_poller(self: Arc<Self>) {
         let max_concurrent = self.cfg.max_concurrent_jobs.max(1);
-        let base_idle = Duration::from_secs(self.cfg.idle_poll_secs.max(1));
+        let base_idle = self.cfg.idle_poll.max(Duration::from_secs(1));
         let max_idle = base_idle.saturating_mul(16).min(Duration::from_secs(60));
         let mut backoff = PollingBackoff::new(base_idle, max_idle, "search-jobs-poller");
         let mut running = JoinSet::new();
@@ -418,7 +418,7 @@ impl SearchJobScheduler {
     }
 
     async fn run_cleanup(self: Arc<Self>) {
-        let interval = Duration::from_secs(self.cfg.cleanup_interval_secs.max(60));
+        let interval = self.cfg.cleanup_interval.max(Duration::from_secs(60));
         let max_delay = interval.saturating_mul(8);
         let mut backoff = PollingBackoff::new(interval, max_delay, "search-jobs-cleanup");
 
@@ -511,7 +511,7 @@ mod tests {
                 vec![serde_json::json!(2), serde_json::json!("y")],
             ],
             scanned_rows: 2,
-            took_ms: 5,
+            duration: 5,
             federation: None,
         };
         let s = String::from_utf8(encode_ndjson(&r)).unwrap();

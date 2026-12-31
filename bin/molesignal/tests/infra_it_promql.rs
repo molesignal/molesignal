@@ -530,8 +530,8 @@ async fn streaming_agg_cache_reuses_stable_buckets_across_refresh() {
     // 启用增量缓存的引擎（safe_lookback 300s；数据在 2023，水位仍由数据封顶）。
     let cache = Arc::new(StreamingAggCache::new(&StreamAggCacheSettings {
         max_size: 64,
-        ttl_secs: 300,
-        safe_lookback_secs: 300,
+        ttl: std::time::Duration::from_secs(300),
+        safe_lookback: std::time::Duration::from_secs(300),
         max_series_per_query: 0,
     }));
     let cached = engine(&repo, &store)

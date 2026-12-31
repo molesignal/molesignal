@@ -4,9 +4,9 @@
 //! alert 角色：
 //!
 //! 同时跑两个 `tokio::interval`：
-//! - evaluator tick（`eval_interval_secs`）：[`RuleEvaluator::tick`] 评估本节点拥有的
+//! - evaluator tick（`[alert].eval_interval`）：[`RuleEvaluator::tick`] 评估本节点拥有的
 //!   enabled 规则，按 `for_periods` 累计 + open/resolve incident。
-//! - dispatcher tick（`dispatch_interval_secs`）：[`EscalationDispatcher::tick`] 推进
+//! - dispatcher tick（`[alert].dispatch_interval`）：[`EscalationDispatcher::tick`] 推进
 //!   本节点拥有的 open incident 的 escalation step；同一轮里再按组织生产值班事件、投递通知。
 //!
 //! 多个 alert 节点按规则分担评估与升级（评估器和派发器各自持有 [`WorkOwnership`]）；通知投递与
@@ -39,8 +39,8 @@ pub fn spawn_alert_loops(
     ownership: Arc<WorkOwnership>,
     settings: AlertSettings,
 ) -> Vec<JoinHandle<()>> {
-    let eval_interval = Duration::from_secs(settings.eval_interval_secs.max(1) as u64);
-    let dispatch_interval = Duration::from_secs(settings.dispatch_interval_secs.max(1) as u64);
+    let eval_interval = settings.eval_interval.max(Duration::from_secs(1));
+    let dispatch_interval = settings.dispatch_interval.max(Duration::from_secs(1));
 
     let eval_handle = {
         let evaluator = evaluator.clone();
