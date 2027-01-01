@@ -22,7 +22,7 @@ use std::{
 
 use columns::{MatcherColumns, label_columns, same_series_columns};
 use labels::SeriesLabels;
-pub(super) use parts::SeriesParts;
+pub(super) use parts::{Joined, SeriesParts, TimesOf};
 pub(super) use runs::{RunTimes, RunValues};
 
 use crate::infra::storage::series_index::{SeriesIndex, SeriesKey, series_key};

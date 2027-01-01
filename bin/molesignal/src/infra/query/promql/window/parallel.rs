@@ -45,10 +45,10 @@ impl PromQLEngine {
             .ok_or_else(|| Error::internal("a selector read that keeps its samples was given up"))
     }
 
-    /// `evaluate` applied to the labels and the samples of every series, joined and finished, a
+    /// `evaluate` applied to the labels and the samples of every series, joined ([`Joined`]), a
     /// chunk of series at a time on the query threads; each chunk's results come in the order of
-    /// its series, and the chunks in order. `evaluate` is also given the places of a series'
-    /// resets when its samples are a plain counter's ([`SeriesParts::join_into`]).
+    /// its series, and the chunks in order. Each task gives `evaluate` the windows it last worked
+    /// out, for a series at the same times.
     pub(in crate::infra::query::promql) fn evaluate_series<T, F>(
         &self,
         series: Vec<(LabelSet, SeriesParts)>,
@@ -56,7 +56,7 @@ impl PromQLEngine {
     ) -> impl Stream<Item = Result<Vec<T>>> + Send + 'static
     where
         T: Send + 'static,
-        F: Fn(LabelSet, &Series, Option<&[usize]>) -> T + Send + Sync + 'static,
+        F: Fn(LabelSet, &Joined, &mut StepShapes) -> T + Send + Sync + 'static,
     {
         let evaluate = Arc::new(evaluate);
 
@@ -65,13 +65,13 @@ impl PromQLEngine {
 
             // One series' samples at a time, in memory that each series of the chunk uses again.
             let task = executor::spawn(async move {
-                let (mut series, mut resets) = (Series::default(), Vec::new());
+                let (mut joined, mut shapes) = (Joined::default(), StepShapes::default());
 
                 chunk
                     .into_iter()
                     .map(|(labels, parts)| {
-                        let plain = parts.join_into(&mut series, &mut resets);
-                        evaluate(labels, &series, plain.then_some(resets.as_slice()))
+                        parts.join_into(&mut joined);
+                        evaluate(labels, &joined, &mut shapes)
                     })
                     .collect::<Vec<_>>()
             });
@@ -120,11 +120,11 @@ pub(in crate::infra::query::promql) async fn window_range(
 ) -> Result<RangeVector> {
     let mut chunks = std::pin::pin!(engine.evaluate_series(
         series,
-        move |labels, series, resets| {
+        move |labels, joined, shapes| {
             let labels = Arc::new(labels);
             let mut points = Vec::with_capacity(steps.count());
 
-            window.each_step_of(series, resets, steps, range_us, |ts_us, value| {
+            window.each_joined_step(joined, shapes, steps, range_us, |ts_us, value| {
                 points.push(RangePoint {
                     ts_us,
                     labels: labels.clone(),

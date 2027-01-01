@@ -214,14 +214,14 @@ impl PromQLEngine {
         // order of the series, so each cell adds its values in the same order as one thread would.
         let mut chunks = std::pin::pin!(self.evaluate_series(
             series,
-            move |mut labels, series, resets| {
+            move |mut labels, joined, shapes| {
                 let mut points = Vec::with_capacity(steps.count());
 
                 if drop_names {
                     drop_name(&mut labels);
                 }
 
-                window.each_step_of(series, resets, steps, range_us, |ts_us, value| {
+                window.each_joined_step(joined, shapes, steps, range_us, |ts_us, value| {
                     points.push((steps.place(ts_us) as u32, value));
                 });
 

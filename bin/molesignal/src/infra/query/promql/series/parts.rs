@@ -46,6 +46,50 @@ impl Indexed {
     }
 }
 
+/// Where a run of a joined series' times comes from: a run of those a series index holds for a
+/// series, which other series of the file mostly share.
+#[derive(Clone)]
+pub(in crate::infra::query::promql) struct TimesOf {
+    index: Arc<SeriesIndex>,
+    /// The address of the series' times in the index: the same for the series that share them.
+    list: usize,
+    times: Range<usize>,
+}
+
+impl PartialEq for TimesOf {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.index, &other.index)
+            && self.list == other.list
+            && self.times == other.times
+    }
+}
+
+/// A series joined from its parts ([`SeriesParts::join_into`]), in memory that the next series
+/// joined uses again.
+#[derive(Default)]
+pub(in crate::infra::query::promql) struct Joined {
+    pub(in crate::infra::query::promql) series: Series,
+    resets: Vec<usize>,
+    plain: bool,
+    times: Vec<TimesOf>,
+    indexed: bool,
+}
+
+impl Joined {
+    /// The place of every sample followed by a smaller one, when the samples are a plain counter's
+    /// as [`CounterSteps`] takes them: in strictly increasing time, all finite and with no
+    /// metadata.
+    pub(in crate::infra::query::promql) fn resets(&self) -> Option<&[usize]> {
+        self.plain.then_some(self.resets.as_slice())
+    }
+
+    /// Where the times of a plain counter's samples come from, when every file's are in its series
+    /// index: two series joined with the same have their samples at the same times.
+    pub(in crate::infra::query::promql) fn times(&self) -> Option<&[TimesOf]> {
+        (self.plain && self.indexed).then_some(self.times.as_slice())
+    }
+}
+
 impl File {
     fn len(&self) -> usize {
         self.series.samples.len() + self.indexed.as_ref().map_or(0, |part| part.values.len())
@@ -135,25 +179,27 @@ pub(in crate::infra::query::promql) struct SeriesParts {
 }
 
 impl SeriesParts {
-    /// The series' samples in `series`, whose samples go and whose memory is used again: the files
-    /// joined in the order read, the newest-first runs of each closed file turned, and then
-    /// finished as [`Series::finish`] does, sorted by time, a time read twice keeping the value
-    /// read last.
+    /// The series' samples in `joined`: the files joined in the order read, the newest-first runs
+    /// of each closed file turned, and then finished as [`Series::finish`] does, sorted by time, a
+    /// time read twice keeping the value read last.
     ///
     /// A file keeps a series' rows newest first, so a file's samples are copied in reverse, which
     /// turns them in the same pass; joined in order of time, they need no pass to find them sorted.
-    ///
-    /// True when the samples are a plain counter's, as [`CounterSteps`] takes them: in strictly
-    /// increasing time, all finite and with no metadata. `resets` then holds the place of every
-    /// sample followed by a smaller one, found as each file is copied, while it is still in cache.
-    pub(in crate::infra::query::promql) fn join_into(
-        self,
-        series: &mut Series,
-        resets: &mut Vec<usize>,
-    ) -> bool {
+    /// A plain counter's resets ([`Joined::resets`]) are found as each file is copied, while it is
+    /// still in cache.
+    pub(in crate::infra::query::promql) fn join_into(self, joined: &mut Joined) {
+        let Joined {
+            series,
+            resets,
+            plain,
+            times,
+            indexed,
+        } = joined;
+
         series.samples.clear();
         series.sample_metadata.clear();
         resets.clear();
+        times.clear();
 
         let total = self.held();
         let metadata = self
@@ -167,11 +213,20 @@ impl SeriesParts {
             series.sample_metadata.reserve(total);
         }
 
-        let mut plain = !metadata;
+        (*plain, *indexed) = (!metadata, true);
 
         for file in self.files {
             let at = series.samples.len();
             let len = file.len();
+
+            match &file.indexed {
+                Some(part) => times.push(TimesOf {
+                    index: part.index.clone(),
+                    list: part.index.times(part.series).unwrap_or_default().as_ptr() as usize,
+                    times: part.times.clone(),
+                }),
+                None => *indexed = false,
+            }
 
             // A file's metadata is empty, meaning the default for every sample, or one per sample.
             if metadata {
@@ -194,7 +249,7 @@ impl SeriesParts {
             };
 
             if !turned {
-                plain = false;
+                *plain = false;
                 series.samples.truncate(at);
                 file.copy_into(&mut series.samples, false);
 
@@ -209,12 +264,10 @@ impl SeriesParts {
             }
         }
 
-        if !plain {
+        if !*plain {
             resets.clear();
             series.finish();
         }
-
-        plain
     }
 
     /// The file being read, begun when it gives its first sample.
@@ -350,10 +403,10 @@ mod tests {
         assert_eq!(parts.held(), 8);
         whole.finish();
 
-        let mut joined = Series::default();
-        assert!(!parts.join_into(&mut joined, &mut Vec::new()));
-        assert_eq!(joined.samples, whole.samples);
-        assert_eq!(joined.sample_metadata, whole.sample_metadata);
+        let joined = joined(parts);
+        assert!(joined.resets().is_none());
+        assert_eq!(joined.series.samples, whole.samples);
+        assert_eq!(joined.series.sample_metadata, whole.sample_metadata);
     }
 
     /// Each file a task reads is kept apart, closed as it is sealed, and the files join as one
@@ -387,9 +440,9 @@ mod tests {
 
         whole.finish();
 
-        let mut joined = Series::default();
-        assert!(!task.join_into(&mut joined, &mut Vec::new()));
-        assert_eq!(joined.samples, whole.samples);
+        let joined = joined(task);
+        assert!(joined.resets().is_none());
+        assert_eq!(joined.series.samples, whole.samples);
     }
 
     /// A file made room for holds its samples in memory of exactly their size; a sealed file with
@@ -413,9 +466,9 @@ mod tests {
         assert_eq!(parts.files.len(), 1);
         assert_eq!(parts.files[0].series.samples.capacity(), 3);
 
-        let mut joined = Series::default();
-        assert!(parts.join_into(&mut joined, &mut Vec::new()));
-        assert_eq!(joined.samples, [(10, 1.0), (20, 2.0), (30, 3.0)]);
+        let joined = joined(parts);
+        assert_eq!(joined.resets(), Some(&[][..]));
+        assert_eq!(joined.series.samples, [(10, 1.0), (20, 2.0), (30, 3.0)]);
     }
 
     /// Files newest first, in time order or out of it, overlapping, repeating a time, sealed with
@@ -492,14 +545,14 @@ mod tests {
 
             reference.finish();
 
-            let mut joined = Series::default();
-            let mut resets = vec![9];
-            let plain = parts.join_into(&mut joined, &mut resets);
-            assert_eq!(joined.samples, reference.samples);
+            let joined = joined(parts);
+            assert_eq!(joined.series.samples, reference.samples);
 
             // A plain counter's resets are those a pass over the joined samples finds.
-            let found = CounterSteps::of(&joined).map(|_| resets_of(&joined.samples));
-            assert!(!plain || found.as_deref() == Some(resets.as_slice()));
+            let found = CounterSteps::of(&joined.series).map(|_| resets_of(&reference.samples));
+            assert!(joined.resets().is_none() || joined.resets() == found.as_deref());
+            // No file has a series index: only a series of no file has its times from them all.
+            assert!(joined.times().is_none_or(<[_]>::is_empty));
         }
     }
 
@@ -597,12 +650,58 @@ mod tests {
         assert_eq!(kept, [(Some(0..4), 4), (None, 4)]);
         assert_eq!(indexed.held(), 8);
 
-        let (mut joined, mut expected) = (Series::default(), Series::default());
-        let mut resets = Vec::new();
-        assert!(indexed.join_into(&mut joined, &mut resets));
-        assert!(given.join_into(&mut expected, &mut Vec::new()));
-        assert_eq!(joined.samples, expected.samples);
-        assert_eq!(resets, resets_of(&joined.samples));
-        assert_eq!(resets, [1]);
+        let (joined, expected) = (joined(indexed), joined(given));
+        assert_eq!(joined.series.samples, expected.series.samples);
+        assert_eq!(
+            joined.resets(),
+            Some(&resets_of(&joined.series.samples)[..])
+        );
+        assert_eq!(joined.resets(), Some(&[1][..]));
+        assert!(joined.times().is_none());
+    }
+
+    /// Series joined from the same runs of their files' series indexes come at the same times,
+    /// whatever their values; another run, or a file without the index, does not.
+    #[test]
+    fn series_of_the_same_index_runs_share_their_times() {
+        let older = index_of(&[40, 30, 20, 10]);
+        let newer = index_of(&[90, 80, 70, 60, 50]);
+        let default = MetricSampleMetadata::default();
+
+        let parts = |series: usize, runs: &[(&Arc<SeriesIndex>, Range<usize>)], scale: f64| {
+            let mut parts = SeriesParts::default();
+
+            for (index, times) in runs {
+                let values = times
+                    .clone()
+                    .map(|at| 100.0 - at as f64 * scale)
+                    .collect::<Vec<_>>();
+                parts.push_indexed(index, series, times.clone(), &values, default, 0);
+                parts.seal(0);
+            }
+
+            joined(parts)
+        };
+
+        let runs = [(&older, 0..4), (&newer, 1..5)];
+        let (one, other) = (parts(0, &runs, 1.0), parts(5, &runs, 2.5));
+        let shorter = parts(0, &[(&older, 0..4), (&newer, 2..5)], 1.0);
+
+        assert!(one.times().is_some());
+        assert_eq!(one.series.samples.len(), 8);
+        assert!(one.times() == other.times());
+        assert!(one.times() != shorter.times());
+
+        let mut given = SeriesParts::default();
+        given.push_run(&[40, 30, 20, 10], &[4.0, 3.0, 2.0, 1.0], default, 0);
+        given.seal(0);
+        assert!(joined(given).times().is_none());
+    }
+
+    /// The series `parts` join as.
+    fn joined(parts: SeriesParts) -> Joined {
+        let mut joined = Joined::default();
+        parts.join_into(&mut joined);
+        joined
     }
 }

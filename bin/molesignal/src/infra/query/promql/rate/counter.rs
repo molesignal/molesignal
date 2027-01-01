@@ -10,6 +10,10 @@ use std::{borrow::Cow, ops::Range};
 
 use super::*;
 
+mod shapes;
+
+pub(in crate::infra::query::promql) use shapes::StepShapes;
+
 /// What `rate` and `increase` need of a series whose samples are all finite, in strictly increasing
 /// time and with no metadata, so cumulative counter samples: most series are.
 pub(in crate::infra::query::promql) struct CounterSteps<'a> {
@@ -240,6 +244,53 @@ mod tests {
                 assert!(walked.len() > 2, "{func} {step_us} {range_us}");
                 assert_eq!(fast, walked, "{func} {step_us} {range_us}");
                 assert_eq!(again, walked, "{func} {step_us} {range_us}");
+            }
+        }
+    }
+
+    /// The windows of some times worked out once give every counter at those times what its own
+    /// steps give, to the bit: counters that reset, that start near zero, so that the zero moves
+    /// where the change is extended to, and that are tiny or huge.
+    #[test]
+    fn shaped_steps_give_what_each_step_gives() {
+        let times = (0..400_i64).map(|at| at * 15 + at % 4).collect::<Vec<_>>();
+
+        for (start, scale) in [
+            (0.0, 1.0),
+            (1e9, 0.5),
+            (2.0, 3.0),
+            (0.0, 1e-300),
+            (0.0, 1e300),
+        ] {
+            let samples = times
+                .iter()
+                .enumerate()
+                .map(|(at, time)| {
+                    let at = at as f64;
+                    (*time, start + scale * (at % 97.0) * 2.0 + scale * at)
+                })
+                .collect::<Vec<_>>();
+
+            let series = series(&samples);
+            let counter = CounterSteps::of(&series).unwrap();
+
+            for (per_second, step_us, range_us) in
+                [(true, 60, 300), (false, 7, 45), (true, 100, 20)]
+            {
+                let steps = Steps::new(-100, 6_100, step_us);
+                let shapes = shapes::shapes(&samples, steps, range_us, per_second);
+                let (mut shaped, mut stepped) = (Vec::new(), Vec::new());
+
+                counter.each_shaped_step(&shapes, per_second, |t, value| {
+                    shaped.push((t, value.to_bits()));
+                });
+
+                counter.each_step(per_second, steps, range_us, |t, value| {
+                    stepped.push((t, value.to_bits()));
+                });
+
+                assert!(stepped.len() > 2, "{start} {scale} {step_us} {range_us}");
+                assert_eq!(shaped, stepped, "{start} {scale} {step_us} {range_us}");
             }
         }
     }

@@ -436,9 +436,9 @@ async fn index_reads_as_label_columns(together: bool, floats: bool) {
             let joined = parts
                 .into_iter()
                 .map(|(labels, parts)| {
-                    let mut series = Series::default();
-                    parts.join_into(&mut series, &mut Vec::new());
-                    (labels, series)
+                    let mut joined = Joined::default();
+                    parts.join_into(&mut joined);
+                    (labels, joined.series)
                 })
                 .collect();
 

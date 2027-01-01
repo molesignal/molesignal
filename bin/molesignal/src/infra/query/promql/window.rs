@@ -119,31 +119,16 @@ impl Window {
     }
 
     /// The function at every step of `series`, over windows of `range_us`: the step and the value.
+    /// `rate` and `increase` of a plain counter go through [`CounterSteps::each_step`], which asks
+    /// nothing of the function at each step.
     pub(super) fn each_step(
         self,
         series: &Series,
         steps: Steps,
         range_us: i64,
-        visit: impl FnMut(i64, f64),
-    ) {
-        self.each_step_of(series, None, steps, range_us, visit);
-    }
-
-    /// [`each_step`](Self::each_step) of `series`, whose `resets` are given when it is known to be
-    /// a plain counter ([`CounterSteps::with`]). `rate` and `increase` of a plain counter go
-    /// through [`CounterSteps::each_step`], which asks nothing of the function at each step.
-    pub(super) fn each_step_of(
-        self,
-        series: &Series,
-        resets: Option<&[usize]>,
-        steps: Steps,
-        range_us: i64,
         mut visit: impl FnMut(i64, f64),
     ) {
-        let counter = match (self, resets) {
-            (Self::Rate(_), Some(resets)) => Some(CounterSteps::with(series, resets)),
-            _ => self.prepare(series),
-        };
+        let counter = self.prepare(series);
 
         if let (Self::Rate(func @ ("rate" | "increase")), Some(counter)) = (self, &counter) {
             counter.each_step(func == "rate", steps, range_us, visit);
@@ -160,6 +145,36 @@ impl Window {
                 visit(t, value);
             }
         });
+    }
+}
+
+impl Window {
+    /// [`each_step`](Self::each_step) of a series joined from its parts: `rate` and `increase` of a
+    /// plain counter take the resets found as it was joined, and the windows of series at the same
+    /// times are worked out once, in `shapes`.
+    pub(super) fn each_joined_step(
+        self,
+        joined: &Joined,
+        shapes: &mut StepShapes,
+        steps: Steps,
+        range_us: i64,
+        visit: impl FnMut(i64, f64),
+    ) {
+        let (Self::Rate(func @ ("rate" | "increase")), Some(resets)) = (self, joined.resets())
+        else {
+            return self.each_step(&joined.series, steps, range_us, visit);
+        };
+
+        let (samples, per_second) = (&joined.series.samples, func == "rate");
+        let counter = CounterSteps::with(&joined.series, resets);
+
+        match joined.times() {
+            Some(times) => {
+                let shapes = shapes.of(times, samples, steps, range_us, per_second);
+                counter.each_shaped_step(shapes, per_second, visit);
+            }
+            None => counter.each_step(per_second, steps, range_us, visit),
+        }
     }
 }
 
