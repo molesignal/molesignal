@@ -16,7 +16,10 @@ use arrow::{
 use parquet::arrow::arrow_reader::{RowSelection, RowSelector};
 
 use super::*;
-use crate::infra::storage::series_index::{SeriesColumn, SeriesIndex, SeriesSemantics};
+use crate::infra::{
+    query::promql::series::RunValues,
+    storage::series_index::{SeriesColumn, SeriesIndex, SeriesSemantics},
+};
 
 /// The most rows one task decodes. A piece costs more to open than a morsel of a column scan (a
 /// place to find in its pages and a label set to build for each series), so it is twice as large:
@@ -260,6 +263,29 @@ impl FileRead {
         builder: &mut SeriesBuilder<'_, S>,
     ) -> Result<u64> {
         let index = &piece.index;
+        let mut walk = Walk::new(piece);
+
+        // Values alone, straight from their pages where the file allows.
+        if index.has_times() {
+            let rows = piece
+                .runs
+                .iter()
+                .map(|run| run.rows.clone())
+                .collect::<Vec<_>>();
+
+            let floats = self
+                .reader
+                .float_rows_from_store(&self.store, object_key, size_bytes, "value", &rows)
+                .await?;
+
+            if let Some(mut floats) = floats {
+                while let Some(values) = floats.next_rows()? {
+                    walk.give(builder, RunValues::Dense(values), None)?;
+                }
+
+                return Ok(walk.read);
+            }
+        }
 
         let columns: &[&str] = if index.has_times() {
             &["value"]
@@ -278,12 +304,6 @@ impl FileRead {
             )
             .await?;
 
-        let mut runs = piece.runs.iter();
-        let mut run = runs.next();
-        // How many rows of the run the batches before held.
-        let mut done = 0;
-        let mut read = 0;
-
         while let Some(batch) = batches.next().await {
             let batch = batch?;
 
@@ -295,53 +315,92 @@ impl FileRead {
             // Whole numbers may be stored as integers.
             let values = arrow::compute::cast(values, &DataType::Float64)
                 .map_err(|error| Error::internal(format!("sample values: {error}")))?;
-            let values = values.as_primitive::<Float64Type>();
 
             let times = batch
                 .column_by_name("_timestamp")
                 .and_then(|times| times.as_primitive_opt::<TimestampMicrosecondType>());
 
-            let mut at = 0;
-            read += batch.num_rows() as u64;
+            let values = RunValues::Arrow(values.as_primitive::<Float64Type>());
+            walk.give(builder, values, times.map(|times| &times.values()[..]))?;
+        }
 
-            while at < batch.num_rows()
-                && let Some(Run { series, rows }) = run
-            {
-                let left = (rows.end - rows.start) as usize - done;
-                let count = left.min(batch.num_rows() - at);
+        Ok(walk.read)
+    }
+}
 
-                let run_times = match index.times(*series) {
-                    Some(times) => {
-                        let first = (rows.start - index.rows(*series).start) as usize;
-                        let run = &times[first..first + (rows.end - rows.start) as usize];
+/// Where the rows decoded so far have got to in the runs of a piece.
+struct Walk<'a> {
+    index: &'a Arc<SeriesIndex>,
+    runs: std::slice::Iter<'a, Run>,
+    run: Option<&'a Run>,
+    /// How many rows of the run the values before held.
+    done: usize,
+    read: u64,
+}
 
-                        if done == 0 {
-                            builder.expect_run(run);
-                        }
+impl<'a> Walk<'a> {
+    fn new(piece: &'a Piece) -> Self {
+        let mut runs = piece.runs.iter();
 
-                        &run[done..done + count]
+        Self {
+            index: &piece.index,
+            run: runs.next(),
+            runs,
+            done: 0,
+            read: 0,
+        }
+    }
+
+    /// Gives the series the next rows the piece selects: their values, and their times when the
+    /// index does not have them.
+    fn give<S: SeriesSink>(
+        &mut self,
+        builder: &mut SeriesBuilder<'_, S>,
+        values: RunValues<'_>,
+        times: Option<&[i64]>,
+    ) -> Result<()> {
+        let index = self.index;
+        let mut at = 0;
+        self.read += values.len() as u64;
+
+        while at < values.len()
+            && let Some(Run { series, rows }) = self.run
+        {
+            let done = self.done;
+            let left = (rows.end - rows.start) as usize - done;
+            let count = left.min(values.len() - at);
+
+            let run_times = match index.times(*series) {
+                Some(times) => {
+                    let first = (rows.start - index.rows(*series).start) as usize;
+                    let run = &times[first..first + (rows.end - rows.start) as usize];
+
+                    if done == 0 {
+                        builder.expect_run(run);
                     }
-                    None => {
-                        let times = times
-                            .ok_or_else(|| Error::internal("sample times are not microseconds"))?;
 
-                        &times.values()[at..at + count]
-                    }
-                };
-
-                builder.push_run(index, *series, run_times, values, at..at + count)?;
-
-                at += count;
-                done += count;
-
-                if count == left {
-                    run = runs.next();
-                    done = 0;
+                    &run[done..done + count]
                 }
+                None => {
+                    let times = times
+                        .ok_or_else(|| Error::internal("sample times are not microseconds"))?;
+
+                    &times[at..at + count]
+                }
+            };
+
+            builder.push_run(index, *series, run_times, values, at..at + count)?;
+
+            at += count;
+            self.done += count;
+
+            if count == left {
+                self.run = self.runs.next();
+                self.done = 0;
             }
         }
 
-        Ok(read)
+        Ok(())
     }
 }
 

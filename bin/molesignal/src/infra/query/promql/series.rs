@@ -20,6 +20,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 use columns::{MatcherColumns, label_columns, same_series_columns};
 use labels::SeriesLabels;
 pub(super) use parts::SeriesParts;
+pub(super) use runs::RunValues;
 
 use crate::infra::storage::series_index::{SeriesKey, series_key};
 

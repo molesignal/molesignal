@@ -9,6 +9,24 @@ use std::ops::Range;
 use super::*;
 use crate::infra::storage::series_index::{SeriesIndex, SeriesSemantics};
 
+/// The values a run of samples is pushed from, with the rows of the run among them.
+#[derive(Clone, Copy)]
+pub(in crate::infra::query::promql) enum RunValues<'a> {
+    /// Every row holds a value.
+    Dense(&'a [f64]),
+    /// Some rows may hold none.
+    Arrow(&'a Float64Array),
+}
+
+impl RunValues<'_> {
+    pub(in crate::infra::query::promql) fn len(&self) -> usize {
+        match self {
+            Self::Dense(values) => values.len(),
+            Self::Arrow(values) => values.len(),
+        }
+    }
+}
+
 impl<S: SeriesSink> SeriesBuilder<'_, S> {
     /// Says that the next run pushed holds the samples at `times`, newest first, all the rows of
     /// its series the file holds for the scan: those in the window are made room for at once.
@@ -26,7 +44,7 @@ impl<S: SeriesSink> SeriesBuilder<'_, S> {
         index: &Arc<SeriesIndex>,
         series: usize,
         times: &[i64],
-        values: &Float64Array,
+        values: RunValues<'_>,
         rows: Range<usize>,
     ) -> Result<()> {
         let mut expected = std::mem::take(&mut self.expected);
@@ -48,27 +66,31 @@ impl<S: SeriesSink> SeriesBuilder<'_, S> {
         let metadata = MetricSampleMetadata::new(MetricTemporality::Cumulative, monotonic, None);
         let bound = self.bound;
 
-        if values.null_count() == 0 {
-            let sink = self.sink_of(index, series);
-            sink.reserve(expected);
+        let values = match values {
+            RunValues::Dense(values) => values,
+            RunValues::Arrow(values) if values.null_count() == 0 => values.values(),
+            RunValues::Arrow(values) => {
+                // Rows without a value, such as exemplars, are kept with the series they belong to.
+                let mut held = 0;
 
-            let added = sink.push_run(times, &values.values()[kept], metadata, bound);
+                for (row, time) in kept.zip(times).filter(|(row, _)| values.is_valid(*row)) {
+                    let sample = (*time, values.value(row));
+                    let sink = self.sink_of(index, series);
 
-            return self.added(added);
-        }
+                    sink.reserve(std::mem::take(&mut expected));
+                    held += sink.push(sample, metadata, bound);
+                }
 
-        // Rows without a value, such as exemplars, are kept with the series they belong to.
-        let mut held = 0;
+                return self.added(held);
+            }
+        };
 
-        for (row, time) in kept.zip(times).filter(|(row, _)| values.is_valid(*row)) {
-            let sample = (*time, values.value(row));
-            let sink = self.sink_of(index, series);
+        let sink = self.sink_of(index, series);
+        sink.reserve(expected);
 
-            sink.reserve(std::mem::take(&mut expected));
-            held += sink.push(sample, metadata, bound);
-        }
+        let added = sink.push_run(times, &values[kept], metadata, bound);
 
-        self.added(held)
+        self.added(added)
     }
 
     /// The sink of a series of `index`, made when its first sample arrives.

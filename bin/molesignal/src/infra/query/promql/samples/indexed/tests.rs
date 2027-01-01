@@ -2,7 +2,7 @@
 // Copyright (c) 2026 MoleSignal Authors
 
 use arrow::{
-    array::{BooleanArray, Int64Array},
+    array::{ArrayRef, BooleanArray, Float64Array, Int64Array},
     datatypes::{Field, Schema as ArrowSchema},
 };
 use domain::{
@@ -78,7 +78,9 @@ fn samples(hour: i64, together: bool) -> Vec<Sample> {
     samples
 }
 
-fn batch(samples: &[Sample]) -> RecordBatch {
+/// The samples as rows, their values as integers, or as doubles in every row (`floats`): a page
+/// of doubles with a value in every row is read straight from its byte streams.
+fn batch(samples: &[Sample], floats: bool) -> RecordBatch {
     let times = samples.iter().map(|sample| sample.time).collect::<Vec<_>>();
     let times = TimestampMicrosecondArray::from(times).with_timezone("UTC");
     let metrics = StringArray::from_iter_values(samples.iter().map(|sample| sample.metric));
@@ -87,13 +89,21 @@ fn batch(samples: &[Sample]) -> RecordBatch {
     let monotonic = samples.iter().map(|sample| sample.monotonic);
     let values = samples.iter().map(|sample| sample.value);
 
+    let values: ArrayRef = if floats {
+        Arc::new(Float64Array::from_iter_values(
+            values.map(|value| value.map_or(0.5, |value| value as f64 * 1.5)),
+        ))
+    } else {
+        Arc::new(values.collect::<Int64Array>())
+    };
+
     let schema = ArrowSchema::new(vec![
         Field::new("_timestamp", times.data_type().clone(), false),
         Field::new(METRIC_NAME_FIELD, DataType::Utf8, false),
         Field::new("host", DataType::Utf8, true),
         Field::new("zone", DataType::Utf8, true),
         Field::new("metric_monotonic", DataType::Boolean, true),
-        Field::new("value", DataType::Int64, true),
+        Field::new("value", values.data_type().clone(), true),
     ]);
 
     RecordBatch::try_new(
@@ -104,13 +114,17 @@ fn batch(samples: &[Sample]) -> RecordBatch {
             Arc::new(hosts.collect::<StringArray>()),
             Arc::new(zones.collect::<StringArray>()),
             Arc::new(monotonic.collect::<BooleanArray>()),
-            Arc::new(values.collect::<Int64Array>()),
+            values,
         ],
     )
     .unwrap()
 }
 
 fn stream() -> StreamDefinition {
+    stream_of(false)
+}
+
+fn stream_of(floats: bool) -> StreamDefinition {
     let field = |name: &str, data_type| FieldDef {
         name: name.into(),
         data_type,
@@ -130,7 +144,14 @@ fn stream() -> StreamDefinition {
                 field("host", FieldType::Utf8),
                 field("zone", FieldType::Utf8),
                 field("metric_monotonic", FieldType::Bool),
-                field("value", FieldType::Int64),
+                field(
+                    "value",
+                    if floats {
+                        FieldType::Float64
+                    } else {
+                        FieldType::Int64
+                    },
+                ),
             ],
         },
         retention: None,
@@ -151,7 +172,17 @@ async fn written_in(
     together: bool,
     files: &[usize],
 ) -> Vec<DataSegment> {
-    let stream = stream();
+    written_with(store, together, files, false).await
+}
+
+/// As [`written_in`], the values as doubles when `floats` (see [`batch`]).
+async fn written_with(
+    store: Arc<dyn ObjectStore>,
+    together: bool,
+    files: &[usize],
+    floats: bool,
+) -> Vec<DataSegment> {
+    let stream = stream_of(floats);
 
     let dataset = PhysicalDataset {
         id: PhysicalDatasetId::generate(),
@@ -182,7 +213,7 @@ async fn written_in(
         for part in parts {
             segments.extend(
                 ParquetWriter::new(store.clone())
-                    .write_compaction_catalog(&stream, &dataset, batch(&part))
+                    .write_compaction_catalog(&stream, &dataset, batch(&part, floats))
                     .await
                     .unwrap(),
             );
@@ -339,16 +370,32 @@ async fn read<S: SeriesSink + Send + 'static>(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_series_index_reads_what_the_label_columns_do() {
     for together in [true, false] {
-        index_reads_as_label_columns(together).await;
+        for floats in [false, true] {
+            index_reads_as_label_columns(together, floats).await;
+        }
     }
 }
 
-async fn index_reads_as_label_columns(together: bool) {
+async fn index_reads_as_label_columns(together: bool, floats: bool) {
     let store: Arc<dyn ObjectStore> = Arc::new(InMemory::new());
-    let segments = written(store.clone(), together).await;
+    let segments = written_with(store.clone(), together, &[1, 1], floats).await;
     let index = index_of(&store, &segments[0]).await;
 
     assert_eq!(index.has_times(), together);
+
+    // Values read straight from their pages, where the file allows it.
+    let pages = ParquetReader::new(store.clone())
+        .float_rows_from_store(
+            &store,
+            segments[0].primary.object.key.as_str(),
+            segments[0].primary.object.size_bytes,
+            "value",
+            std::slice::from_ref(&(0..index.file_rows())),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(pages.is_some(), floats);
 
     let windows = [
         (HOUR - SECOND, HOUR + 7_200 * SECOND),
@@ -386,7 +433,7 @@ async fn index_reads_as_label_columns(together: bool) {
             assert_eq!(
                 plain(by_index),
                 plain(by_labels),
-                "{selector} in {window:?}, sampled together: {together}"
+                "{selector} in {window:?}, sampled together: {together}, floats: {floats}"
             );
         }
     }
