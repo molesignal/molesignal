@@ -312,8 +312,14 @@ impl FileRead {
 
                 let run_times = match index.times(*series) {
                     Some(times) => {
-                        let first = (rows.start - index.rows(*series).start) as usize + done;
-                        &times[first..first + count]
+                        let first = (rows.start - index.rows(*series).start) as usize;
+                        let run = &times[first..first + (rows.end - rows.start) as usize];
+
+                        if done == 0 {
+                            builder.expect_run(run);
+                        }
+
+                        &run[done..done + count]
                     }
                     None => {
                         let times = times

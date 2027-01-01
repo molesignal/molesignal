@@ -10,6 +10,15 @@ use super::*;
 use crate::infra::storage::series_index::{SeriesIndex, SeriesSemantics};
 
 impl<S: SeriesSink> SeriesBuilder<'_, S> {
+    /// Says that the next run pushed holds the samples at `times`, newest first, all the rows of
+    /// its series the file holds for the scan: those in the window are made room for at once.
+    pub(in crate::infra::query::promql) fn expect_run(&mut self, times: &[i64]) {
+        let newest = times.partition_point(|time| *time > self.end_us);
+        let oldest = times.partition_point(|time| *time > self.start_us);
+
+        self.expected = oldest.saturating_sub(newest);
+    }
+
     /// Gives `series` of `index` the samples at `times`, newest first, that fall in the window and
     /// hold a value; `rows` are their places in `values`.
     pub(in crate::infra::query::promql) fn push_run(
@@ -20,6 +29,7 @@ impl<S: SeriesSink> SeriesBuilder<'_, S> {
         values: &Float64Array,
         rows: Range<usize>,
     ) -> Result<()> {
+        let mut expected = std::mem::take(&mut self.expected);
         let newest = times.partition_point(|time| *time > self.end_us);
         let oldest = times.partition_point(|time| *time > self.start_us);
 
@@ -40,6 +50,7 @@ impl<S: SeriesSink> SeriesBuilder<'_, S> {
 
         if values.null_count() == 0 {
             let sink = self.sink_of(index, series);
+            sink.reserve(expected);
 
             let added = sink.push_run(times, &values.values()[kept], metadata, bound);
 
@@ -51,8 +62,10 @@ impl<S: SeriesSink> SeriesBuilder<'_, S> {
 
         for (row, time) in kept.zip(times).filter(|(row, _)| values.is_valid(*row)) {
             let sample = (*time, values.value(row));
+            let sink = self.sink_of(index, series);
 
-            held += self.sink_of(index, series).push(sample, metadata, bound);
+            sink.reserve(std::mem::take(&mut expected));
+            held += sink.push(sample, metadata, bound);
         }
 
         self.added(held)

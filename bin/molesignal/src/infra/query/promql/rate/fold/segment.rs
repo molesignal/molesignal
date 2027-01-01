@@ -322,29 +322,12 @@ impl Segment {
     ) -> Option<Segment> {
         let (&newest, &oldest) = (times.first()?, times.last()?);
 
-        // Checked without stopping early, so that the checks are vectorized.
-        let plain = next < oldest
-            && times
-                .windows(2)
-                .fold(true, |plain, pair| plain & (pair[1] < pair[0]))
-            && values
-                .iter()
-                .fold(true, |plain, value| plain & value.is_finite());
-
-        if !plain {
+        if next >= oldest {
             return None;
         }
 
         let semantics = RateSemantics::from_metadata(metadata);
-        let mut resets = 0.0;
-
-        if semantics.is_monotonic() {
-            for pair in values.windows(2) {
-                if pair[0] < pair[1] {
-                    resets += pair[1];
-                }
-            }
-        }
+        let resets = plain::newest_first_resets(times, values, semantics.is_monotonic())?;
 
         let sample = |at: usize| Sample {
             ts: times[at],
