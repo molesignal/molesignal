@@ -27,6 +27,23 @@ impl RunValues<'_> {
     }
 }
 
+/// The times of a run of samples, newest first.
+#[derive(Clone, Copy)]
+pub(in crate::infra::query::promql) enum RunTimes<'a> {
+    /// Those the series index holds for the series, from its time at place `from`.
+    Indexed { times: &'a [i64], from: usize },
+    /// Those read from the file's time column.
+    Read(&'a [i64]),
+}
+
+impl<'a> RunTimes<'a> {
+    fn times(self) -> &'a [i64] {
+        match self {
+            Self::Indexed { times, .. } | Self::Read(times) => times,
+        }
+    }
+}
+
 impl<S: SeriesSink> SeriesBuilder<'_, S> {
     /// Says that the next run pushed holds the samples at `times`, newest first, all the rows of
     /// its series the file holds for the scan: those in the window are made room for at once.
@@ -37,16 +54,17 @@ impl<S: SeriesSink> SeriesBuilder<'_, S> {
         self.expected = oldest.saturating_sub(newest);
     }
 
-    /// Gives `series` of `index` the samples at `times`, newest first, that fall in the window and
+    /// Gives `series` of `index` the samples at `run`, newest first, that fall in the window and
     /// hold a value; `rows` are their places in `values`.
     pub(in crate::infra::query::promql) fn push_run(
         &mut self,
         index: &Arc<SeriesIndex>,
         series: usize,
-        times: &[i64],
+        run: RunTimes<'_>,
         values: RunValues<'_>,
         rows: Range<usize>,
     ) -> Result<()> {
+        let times = run.times();
         let mut expected = std::mem::take(&mut self.expected);
         let newest = times.partition_point(|time| *time > self.end_us);
         let oldest = times.partition_point(|time| *time > self.start_us);
@@ -88,7 +106,17 @@ impl<S: SeriesSink> SeriesBuilder<'_, S> {
         let sink = self.sink_of(index, series);
         sink.reserve(expected);
 
-        let added = sink.push_run(times, &values[kept], metadata, bound);
+        let added = match run {
+            RunTimes::Indexed { from, .. } => sink.push_indexed(
+                index,
+                series,
+                from + newest..from + oldest,
+                &values[kept],
+                metadata,
+                bound,
+            ),
+            RunTimes::Read(_) => sink.push_run(times, &values[kept], metadata, bound),
+        };
 
         self.added(added)
     }

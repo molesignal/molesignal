@@ -8,6 +8,7 @@ mod fold;
 mod plain;
 
 pub(super) use counter::CounterSteps;
+pub(super) use plain::resets_after;
 
 /// 范围选择器在一个求值时刻读的窗口 `(end - range, end]`，微秒。`end` 已按选择器的 `@` 与
 /// `offset` 平移。

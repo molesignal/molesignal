@@ -15,14 +15,17 @@ mod merge;
 mod parts;
 mod runs;
 
-use std::hash::{BuildHasherDefault, Hasher};
+use std::{
+    hash::{BuildHasherDefault, Hasher},
+    ops::Range,
+};
 
 use columns::{MatcherColumns, label_columns, same_series_columns};
 use labels::SeriesLabels;
 pub(super) use parts::SeriesParts;
-pub(super) use runs::RunValues;
+pub(super) use runs::{RunTimes, RunValues};
 
-use crate::infra::storage::series_index::{SeriesKey, series_key};
+use crate::infra::storage::series_index::{SeriesIndex, SeriesKey, series_key};
 
 /// 把 record batches 按 (指标名 + matchers 过滤) + (labels 分组) 转 Vec<Series>。
 ///
@@ -78,6 +81,21 @@ pub(super) trait SeriesSink: Default {
             .zip(values)
             .map(|(time, value)| self.push((*time, *value), metadata, bound))
             .sum()
+    }
+
+    /// Takes the samples of `series` of `index` whose times are `times` of those the index holds
+    /// for it, newest first, as [`push_run`](Self::push_run) takes them.
+    fn push_indexed(
+        &mut self,
+        index: &Arc<SeriesIndex>,
+        series: usize,
+        times: Range<usize>,
+        values: &[f64],
+        metadata: MetricSampleMetadata,
+        bound: i64,
+    ) -> usize {
+        let times = &index.times(series).unwrap_or_default()[times];
+        self.push_run(times, values, metadata, bound)
     }
 
     /// Says that the next `samples` samples pushed are what the file being read holds of the

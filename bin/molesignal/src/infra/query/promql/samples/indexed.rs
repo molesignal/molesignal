@@ -17,7 +17,7 @@ use parquet::arrow::arrow_reader::{RowSelection, RowSelector};
 
 use super::*;
 use crate::infra::{
-    query::promql::series::RunValues,
+    query::promql::series::{RunTimes, RunValues},
     storage::series_index::{SeriesColumn, SeriesIndex, SeriesSemantics},
 };
 
@@ -379,13 +379,16 @@ impl<'a> Walk<'a> {
                         builder.expect_run(run);
                     }
 
-                    &run[done..done + count]
+                    RunTimes::Indexed {
+                        times: &run[done..done + count],
+                        from: first + done,
+                    }
                 }
                 None => {
                     let times = times
                         .ok_or_else(|| Error::internal("sample times are not microseconds"))?;
 
-                    &times[at..at + count]
+                    RunTimes::Read(&times[at..at + count])
                 }
             };
 

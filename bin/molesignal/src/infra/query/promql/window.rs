@@ -124,9 +124,31 @@ impl Window {
         series: &Series,
         steps: Steps,
         range_us: i64,
+        visit: impl FnMut(i64, f64),
+    ) {
+        self.each_step_of(series, None, steps, range_us, visit);
+    }
+
+    /// [`each_step`](Self::each_step) of `series`, whose `resets` are given when it is known to be
+    /// a plain counter ([`CounterSteps::with`]). `rate` and `increase` of a plain counter go
+    /// through [`CounterSteps::each_step`], which asks nothing of the function at each step.
+    pub(super) fn each_step_of(
+        self,
+        series: &Series,
+        resets: Option<&[usize]>,
+        steps: Steps,
+        range_us: i64,
         mut visit: impl FnMut(i64, f64),
     ) {
-        let counter = self.prepare(series);
+        let counter = match (self, resets) {
+            (Self::Rate(_), Some(resets)) => Some(CounterSteps::with(series, resets)),
+            _ => self.prepare(series),
+        };
+
+        if let (Self::Rate(func @ ("rate" | "increase")), Some(counter)) = (self, &counter) {
+            counter.each_step(func == "rate", steps, range_us, visit);
+            return;
+        }
 
         each_step_window_indices(&series.samples, steps, range_us, |t, end, lo, hi| {
             let window = RangeWindow {

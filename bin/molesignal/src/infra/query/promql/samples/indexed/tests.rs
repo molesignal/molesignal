@@ -427,14 +427,25 @@ async fn index_reads_as_label_columns(together: bool, floats: bool) {
                     .collect::<Vec<_>>()
             };
 
-            let by_labels = read(&store, &segments, selector, window, false).await;
+            let by_labels = plain(read(&store, &segments, selector, window, false).await);
             let by_index = read(&store, &segments, selector, window, true).await;
 
-            assert_eq!(
-                plain(by_index),
-                plain(by_labels),
-                "{selector} in {window:?}, sampled together: {together}, floats: {floats}"
-            );
+            // Kept as the files gave them, as a range query keeps them, and joined.
+            let parts = read::<SeriesParts>(&store, &segments, selector, window, true).await;
+
+            let joined = parts
+                .into_iter()
+                .map(|(labels, parts)| {
+                    let mut series = Series::default();
+                    parts.join_into(&mut series, &mut Vec::new());
+                    (labels, series)
+                })
+                .collect();
+
+            let case = format!("{selector} in {window:?}, together: {together}, floats: {floats}");
+
+            assert_eq!(plain(by_index), by_labels, "{case}");
+            assert_eq!(plain(joined), by_labels, "joined {case}");
         }
     }
 
