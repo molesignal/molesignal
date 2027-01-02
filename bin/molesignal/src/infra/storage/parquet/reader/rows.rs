@@ -13,7 +13,7 @@ use object_store::{ObjectStore, path::Path};
 use parquet::{
     arrow::{
         ParquetRecordBatchStreamBuilder, ProjectionMask,
-        arrow_reader::{ArrowReaderOptions, RowSelection},
+        arrow_reader::{ArrowReaderMetadata, ArrowReaderOptions, RowSelection},
     },
     file::metadata::PageIndexPolicy,
 };
@@ -36,16 +36,8 @@ impl ParquetReader {
         rows: RowSelection,
     ) -> Result<BoxStream<'static, Result<RecordBatch>>> {
         let location = Path::from(object_key);
-        let options = ArrowReaderOptions::new().with_page_index_policy(PageIndexPolicy::Optional);
-        let mut reader = ObjectFileReader::new(store.clone(), location.clone(), size_bytes);
-
-        let metadata = match &self.footers {
-            Some(footers) => {
-                metadata::cached(footers, store.as_ref(), &location, size_bytes, options).await?
-            }
-            None => metadata::read(&mut reader, options).await?,
-        };
-
+        let metadata = self.indexed_metadata(&store, &location, size_bytes).await?;
+        let reader = ObjectFileReader::new(store.clone(), location, size_bytes);
         let builder = ParquetRecordBatchStreamBuilder::new_with_metadata(reader, metadata);
         let projection = ProjectionMask::columns(builder.parquet_schema(), columns.iter().copied());
 
@@ -59,5 +51,25 @@ impl ParquetReader {
         Ok(stream
             .map(|batch| batch.map_err(|error| read_error("parquet rows read", error)))
             .boxed())
+    }
+
+    /// The metadata of a file with its page index, from the footers kept when there are any.
+    pub(super) async fn indexed_metadata(
+        &self,
+        store: &Arc<dyn ObjectStore>,
+        location: &Path,
+        size_bytes: u64,
+    ) -> Result<ArrowReaderMetadata> {
+        let options = ArrowReaderOptions::new().with_page_index_policy(PageIndexPolicy::Optional);
+
+        match &self.footers {
+            Some(footers) => {
+                metadata::cached(footers, store.as_ref(), location, size_bytes, options).await
+            }
+            None => {
+                let mut reader = ObjectFileReader::new(store.clone(), location.clone(), size_bytes);
+                metadata::read(&mut reader, options).await
+            }
+        }
     }
 }

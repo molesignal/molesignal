@@ -54,12 +54,23 @@ pub(super) fn newest_first_resets(times: &[i64], values: &[f64], monotonic: bool
 /// The places of the samples followed by a smaller one, of samples in order of time: `None` when
 /// the times are not strictly increasing or a value is not finite.
 pub(super) fn oldest_first_resets(samples: &[(i64, f64)]) -> Option<Vec<usize>> {
+    let mut resets = Vec::new();
+    resets_after(samples, 0, &mut resets).then_some(resets)
+}
+
+/// Whether samples in order of time, the first at place `offset` of its series, are plain: their
+/// times strictly increasing and their values all finite. The place of each sample followed by a
+/// smaller one is added to `resets`, in order; when they are not plain, some may have been added.
+pub(in crate::infra::query::promql) fn resets_after(
+    samples: &[(i64, f64)],
+    offset: usize,
+    resets: &mut Vec<usize>,
+) -> bool {
     let Some(pairs) = samples.len().checked_sub(1) else {
-        return Some(Vec::new());
+        return true;
     };
 
     let (mut ordered, mut finite) = (true, true);
-    let mut resets = Vec::new();
     let mut at = 0;
 
     while at < pairs {
@@ -77,9 +88,9 @@ pub(super) fn oldest_first_resets(samples: &[(i64, f64)]) -> Option<Vec<usize>> 
         finite &= block_finite;
 
         if falls {
-            for (offset, (sample, next)) in block.iter().zip(&block[1..]).enumerate() {
+            for (place, (sample, next)) in block.iter().zip(&block[1..]).enumerate() {
                 if next.1 < sample.1 {
-                    resets.push(at + offset);
+                    resets.push(offset + at + place);
                 }
             }
         }
@@ -87,8 +98,7 @@ pub(super) fn oldest_first_resets(samples: &[(i64, f64)]) -> Option<Vec<usize>> 
         at = end;
     }
 
-    finite &= samples[pairs].1.is_finite();
-    (ordered && finite).then_some(resets)
+    ordered && finite && samples[pairs].1.is_finite()
 }
 
 #[cfg(test)]

@@ -7,7 +7,8 @@ mod counter;
 mod fold;
 mod plain;
 
-pub(super) use counter::CounterSteps;
+pub(super) use counter::{CounterSteps, StepShapes};
+pub(super) use plain::resets_after;
 
 /// 范围选择器在一个求值时刻读的窗口 `(end - range, end]`，微秒。`end` 已按选择器的 `@` 与
 /// `offset` 平移。
@@ -157,32 +158,90 @@ fn extrapolated(
 
 /// The change extrapolated to the ends of the window, as [`extrapolated`] describes.
 fn extrapolate(change: &Change, counter: bool, window: RangeWindow, per_second: bool) -> f64 {
-    let sampled = change.seconds();
-    let average = sampled / change.steps as f64;
-    let threshold = average * 1.1;
-    let mut to_start = (change.first_ts - window.start_us()) as f64 / 1_000_000.0;
-    let mut to_end = (window.end_us - change.last_ts) as f64 / 1_000_000.0;
+    Reach::of(change.first_ts, change.last_ts, change.steps, window).extrapolate(
+        change.delta,
+        change.first_value,
+        counter,
+        window,
+        per_second,
+    )
+}
 
-    if to_start >= threshold {
-        to_start = average / 2.0;
+/// How far a window's change is extrapolated, as far as the times of its first and last samples
+/// decide: all of it but where a counter's zero falls ([`Reach::extrapolate`]).
+#[derive(Debug, Clone, Copy)]
+struct Reach {
+    /// The seconds from the first sample to the last.
+    sampled: f64,
+    /// The seconds the change is extended by before the first sample, unless the counter would
+    /// reach zero sooner.
+    to_start: f64,
+    /// The seconds the change is extended by after the last sample.
+    to_end: f64,
+}
+
+impl Reach {
+    /// The reach of a change over `steps` pairs of samples from `first_ts` to `last_ts`.
+    fn of(first_ts: i64, last_ts: i64, steps: usize, window: RangeWindow) -> Self {
+        let sampled = (last_ts - first_ts) as f64 / 1_000_000.0;
+        let average = sampled / steps as f64;
+        let threshold = average * 1.1;
+        let mut to_start = (first_ts - window.start_us()) as f64 / 1_000_000.0;
+        let mut to_end = (window.end_us - last_ts) as f64 / 1_000_000.0;
+
+        if to_start >= threshold {
+            to_start = average / 2.0;
+        }
+
+        if to_end >= threshold {
+            to_end = average / 2.0;
+        }
+
+        Self {
+            sampled,
+            to_start,
+            to_end,
+        }
     }
 
-    // 照这个斜率，counter 在窗口起点之后才从 0 涨起时，只延到 0 的那一刻。
-    if counter && change.delta > 0.0 && change.first_value >= 0.0 {
-        to_start = to_start.min(sampled * (change.first_value / change.delta));
+    /// What the change is multiplied by when it is extended by `to_start` before the first sample.
+    fn factor(&self, to_start: f64, window: RangeWindow, per_second: bool) -> f64 {
+        let mut factor = (self.sampled + to_start + self.to_end) / self.sampled;
+
+        if per_second {
+            factor /= window.seconds();
+        }
+
+        factor
     }
 
-    if to_end >= threshold {
-        to_end = average / 2.0;
+    /// The change `delta` from `first_value`, extrapolated.
+    fn extrapolate(
+        &self,
+        delta: f64,
+        first_value: f64,
+        counter: bool,
+        window: RangeWindow,
+        per_second: bool,
+    ) -> f64 {
+        let mut to_start = self.to_start;
+
+        // 照这个斜率，counter 在窗口起点之后才从 0 涨起时，只延到 0 的那一刻。
+        if counter && delta > 0.0 && first_value >= 0.0 {
+            to_start = to_start.min(self.sampled * (first_value / delta));
+        }
+
+        delta * self.factor(to_start, window, per_second)
     }
 
-    let mut factor = (sampled + to_start + to_end) / sampled;
-
-    if per_second {
-        factor /= window.seconds();
+    /// Whether a counter's change `delta` from `first_value` would reach zero well before the
+    /// window's first sample less `to_start`, so that [`extrapolate`](Self::extrapolate) leaves
+    /// `to_start` as it is: told without a division, by a margin far wider than either side's
+    /// rounding.
+    fn zero_is_far(&self, delta: f64, first_value: f64) -> bool {
+        let (zero, start) = (self.sampled * first_value, self.to_start * delta);
+        zero.is_finite() && start >= f64::MIN_POSITIVE && zero > start * (1.0 + 1e-9)
     }
-
-    change.delta * factor
 }
 
 /// 窗口里第一个到最后一个样本的变化。只看有限值，时间不前进的样本跳过；counter 的值变小是重置，

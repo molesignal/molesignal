@@ -43,11 +43,13 @@ use parquet::{
 };
 
 mod failure;
+mod floats;
 mod metadata;
 mod pages;
 mod rows;
 
 use failure::read_error;
+pub use floats::FloatRows;
 use pages::RowTest;
 
 use super::stored_text::read_schema;
